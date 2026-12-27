@@ -57,14 +57,19 @@ internal sealed class ClipIndex(VirtualFileSystem files)
     }
 
     /// <summary>What <see cref="Of"/> said last, without waiting: null until the file was read, which begins on a worker thread. For what is drawn every frame.</summary>
-    public IReadOnlyList<string>? AtHand(string file)
+    public IReadOnlyList<string>? AtHand(string file) => LookedAt(file)?.Names;
+
+    /// <summary>What <see cref="JointsOf"/> said last, in the same way.</summary>
+    public IReadOnlyList<string>? JointsAtHand(string file) => LookedAt(file)?.Joints;
+
+    private Known? LookedAt(string file)
     {
         if (_checked.TryAdd(file, true))
         {
             _ = Task.Run(() => Of(file));
         }
 
-        return _known.TryGetValue(file, out Known? known) ? known.Names : null;
+        return _known.TryGetValue(file, out Known? known) ? known : null;
     }
 
     /// <summary>Files changed: they are looked at again when they are next asked for.</summary>

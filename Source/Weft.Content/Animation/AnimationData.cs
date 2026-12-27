@@ -272,7 +272,11 @@ public sealed class AnimationChannelData(
 /// <param name="Skins">The skeletons: one for a character, none for a file of clips alone.</param>
 /// <param name="Clips">The clips, in the order of the file.</param>
 /// <param name="HasSkinnedMesh">Whether the file has a mesh that the skeleton moves: a character, not only its animation.</param>
-public sealed record ModelAnimations(IReadOnlyList<SkinData> Skins, IReadOnlyList<AnimationClipData> Clips, bool HasSkinnedMesh);
+public sealed record ModelAnimations(IReadOnlyList<SkinData> Skins, IReadOnlyList<AnimationClipData> Clips, bool HasSkinnedMesh)
+{
+    /// <summary>The sockets that the model was imported with; none for one that was not imported.</summary>
+    public IReadOnlyList<Import.ImportSocket> Sockets { get; init; } = [];
+}
 
 /// <summary>An animation clip containing one or more keyframed channels.</summary>
 public sealed class AnimationClipData(string name, float duration, IReadOnlyList<AnimationChannelData> channels)

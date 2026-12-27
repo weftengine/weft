@@ -174,7 +174,7 @@ public sealed partial class AssetBrowserModel
         string folder = Folder;
         string suffix = template.Format.Extension;
         string? Problem(string file) => ProblemWith(folder, file) ?? (template.Beside is { } beside ? ProblemWith(folder, beside(file)) : null);
-        Prompt = new NamePrompt(PromptKind.NewAsset, $"New {template.Label.ToLowerInvariant()}", UniqueName(template.DefaultName, suffix, Problem), suffix, folder,
+        Prompt = new NamePrompt(PromptKind.NewAsset, $"New {template.Label.ToLowerInvariant()}", UniqueName(option is not null && template.NameFor is { } nameFor ? nameFor(option) : template.DefaultName, suffix, Problem), suffix, folder,
             name => name.Trim().Length == 0 ? "Type a name." : Problem(name.Trim().EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? name.Trim() : name.Trim() + suffix), template, option);
         return true;
     }

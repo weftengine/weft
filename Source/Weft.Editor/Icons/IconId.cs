@@ -300,4 +300,7 @@ public enum IconId
 
     /// <summary>An animation graph: a clapperboard.</summary>
     FileAnimationGraph,
+
+    /// <summary>A skeleton: a robot's face.</summary>
+    FileSkeleton,
 }

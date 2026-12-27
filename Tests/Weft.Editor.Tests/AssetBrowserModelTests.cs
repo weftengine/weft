@@ -611,7 +611,7 @@ public sealed class AssetBrowserModelTests
     [Fact]
     public void TheNewMenuOffersTheFilesTheEngineCanStart()
     {
-        string[] expected = ["scene", "prefab", "script", "shader", "visual_shader", "material", "data", "curve", "strings", "font", "physics_material", "animation_graph", "sound_event", "effect", "terrain"];
+        string[] expected = ["scene", "prefab", "script", "shader", "visual_shader", "material", "data", "curve", "strings", "font", "physics_material", "animation_graph", "skeleton", "sound_event", "effect", "terrain"];
         Assert.Equal(expected, AssetTemplates.All.Select(t => t.Id));
         // Each makes a format the table knows (an authored document, or a text source), and each format once.
         Assert.All(AssetTemplates.All, t => Assert.Same(t.Format, AssetFormats.FindExtension(t.Format.Extension)));

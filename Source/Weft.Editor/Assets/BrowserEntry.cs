@@ -74,6 +74,9 @@ public enum BrowserIcon
     /// <summary>An animation graph.</summary>
     AnimationGraph,
 
+    /// <summary>A skeleton.</summary>
+    Skeleton,
+
     /// <summary>A text document the engine reads (XML, a UI document or style sheet) or an authored format without a picture of its own.</summary>
     Document,
 
@@ -181,6 +184,7 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
         (AssetFormats.Curve, BrowserIcon.Curve),
         (AssetFormats.VisualShader, BrowserIcon.VisualShader),
         (AssetFormats.AnimationGraph, BrowserIcon.AnimationGraph),
+        (AssetFormats.Skeleton, BrowserIcon.Skeleton),
         (AssetFormats.Strings, BrowserIcon.Strings),
         (AssetFormats.FontFamily, BrowserIcon.Font),
         (AssetFormats.Ttf, BrowserIcon.Font),

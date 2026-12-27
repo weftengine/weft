@@ -12,6 +12,7 @@ using Weft.Content.Data;
 using Weft.Content.Effects;
 using Weft.Content.FileSystem;
 using Weft.Content.Fonts;
+using Weft.Content.Import;
 using Weft.Content.Localization;
 using Weft.Content.Materials;
 using Weft.Content.PhysicsMaterials;
@@ -44,6 +45,9 @@ public sealed class TemplateContext(EditorProject project)
 
     /// <summary>Which file has which UID.</summary>
     public AssetDatabase Assets => project.Session.World.Assets ?? throw new InvalidOperationException("The game has no asset database.");
+
+    /// <summary>What the project's files hold, as far as it was read.</summary>
+    internal AssetCatalog Catalog => project.Catalog;
 
     /// <summary>The project's session.</summary>
     public Weft.Host.ScriptSession Session => project.Session;
@@ -121,6 +125,7 @@ public sealed class TemplateContext(EditorProject project)
 /// <param name="Options">Lists the candidates for the choice; null when the template needs none.</param>
 /// <param name="Write">Writes the document at the path (which does not exist) with the option chosen (null when the template has none).</param>
 /// <param name="InPackage">The file is only of use in a package (a behaviour is a module of one: scripts load only from packages), so making it in a folder that is not in a package asks which package first.</param>
+/// <param name="NameFor">The name (without its extension) of a file made with an option, when the option says a better one than <paramref name="DefaultName"/>: a skeleton is called as its model.</param>
 /// <param name="Beside">The path of the second file <paramref name="Write"/> makes for a document at a path (the heightmap of a terrain), or null when it makes only the document.</param>
 public sealed record AssetTemplate(
     string Id,
@@ -132,13 +137,14 @@ public sealed record AssetTemplate(
     Func<TemplateContext, IReadOnlyList<TemplateOption>>? Options,
     Action<TemplateContext, string, TemplateOption?> Write,
     bool InPackage = false,
-    Func<string, string>? Beside = null)
+    Func<string, string>? Beside = null,
+    Func<TemplateOption, string>? NameFor = null)
 {
     /// <summary>The template asks for a choice (<see cref="OptionTitle"/>) before it writes.</summary>
     public bool NeedsOption => Options is not null;
 }
 
-/// <summary>The templates of the <b>New</b> menu (scene, prefab, script, shader, visual shader, material, data record, curve, string table, font family, physics material, animation graph, sound event, particle effect, terrain), and the one place that says which formats the editor can start from nothing.</summary>
+/// <summary>The templates of the <b>New</b> menu (scene, prefab, script, shader, visual shader, material, data record, curve, string table, font family, physics material, animation graph, skeleton, sound event, particle effect, terrain), and the one place that says which formats the editor can start from nothing.</summary>
 public static class AssetTemplates
 {
     /// <summary>What a document starts with, as <see cref="World.SaveScene()"/> writes it.</summary>
@@ -229,6 +235,7 @@ public static class AssetTemplates
         new("font", "Font family", AssetFormats.FontFamily, "New Font", "Font file", $"The project has no {AssetFormats.Ttf.Extension} or {AssetFormats.Otf.Extension} font: a font family needs one. Add a font file first.", FontOptions, WriteFont),
         new("physics_material", "Physics material", AssetFormats.PhysicsMaterial, "New Physics Material", null, null, null, WritePhysicsMaterial),
         new("animation_graph", "Animation graph", AssetFormats.AnimationGraph, "New Animation Graph", null, null, null, WriteAnimationGraph),
+        new("skeleton", "Skeleton", AssetFormats.Skeleton, "New Skeleton", "Model", "The project has no model with a skeleton: one is made from a character's.", SkeletonOptions, WriteSkeleton, NameFor: option => NameOf(option.Value)),
         new("sound_event", "Sound event", AssetFormats.SoundEvent, "New Sound Event", null, null, null, WriteSoundEvent),
         new("effect", "Particle effect", AssetFormats.Effect, "New Effect", null, null, null, WriteEffect),
         new("terrain", "Terrain", AssetFormats.Terrain, "New Terrain", null, null, null, WriteTerrain, Beside: TerrainMaps.HeightsOf),
@@ -244,6 +251,10 @@ public static class AssetTemplates
 
     private static IReadOnlyList<TemplateOption> LanguageOptions(TemplateContext c) =>
         [.. s_languages.Where(StringTable.IsValidLanguage).Select(l => new TemplateOption(l, l))];
+
+    // The models that have joints, and those that were not read yet: that one of these has none is said when it is chosen.
+    private static IReadOnlyList<TemplateOption> SkeletonOptions(TemplateContext c) =>
+        [.. c.FindFiles(AssetFormats.Glb, AssetFormats.Gltf).Where(p => c.Catalog.KnownJointsOf(p) is not { Count: 0 }).Select(p => new TemplateOption(p, p))];
 
     // The types the packages declare that an empty record is valid for: a type with a required field cannot start empty, and is not offered.
     private static List<TemplateOption> DataTypeOptions(TemplateContext c)
@@ -328,6 +339,14 @@ public static class AssetTemplates
             Restitution = PhysicsMaterialAsset.DefaultRestitution,
             Density = PhysicsMaterialAsset.DefaultDensity,
         }.ToXml());
+
+    // The skeleton of a model, with the sockets it was imported with.
+    private static void WriteSkeleton(TemplateContext c, string path, TemplateOption? option)
+    {
+        string file = Need(option).Value;
+        ModelAnimations model = new ContentLoader(c.Files).LoadAnimations(file);
+        c.WriteDocument(path, SkeletonAsset.FromSkin(model.Skins.Count > 0 ? model.Skins[0] : throw new ContentException($"{file} has no joints, so there is no skeleton to make."), model.Sockets).ToXml());
+    }
 
     // A sound event with no clip: the defaults of the format, which the document says out loud so that the file shows what can be changed. It loads (an event with no clip plays nothing) until clips are added.
     private static void WriteSoundEvent(TemplateContext c, string path, TemplateOption? option) =>

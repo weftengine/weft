@@ -271,6 +271,9 @@ public sealed class AssetCatalog : IDisposable
     /// <summary>As <see cref="ClipsOf"/>, for what is drawn every frame: null, and the file is read on a worker thread, when its clips are not known yet.</summary>
     public IReadOnlyList<string>? KnownClipsOf(string file) => _clipIndex.AtHand(file);
 
+    /// <summary>The names of the joints of the character at <paramref name="file"/>, none for another model, in the same way: null when they are not known yet.</summary>
+    public IReadOnlyList<string>? KnownJointsOf(string file) => _clipIndex.JointsAtHand(file);
+
     /// <summary>
     /// The model with a mesh whose skeleton has the most of <paramref name="joints"/>, to show a clip on that has no model of its own: the first in the listing's order of those that have as many, and null when none has half of
     /// them. Reads the models that are not known yet, so it is for a worker thread.

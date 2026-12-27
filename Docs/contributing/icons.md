@@ -51,7 +51,7 @@ SVGs are source-only. The editor picks the smallest PNG `>=` physical screen siz
 
 ## Rendering the PNGs
 
-Requires `rsvg-convert` (`pacman -S librsvg`, `apt install librsvg2-bin`, `brew install librsvg`); produces 523 PNGs (71 × 5 + 24 × 7, ~380 KB):
+Requires `rsvg-convert` (`pacman -S librsvg`, `apt install librsvg2-bin`, `brew install librsvg`); produces 530 PNGs (71 × 5 + 25 × 7, ~390 KB):
 
 ```sh
 cd Source/Weft.Editor/Resources/icons
@@ -64,7 +64,7 @@ for pair in new=plus new-file=file-plus new-folder=folder-plus delete=trash rena
 done
 
 # File-type icons (Material Icon Theme)
-for pair in scene=tree prefab=template material=palette data=database curve=tune strings=i18n font=font physics-material=architecture model=3d texture=image sound=audio sound-event=lilypond shader=shader script=luau xml=xml document=document manifest=settings pack=zip imported=installation visual-shader=pipeline animation-graph=video effect=firebase; do
+for pair in scene=tree prefab=template material=palette data=database curve=tune strings=i18n font=font physics-material=architecture model=3d texture=image sound=audio sound-event=lilypond shader=shader script=luau xml=xml document=document manifest=settings pack=zip imported=installation visual-shader=pipeline animation-graph=video skeleton=robot effect=firebase; do
   for n in 16 24 32 48 64 128 256; do
     rsvg-convert -w $n -h $n source/material-icon-theme/${pair#*=}.svg -o png/file-${pair%%=*}-$n.png
   done
@@ -192,6 +192,7 @@ done
 | `FileImported` | `imported` (`installation`) |
 | `FileVisualShader` | `visual-shader` (`pipeline`) |
 | `FileAnimationGraph` | `animation-graph` (`video`) |
+| `FileSkeleton` | `skeleton` (`robot`) |
 | `FileEffect` | `effect` (`firebase`) |
 
 `BrowserEntry.IconOf` maps formats via `AssetFormats` and `IconCatalog.ForKind`: unknown files fall back to `FileDocument`, folders to `FileFolder`/`FileFolderOpen`, and untyped engine XML documents (import settings, UI stylesheets) to `FileXml`.
