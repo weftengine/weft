@@ -63,6 +63,9 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         public List<LookAtIkRequest>? LookAtIks;
         public uint LastTick;
 
+        /// <summary>Whether <see cref="WorldScratch"/> holds the matrices of the joints in the model's space, of the pose that the skinning matrices are of.</summary>
+        public bool IsPosed;
+
         public EntityAnimState(SkinData skin, Action<string> onEvent)
         {
             Skin = skin;
@@ -82,6 +85,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             }
 
             Skin = skin;
+            IsPosed = false;
             EndBlend();
             int n = skin.Joints.Length;
             if (CurrentPose.JointCount != n)
@@ -305,6 +309,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     // The skinning matrices of the pose, after whatever modifies it has had its say: the modifier works on a copy, so that what the clips do not animate is not left as it put it.
     private void Finish(Entity entity, EntityAnimState state, SkinData skin, float deltaSeconds)
     {
+        state.IsPosed = true;
         if (PoseModifier is { } modifier && modifier.Wants(entity))
         {
             AnimationPose output = state.ModifiedPose ??= AnimationPose.FromRestPose(skin, state.CurrentPose.MorphWeightCount);

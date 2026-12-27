@@ -113,6 +113,9 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         /// <summary>Cached skins and animation clips for headless evaluation before a GPU is attached.</summary>
         public (IReadOnlyList<SkinData> Skins, IReadOnlyList<AnimationClipData> Animations)? Animation { get; set; }
 
+        /// <summary>The model's sockets, kept with <see cref="Animation"/>.</summary>
+        public IReadOnlyList<ImportSocket> Sockets { get; set; } = [];
+
         /// <summary>What a worker read, until the render thread has made the model from it.</summary>
         public ModelData? Decoded { get; set; }
 
@@ -318,6 +321,7 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         {
             Model = renderer.CreateModel(model),
             Animation = (model.Skins, model.Animations),
+            Sockets = model.Sockets,
             MaterialNames = [.. model.Materials.Select(m => m.Name)],
             State = ModelState.Ready,
             LastUsedFrame = _frame,
@@ -712,6 +716,7 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
             entry.Parts = model.Parts;
             entry.MaterialNames = model.MaterialNames;
             entry.Animation = (model.Skins, model.Animations);
+            entry.Sockets = model.Sockets;
             entry.Model = null;
             Retire(model, retired);
             SetState(entry, ModelState.Evicted);
@@ -872,10 +877,15 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
             entry.Bounds ??= (data.BoundsMin, data.BoundsMax);
             entry.MaterialNames ??= [.. data.Materials.Select(m => m.Name)];
             entry.Animation = (data.Skins, data.Animations);
+            entry.Sockets = data.Sockets;
         }
 
         return entry.Animation;
     }
+
+    /// <summary>The attachment points of model <paramref name="id"/>, read with its skins and clips (<see cref="AnimationDataOf"/>); none for an id the library does not know.</summary>
+    public IReadOnlyList<ImportSocket> SocketsOf(uint id) =>
+        AnimationDataOf(id) is null || !_models.TryGetValue(id, out Entry? entry) ? [] : entry.Model is { } onGpu ? onGpu.Sockets : entry.Sockets;
 
     /// <summary>
     /// Whether the skins and clips of model <paramref name="id"/> are being read by a worker, which is asked for them when nobody has: what plays the model every frame waits for them instead of reading the file on its own

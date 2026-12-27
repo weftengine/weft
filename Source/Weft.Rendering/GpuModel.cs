@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Weft.Content;
 using Weft.Content.Animation;
+using Weft.Content.Import;
 using Weft.Graphics;
 
 namespace Weft.Rendering;
@@ -116,6 +117,7 @@ public sealed unsafe class GpuModel : IDisposable
         BoundsMax = model.BoundsMax;
         Skins = model.Skins;
         Animations = model.Animations;
+        Sockets = model.Sockets;
         Lights = [.. model.Lights.Where(l => l.Kind != LightKind.Directional)];
         LightData? sun = model.Lights.FirstOrDefault(l => l.Kind == LightKind.Directional);
         if (sun is not null)
@@ -176,6 +178,9 @@ public sealed unsafe class GpuModel : IDisposable
 
     /// <summary>Animation clips imported with this model.</summary>
     public IReadOnlyList<AnimationClipData> Animations { get; }
+
+    /// <summary>The model's attachment points (<see cref="ModelData.Sockets"/>).</summary>
+    public IReadOnlyList<ImportSocket> Sockets { get; }
 
     /// <summary>True when this model has at least one skin and uploaded skinning vertex weights.</summary>
     public bool IsSkinned => SkinVertices is not null;

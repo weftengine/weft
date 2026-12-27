@@ -31,6 +31,45 @@ public sealed record SkeletonJoint(
     public Matrix4x4 ParentTransform { get; init; } = Matrix4x4.Identity;
 }
 
+/// <summary>
+/// Where a joint or a node is, read out of its matrix: a place, a turn and a size. What the units and the axes of the tool the model was made in left in a skeleton (a scale of 0.01 on the armature) is in <paramref name="Scale"/>
+/// alone, so that the place and the turn can be used by themselves.
+/// </summary>
+/// <param name="Position">The origin of the joint.</param>
+/// <param name="Rotation">Its axes, as a unit quaternion.</param>
+/// <param name="Scale">The length of each axis; Z is negative in a matrix that mirrors.</param>
+public readonly record struct JointPlace(Vector3 Position, Quaternion Rotation, Vector3 Scale)
+{
+    /// <summary>The place that <paramref name="matrix"/> puts its origin at. An axis that has no length has no direction: it gets one at a right angle to the others.</summary>
+    public static JointPlace Of(in Matrix4x4 matrix)
+    {
+        var x = new Vector3(matrix.M11, matrix.M12, matrix.M13);
+        var y = new Vector3(matrix.M21, matrix.M22, matrix.M23);
+        var z = new Vector3(matrix.M31, matrix.M32, matrix.M33);
+        var scale = new Vector3(x.Length(), y.Length(), z.Length());
+        if (Vector3.Dot(Vector3.Cross(x, y), z) < 0)
+        {
+            scale.Z = -scale.Z;
+        }
+
+        // A right-angled frame from the axes that there are: X stays, Y is turned to be at a right angle to it.
+        Vector3 right = scale.X > Tiny ? x / scale.X : scale.Y > Tiny && MathF.Abs(scale.Z) > Tiny ? Vector3.Normalize(Vector3.Cross(y / scale.Y, z / scale.Z)) : Vector3.UnitX;
+        Vector3 up = scale.Y > Tiny ? y / scale.Y : MathF.Abs(scale.Z) > Tiny ? Vector3.Cross(z / scale.Z, right) : Vector3.UnitY;
+        up -= right * Vector3.Dot(up, right);
+        if (up.LengthSquared() < 1e-6f)
+        {
+            up = Vector3.Cross(right, MathF.Abs(right.X) < 0.9f ? Vector3.UnitX : Vector3.UnitZ);
+        }
+
+        up = Vector3.Normalize(up);
+        Vector3 back = Vector3.Cross(right, up);
+        var turn = new Matrix4x4(right.X, right.Y, right.Z, 0, up.X, up.Y, up.Z, 0, back.X, back.Y, back.Z, 0, 0, 0, 0, 1);
+        return new JointPlace(matrix.Translation, Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(turn)), scale);
+    }
+
+    private const float Tiny = 1e-12f;
+}
+
 /// <summary>A skeletal skin imported from a model.</summary>
 public sealed class SkinData(string name, SkeletonJoint[] joints)
 {
@@ -42,6 +81,36 @@ public sealed class SkinData(string name, SkeletonJoint[] joints)
 
     /// <summary>Takes the space the mesh's vertices and the inverse bind matrices are in to the model's: the identity for most files, and a scale or a turn for those that leave the mesh in the units and axes of the tool it was made in.</summary>
     public Matrix4x4 MeshToModel { get; init; } = Matrix4x4.Identity;
+
+    private Matrix4x4[]? _rest;
+
+    /// <summary>The matrix of each joint in the model's space when nothing plays: the rest pose.</summary>
+    public ReadOnlySpan<Matrix4x4> RestMatrices => _rest ??= ComputeRest();
+
+    private Matrix4x4[] ComputeRest()
+    {
+        var world = new Matrix4x4[Joints.Length];
+        var done = new bool[Joints.Length];
+        var chain = new Stack<int>();
+        for (int i = 0; i < world.Length; i++)
+        {
+            // From the joint up to one that is known (or the root), then down again: the joints are in any order.
+            for (int up = i; (uint)up < (uint)world.Length && !done[up] && chain.Count < world.Length; up = Joints[up].ParentIndex)
+            {
+                chain.Push(up);
+            }
+
+            while (chain.TryPop(out int at))
+            {
+                SkeletonJoint joint = Joints[at];
+                Quaternion turn = joint.RestRotation.LengthSquared() > 1e-12f ? Quaternion.Normalize(joint.RestRotation) : Quaternion.Identity;
+                world[at] = Matrix4x4.CreateScale(joint.RestScale) * Matrix4x4.CreateFromQuaternion(turn) * Matrix4x4.CreateTranslation(joint.RestTranslation) * ParentWorld(at, world);
+                done[at] = true;
+            }
+        }
+
+        return world;
+    }
 
     /// <summary>What the local transform of joint <paramref name="index"/> is relative to, when the joints' world matrices are <paramref name="world"/>.</summary>
     public Matrix4x4 ParentWorld(int index, ReadOnlySpan<Matrix4x4> world)

@@ -845,6 +845,7 @@ public sealed partial class WmdlFile
             Instances = skin is null ? _instances : [.. _instances.Select((n, i) => n with { SkinIndex = skin.InstanceSkins[i] })],
             Skins = skin?.Skins ?? [],
             Animations = skin?.Clips ?? [],
+            Sockets = Sockets,
             Materials = _materialData,
             Textures = textures,
             Lights = _lights,

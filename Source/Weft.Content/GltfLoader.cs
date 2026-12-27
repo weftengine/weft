@@ -149,6 +149,7 @@ public static class GltfLoader
         private readonly List<SkinData> _skins = [];
         private readonly Dictionary<nint, int> _skinByPointer = [];
         private readonly Dictionary<nint, int> _nodeToJointIndex = [];
+        private readonly List<ModelNode> _nodes = [];
         private readonly List<ushort[]> _jointsOfSkin = []; // for each skin of the file: the place of each of its joints in the skeleton
         private readonly HashSet<nint> _aboveJoints = []; // the nodes that are not joints and have some below them
         private readonly List<AnimationClipData> _animations = [];
@@ -462,6 +463,17 @@ public static class GltfLoader
         private void VisitNode(Gltf.Node* node)
         {
             Matrix4x4 world = WorldMatrix(node);
+            if (Utf8.FromPointer(node->Name) is { Length: > 0 } name)
+            {
+                int joint = -1;
+                for (Gltf.Node* up = node; up != null && !_nodeToJointIndex.TryGetValue((nint)up, out joint); up = up->Parent)
+                {
+                    joint = -1;
+                }
+
+                _nodes.Add(new ModelNode(name, world, joint));
+            }
+
             if (node->Mesh != null)
             {
                 int skinIndex = node->Skin != null && _skinByPointer.TryGetValue((nint)node->Skin, out int si) ? si : -1;
@@ -1203,6 +1215,7 @@ public static class GltfLoader
                 BoundsMax = max,
                 Skins = _skins,
                 Animations = _animations,
+                Nodes = _nodes,
             };
         }
 

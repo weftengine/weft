@@ -34,6 +34,9 @@ internal sealed class RigGltf
     /// <summary>The scale of a node above the skeleton that is no joint, as converters write one; null for none.</summary>
     public float? Armature { get; init; }
 
+    /// <summary>A node that hangs from a joint and is none itself (an empty that an artist put in a hand); null for none.</summary>
+    public Joint? Empty { get; init; }
+
     private static string F(float value) => value.ToString("R", CultureInfo.InvariantCulture);
 
     private static string Text(string value) => "\"" + JsonEncodedText.Encode(value) + "\"";
@@ -89,8 +92,18 @@ internal sealed class RigGltf
         for (int i = 0; i < _joints.Length; i++)
         {
             int[] children = [.. Enumerable.Range(0, _joints.Length).Where(c => _joints[c].Parent == i)];
+            if (Empty?.Parent == i)
+            {
+                children = [.. children, _joints.Length];
+            }
+
             Vector3 at = _joints[i].Translation;
             nodes.Add($"{{\"name\":{Text(_joints[i].Name)},\"translation\":[{F(at.X)},{F(at.Y)},{F(at.Z)}]{(children.Length > 0 ? $",\"children\":[{string.Join(',', children)}]" : "")}}}");
+        }
+
+        if (Empty is { } empty)
+        {
+            nodes.Add($"{{\"name\":{Text(empty.Name)},\"translation\":[{F(empty.Translation.X)},{F(empty.Translation.Y)},{F(empty.Translation.Z)}],\"rotation\":[0,0,{F(MathF.Sqrt(0.5f))},{F(MathF.Sqrt(0.5f))}]}}"); // a quarter turn about Z
         }
 
         List<int> roots = [.. Enumerable.Range(0, _joints.Length).Where(i => _joints[i].Parent < 0)];

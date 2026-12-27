@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Weft.Content.Animation;
+using Weft.Content.Import;
 
 namespace Weft.Content;
 
@@ -208,6 +209,12 @@ public sealed class MeshData(string name, Vertex[] vertices, uint[] indices, int
 /// <summary>A mesh placed in the world by the scene's node hierarchy.</summary>
 public readonly record struct MeshInstance(int Mesh, Matrix4x4 World, int SkinIndex = -1);
 
+/// <summary>A node of the source file, whether it draws something or not: what a socket can be put on by name.</summary>
+/// <param name="Name">Its name.</param>
+/// <param name="World">Where it is in the model, at rest.</param>
+/// <param name="Joint">The joint of the model's skeleton that it is or hangs from, or -1.</param>
+public readonly record struct ModelNode(string Name, Matrix4x4 World, int Joint);
+
 /// <summary>The kind of a light. A byte, which is what <c>Light.Kind</c> (a one-byte component field) holds.</summary>
 public enum LightKind : byte
 {
@@ -247,6 +254,15 @@ public sealed class ModelData
 
     /// <summary>Animation clips in the model.</summary>
     public IReadOnlyList<AnimationClipData> Animations { get; init; } = [];
+
+    /// <summary>
+    /// The attachment points of an imported model (<c>&lt;Socket/&gt;</c> in its <c>.wimp</c>): a name, the joint it follows (or none, for a place in the model) and where it is from it, in metres and along the axes of the joint. Empty for
+    /// a glTF file that is read as it is.
+    /// </summary>
+    public IReadOnlyList<ImportSocket> Sockets { get; init; } = [];
+
+    /// <summary>The nodes of a glTF file that have a name; empty for an imported model, which has no use for them.</summary>
+    public IReadOnlyList<ModelNode> Nodes { get; init; } = [];
 
     /// <summary>
     /// The images of the textures when the model was read with <see cref="ContentOptions.DeferTextures"/>, one for each entry of <see cref="Textures"/> (which are then only names, colour spaces and samplers, with no pixels):

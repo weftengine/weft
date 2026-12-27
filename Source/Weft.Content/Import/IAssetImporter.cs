@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Threading;
+using Weft.Content.Animation;
 using Weft.Content.Assets;
 using Weft.Content.Environments;
 using Weft.Content.FileSystem;
@@ -469,7 +471,7 @@ public sealed class ModelImporter(ImportParallelism? parallelism = null) : IAsse
         byte[] bytes;
         try
         {
-            bytes = WmdlFile.Write(model, new WmdlWriteOptions { TextureUids = textureUids, MaterialSlots = slots, Sockets = context.Settings.Sockets, Collision = collision, Ragdoll = ragdoll });
+            bytes = WmdlFile.Write(model, new WmdlWriteOptions { TextureUids = textureUids, MaterialSlots = slots, Sockets = SocketsOn(model, context), Collision = collision, Ragdoll = ragdoll });
         }
         catch (ArgumentException e)
         {
@@ -477,6 +479,49 @@ public sealed class ModelImporter(ImportParallelism? parallelism = null) : IAsse
         }
 
         return new ImportResult(bytes, AssetFormats.Model.Extension) { SubAssets = subAssets, StampHeaders = true };
+    }
+
+    /// <summary>
+    /// The sockets of the sidecar as the game needs them: on a joint, or on the model itself. A node of the file that is no joint (a muzzle on a gun, an empty in a hand) is not kept in the model, so a socket on one is put on the
+    /// joint that the node hangs from, where the node is.
+    /// </summary>
+    private static List<ImportSocket> SocketsOn(ModelData model, ImportContext context)
+    {
+        SkinData? skin = model.Skins.Count > 0 ? model.Skins[0] : null;
+        var sockets = new List<ImportSocket>(context.Settings.Sockets.Count);
+        foreach (ImportSocket socket in context.Settings.Sockets)
+        {
+            if (socket.Node.Length == 0 || skin?.FindJoint(socket.Node) >= 0)
+            {
+                sockets.Add(socket);
+                continue;
+            }
+
+            int found = -1;
+            for (int i = 0; i < model.Nodes.Count && found < 0; i++)
+            {
+                found = model.Nodes[i].Name == socket.Node ? i : -1;
+            }
+
+            if (found < 0)
+            {
+                Log.Warn("Content", $"{context.SourcePath}: the socket '{socket.Name}' is on the node '{socket.Node}', which the model does not have.");
+                sockets.Add(socket);
+                continue;
+            }
+
+            ModelNode node = model.Nodes[found];
+            JointPlace on = JointPlace.Of(node.World);
+            JointPlace from = node.Joint >= 0 ? JointPlace.Of(skin!.RestMatrices[node.Joint]) : new JointPlace(Vector3.Zero, Quaternion.Identity, Vector3.One);
+            Quaternion back = Quaternion.Inverse(from.Rotation);
+            sockets.Add(new ImportSocket(
+                socket.Name,
+                node.Joint >= 0 ? skin!.Joints[node.Joint].Name : "",
+                Vector3.Transform(on.Position + Vector3.Transform(socket.Position, on.Rotation) - from.Position, back),
+                Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Concatenate(socket.Rotation, on.Rotation), back))));
+        }
+
+        return sockets;
     }
 
     private byte[][] EncodeTextures(ImportContext context, ModelData model, List<AssetUid> textureUids, HashSet<int> normalMaps, HashSet<int> twoChannelNormals)
