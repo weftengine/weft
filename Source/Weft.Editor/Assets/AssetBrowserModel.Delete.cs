@@ -8,6 +8,7 @@ using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.Content.Packages;
 using Weft.Content.Terrain;
+using Weft.Content.Xml;
 using Weft.Core.Logging;
 using Weft.Host;
 
@@ -52,8 +53,8 @@ public sealed record DeleteRefusal(string Path, string Reason);
 /// <param name="Sidecars">The <c>.wimp</c> import settings that go with their files.</param>
 /// <param name="Folders">The selected folders and the ones inside them, deepest first, as they are removed.</param>
 /// <param name="Artifacts">What the importer made from these files and keeps in <c>imported/</c> (the artifacts and the sub-assets), which the importer removes once the sources are gone.</param>
-/// <param name="References">Every place that names a file that goes, except inside the files that go too.</param>
-/// <param name="NotChecked">What could not be searched for references (a document that is not well-formed, a limit reached), one sentence each: the list above may be missing something.</param>
+/// <param name="References">Every place that names a file that goes, except inside the files that go too. What is open and not saved (the scene, a prefab, a graph) counts as it is now.</param>
+/// <param name="NotChecked">What could not be searched for references (a document that is not well-formed), one sentence each: the list above may be missing something.</param>
 /// <param name="Refused">What cannot be deleted, with the reason.</param>
 /// <param name="Warnings">Things worth a sentence (a folder that holds a package).</param>
 public sealed record DeletePlan(
@@ -87,9 +88,6 @@ public sealed record DeleteResult(IReadOnlyList<string> Deleted, IReadOnlyList<(
 
 public sealed partial class AssetBrowserModel
 {
-    /// <summary>The most files whose references are looked up for one delete: each lookup reads every document of the game, so a folder of thousands is not searched file by file (<see cref="DeletePlan.NotChecked"/> says so).</summary>
-    public const int MaxReferenceLookups = 100;
-
     /// <summary>The most files one delete plan lists; a folder with more is refused (it is probably not what was meant).</summary>
     public const int MaxFilesPerDelete = 50_000;
 
@@ -525,8 +523,7 @@ public sealed partial class AssetBrowserModel
         return artifacts;
     }
 
-    // Every place that names the files that go. AssetReferences.Rewrite with a dry run is the one search that also finds the paths in the manifests, the scripts and the text inside elements, and the documents it could
-    // not read; its answer for a rename to a name nothing has is exactly "who names this file".
+    // Every place that names the files that go, and the documents that could not be searched.
     private void FindReferences(IReadOnlyList<string> files, Dictionary<string, IReadOnlyList<ImportedSubAsset>> subAssets, HashSet<string> gone, List<DeleteReference> references, List<string> notChecked)
     {
         if (Assets is not { } assets)
@@ -534,69 +531,54 @@ public sealed partial class AssetBrowserModel
             return;
         }
 
-        var seen = new HashSet<(string, string, int, string)>();
-        var unreadable = new HashSet<string>(StringComparer.Ordinal);
-        List<string> lookups = [.. files.SelectMany(f => subAssets.TryGetValue(f, out IReadOnlyList<ImportedSubAsset>? subs) ? subs.Select(s => "res://" + s.Path).Prepend(f) : [f])];
-        if (lookups.Count > MaxReferenceLookups)
+        List<string> targets = [.. files.SelectMany(f => subAssets.TryGetValue(f, out IReadOnlyList<ImportedSubAsset>? subs) ? subs.Select(s => "res://" + s.Path).Prepend(f) : [f])];
+        IReadOnlyList<AssetReferences.AssetUse> uses;
+        IReadOnlyList<SkippedDocument> skipped;
+        try
         {
-            notChecked.Add($"{lookups.Count - MaxReferenceLookups} of {lookups.Count} files were not searched for references: only the first {MaxReferenceLookups} were.");
+            (uses, skipped) = AssetReferences.FindUses(assets, targets, _project.Session.DefFolders, UnsavedDocuments());
+        }
+        catch (ContentException e)
+        {
+            notChecked.Add(e.Message);
+            return;
         }
 
-        foreach (string target in lookups.Take(MaxReferenceLookups))
+        foreach (AssetReferences.AssetUse use in uses.Where(u => !gone.Contains(u.Site.Document)))
         {
-            RewriteReport report;
-            try
-            {
-                report = AssetReferences.Rewrite(assets, target, target + ".deleted", _project.Session.DefFolders, dryRun: true, includeScripts: true);
-            }
-            catch (ContentException e)
-            {
-                notChecked.Add($"{target}: {e.Message}");
-                continue;
-            }
-
-            void Add(AssetReferenceSite site, ReferenceKind kind)
-            {
-                if (!gone.Contains(site.Document) && seen.Add((target, site.Document, site.Line, site.Attribute)))
-                {
-                    references.Add(new DeleteReference(target, site.Document, site.Line, site.Element, site.Attribute, kind));
-                }
-            }
-
-            foreach (ReferenceChange change in report.Changes)
-            {
-                Add(change.Site, ReferenceKind.Attribute);
-            }
-
-            foreach (AssetReferenceSite site in report.Unchanged)
-            {
-                Add(site, ReferenceKind.Attribute);
-            }
-
-            foreach (AssetReferenceSite site in report.ScriptMentions)
-            {
-                Add(site, ReferenceKind.Script);
-            }
-
-            foreach (AssetReferenceSite site in report.Unrewritable)
-            {
-                string name = VfsPath.FileName(site.Document);
-                Add(site, name == GameManifest.FileName || name == PackageManifest.FileName ? ReferenceKind.Manifest : ReferenceKind.Text);
-            }
-
-            foreach (SkippedDocument skipped in report.Skipped.Where(s => !gone.Contains(s.Document)))
-            {
-                if (unreadable.Add(skipped.Document))
-                {
-                    notChecked.Add($"{skipped.Document} could not be searched ({skipped.Reason}): it may name these files.");
-                }
-            }
+            string name = VfsPath.FileName(use.Site.Document);
+            ReferenceKind kind = use.IsScript ? ReferenceKind.Script : !use.IsOther ? ReferenceKind.Attribute : name == GameManifest.FileName || name == PackageManifest.FileName ? ReferenceKind.Manifest : ReferenceKind.Text;
+            references.Add(new DeleteReference(targets[use.Target], use.Site.Document, use.Site.Line, use.Site.Element, use.Site.Attribute, kind));
         }
 
+        notChecked.AddRange(skipped.Where(s => !gone.Contains(s.Document)).Select(s => $"{s.Document} could not be searched ({s.Reason}): it may name these files."));
         references.Sort(static (a, b) =>
         {
             int order = string.CompareOrdinal(a.Document, b.Document);
             return order != 0 ? order : a.Line.CompareTo(b.Line);
         });
+    }
+
+    // What is open and not saved, as it would be written: its file does not name yet what was put in it since.
+    private List<(string Path, XmlNode Tree)> UnsavedDocuments()
+    {
+        var documents = new List<(string, XmlNode)>();
+        if (_project.SceneDirty)
+        {
+            string path = OpenScene() ?? "the open scene (not saved yet)";
+            documents.Add((path, XmlNode.Parse(_project.SceneWorld.SaveScene(), path)));
+        }
+
+        foreach (Editing.PrefabStageEntry stage in _project.PrefabStages.Where(s => s.Dirty))
+        {
+            documents.Add((stage.Path, XmlNode.Parse(stage.Stage.World.SaveScene(), stage.Path)));
+        }
+
+        foreach (Graphs.GraphEditorModel graph in _project.Graphs.Where(g => g.Dirty))
+        {
+            documents.Add((graph.Path, XmlNode.Parse(graph.Document.ToXml(), graph.Path)));
+        }
+
+        return documents;
     }
 }

@@ -314,19 +314,45 @@ public sealed class AssetDeleteTests
     }
 
     [Fact]
-    public void MoreFilesThanTheLimitAreNotSearchedOneByOne()
+    public void EveryFileOfABigFolderIsLookedForInOneSearch()
     {
-        using var rig = new ProjectRig();
-        for (int i = 0; i < AssetBrowserModel.MaxReferenceLookups + 5; i++)
+        const int Count = 3000;
+        using var rig = new ProjectRig(script: $"print('res://many/f{Count - 1}.txt')");
+        for (int i = 0; i < Count; i++)
         {
-            rig.Write($"game/many/f{i:D3}.txt", "x");
+            rig.Write($"game/many/f{i}.txt", "x");
         }
 
+        rig.Project.NotifyAssetsChanged();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         DeletePlan plan = rig.Project.Browser.PlanDelete(["res://many"]);
+        watch.Stop();
 
-        Assert.True(plan.CanDelete);
-        Assert.Equal(AssetBrowserModel.MaxReferenceLookups + 5, plan.Files.Count);
-        Assert.Contains("were not searched", Assert.Single(plan.NotChecked), StringComparison.Ordinal);
+        Assert.Equal(Count, plan.Files.Count);
+        Assert.Empty(plan.NotChecked);
+        Assert.Equal($"res://many/f{Count - 1}.txt", Assert.Single(plan.References).Target);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"{watch.Elapsed}");    // a search for each took about 5 ms in this empty project
+    }
+
+    [Fact]
+    public void WhatTheOpenSceneNamesAndWasNotSavedIsListed()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/models/box.glb", "not a real model");
+        rig.Write("game/models/other.glb", "not a real model");
+        EditorProject project = rig.Project;
+        project.NotifyAssetsChanged();
+        project.CreateModel("res://models/box.glb", default);
+
+        DeleteReference unsaved = Assert.Single(project.Browser.PlanDelete(["res://models/box.glb"]).References);        // the scene has no file yet
+        Assert.Equal("the open scene (not saved yet)", unsaved.Document);
+        Assert.Equal(("ModelRenderer", "Model"), (unsaved.Element, unsaved.Attribute));
+
+        project.SaveSceneAs("res://scenes/level");
+        project.CreateModel("res://models/other.glb", default);
+        DeletePlan plan = project.Browser.PlanDelete(["res://models"]);
+        Assert.Equal(["res://models/box.glb", "res://models/other.glb"], plan.References.Select(r => r.Target).Order(StringComparer.Ordinal));   // the saved one once
+        Assert.All(plan.References, r => Assert.Equal("res://scenes/level.wscn", r.Document));
     }
 
     [Fact]

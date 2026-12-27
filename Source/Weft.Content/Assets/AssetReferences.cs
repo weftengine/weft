@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using Weft.Content.FileSystem;
+using Weft.Content.Xml;
 using Weft.Core.Assets;
 
 namespace Weft.Content.Assets;
@@ -86,6 +87,42 @@ public static class AssetReferences
             return (IReadOnlyList<AssetReferenceSite>)[.. ReferenceSearch.Search(assets, matcher, defFolders, includeScripts).Where(d => d.Problem is null).SelectMany(d => d.Hits).Select(h => h.Site)];
         });
     }
+
+    /// <summary>A place that names one of several assets: which one (its place in the list that was given), where, and whether it is a mention in a script or something else that is no attribute of a document (text in an element, a path in a manifest).</summary>
+    internal readonly record struct AssetUse(int Target, AssetReferenceSite Site, bool IsScript, bool IsOther);
+
+    /// <summary>
+    /// Everything that names one of the files at <paramref name="paths"/> (canonical), whatever could or could not be rewritten: each document and each script of the game is read once, whatever the number of files.
+    /// <paramref name="unsaved"/> are documents as somebody has them open and has not saved them: what one of them names and its file does not is there too.
+    /// </summary>
+    /// <returns>The places, and the documents that could not be searched.</returns>
+    internal static (IReadOnlyList<AssetUse> Uses, IReadOnlyList<SkippedDocument> Skipped) FindUses(AssetDatabase assets, IReadOnlyList<string> paths, IReadOnlyList<string>? defFolders, IReadOnlyList<(string Path, XmlNode Tree)> unsaved) =>
+        Guard("Looking for the references", () =>
+        {
+            assets.Refresh();
+            var uses = new List<AssetUse>();
+            var skipped = new List<SkippedDocument>();
+            var set = new ReferenceSearch.TargetSet(assets, [.. paths.Select(p => new ReferenceSearch.Matcher(assets, assets.UidOf(p), AssetDatabase.SpellingsOf(p)))]);
+            foreach (ReferenceSearch.DocumentResult document in ReferenceSearch.Search(assets, set, defFolders, includeScripts: true))
+            {
+                if (document.Problem is not null)
+                {
+                    skipped.Add(new SkippedDocument(document.Path, document.Problem));
+                    continue;
+                }
+
+                uses.AddRange(document.Hits.Select(h => new AssetUse(h.Target, h.Site, document.IsScript, IsOther: false)));
+                uses.AddRange((document.Unrewritable ?? []).Select(h => new AssetUse(h.Target, h.Site, IsScript: false, IsOther: true)));
+            }
+
+            HashSet<(string, int)> saved = [.. uses.Select(u => (u.Site.Document, u.Target))];
+            foreach ((string path, XmlNode tree) in unsaved)
+            {
+                uses.AddRange(ReferenceSearch.References(path, tree, set).Where(h => !saved.Contains((path, h.Target))).Select(h => new AssetUse(h.Target, h.Site, IsScript: false, IsOther: false)));
+            }
+
+            return ((IReadOnlyList<AssetUse>)uses, (IReadOnlyList<SkippedDocument>)skipped);
+        });
 
     /// <summary>
     /// Runs the part of an operation that only reads. A folder that cannot be listed, a file that cannot be opened, a link that loops, a source of its own that throws: whatever the cause, the

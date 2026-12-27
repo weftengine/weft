@@ -442,7 +442,7 @@ internal static class ReferenceSearch
     // Each asset may be named MaxReferencesPerDocument times in a document, as when it is moved alone; the total is bounded as well (a plan keeps a record of each reference).
     private static int TotalCap(TargetSet set) => AssetReferences.MaxReferencesPerDocument * Math.Min(set.Count, 10);
 
-    private static List<Hit> References(string path, XmlNode tree, TargetSet set)
+    internal static List<Hit> References(string path, XmlNode tree, TargetSet set)
     {
         var hits = new List<Hit>();
         var counts = new int[set.Count];

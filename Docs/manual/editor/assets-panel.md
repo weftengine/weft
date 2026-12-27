@@ -30,7 +30,7 @@ Click **+** to create a Folder, Package, Scene, Prefab, Script, Shader, Visual s
 
 - **Import**: drag files from your system file manager onto the Assets panel to copy and import them automatically. A green dot on a card means the imported artifact is up to date.
 - **Rename / Move**: right-click > Rename (`F2`) or drag onto a folder. References in scenes, prefabs, and materials update automatically via [UIDs](../assets/assets.md).
-- **Delete**: right-click > Delete (or `Delete`) removes the file and its `.wimp` sidecar. A link to a folder is deleted as a link: the files it leads to stay.
+- **Delete**: right-click > Delete (or `Delete`) removes the file and its `.wimp` sidecar. The dialog first lists every place that names the files, also in the scene, prefabs and graphs you have open and have not saved. A link to a folder is deleted as a link: the files it leads to stay.
 
 ## Import settings
 
