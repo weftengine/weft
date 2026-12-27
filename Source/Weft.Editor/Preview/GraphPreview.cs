@@ -34,7 +34,8 @@ public enum PreviewShape
 /// (<see cref="ThumbnailGpu"/>: the renderer of the thumbnails, so the picture is what the asset browser would show and nothing new draws). The picture is made again when the graph's code or textures change, once the
 /// editing has paused (a drag over a number changes the code every frame, and making the shader takes the renderer a moment), and when the shape or the turn of the object changes.
 /// </summary>
-public sealed class GraphPreview : IDisposable
+/// <param name="renderer">What draws the picture; null: the editor's preview renderer (<see cref="ThumbnailGpuSource.GetPreview"/> of the context).</param>
+public sealed class GraphPreview(Func<IThumbnailGpu?>? renderer = null) : IDisposable
 {
     /// <summary>How long the graph's code has to stay the same before the picture is made again, in seconds.</summary>
     public const double SettleSeconds = 0.4;
@@ -50,7 +51,7 @@ public sealed class GraphPreview : IDisposable
     private Prepared? _prepared;
     private bool _dirty;
     private IThumbnailTexture? _texture;
-    private bool _gpuFailed;
+    private string? _failure; // why the source that was tried last (_shown) has no picture: it stays until there is another source to try
     private string? _problem;
 
     /// <summary>What the picture is drawn on.</summary>
@@ -90,18 +91,18 @@ public sealed class GraphPreview : IDisposable
             return;
         }
 
-        _problem = null;
         string textures = string.Join('|', compile.Textures.Select(t => $"{t.Slot}={t.Texture}"));
         if (compile.SlangSource != _source || textures != _textures)
         {
             _source = compile.SlangSource;
             _textures = textures;
             _changedAt = now;
+            _failure = null;
         }
 
         if (_source != _shown || _textures != (_prepared?.Textures ?? "") )
         {
-            if (_loading is null && settled && now - _changedAt >= SettleSeconds)
+            if (_loading is null && _failure is null && settled && now - _changedAt >= SettleSeconds)
             {
                 Start(project, model, compile, ctx.ThumbnailGpu?.Caps ?? TextureCaps.None);
             }
@@ -118,13 +119,14 @@ public sealed class GraphPreview : IDisposable
             }
             else
             {
-                _problem = (done.Exception?.GetBaseException().Message ?? "The preview could not be made.");
+                _failure = done.Exception?.GetBaseException().Message ?? "The preview could not be made.";
                 _shown = _source ?? "";
-                Log.Error("Preview", $"The preview of {model.Path} could not be made: {_problem}");
+                _prepared = null; // the picture before it stays, and is not turned: it is not this graph's
+                Log.Error("Preview", $"The preview of {model.Path} could not be made: {_failure}");
             }
         }
 
-        if (_dirty && _prepared is { } prepared && !_gpuFailed && ctx.ThumbnailGpu?.GetPreview() is { IsUsable: true } gpu)
+        if (_dirty && _prepared is { } prepared && (renderer is null ? ctx.ThumbnailGpu?.GetPreview() : renderer()) is { IsUsable: true } gpu)
         {
             _dirty = false;
             try
@@ -132,14 +134,16 @@ public sealed class GraphPreview : IDisposable
                 IThumbnailTexture next = gpu.Render(WithShape(prepared.Model), prepared.Shader);
                 Retire(ctx, _texture);
                 _texture = next;
+                _failure = null;
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
-                _gpuFailed = true;
-                _problem = "The preview could not be drawn (the console says why).";
+                _failure = "The preview could not be drawn (the console says why).";
                 Log.Error("Preview", $"The preview of {model.Path} could not be drawn: {e.Message}");
             }
         }
+
+        _problem = _failure;
     }
 
     // The textures the graph's nodes name are resolved here, on the main thread; reading and decoding them is the worker's.
@@ -149,7 +153,7 @@ public sealed class GraphPreview : IDisposable
         AssetDatabase? assets = project.Session.World.Assets;
         if (files is null || assets is null)
         {
-            _problem = "The project has no assets.";
+            _failure = "The project has no assets.";
             _shown = _source ?? "";
             return;
         }
