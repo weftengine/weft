@@ -105,8 +105,8 @@ Elements must appear in the order above; document max size is 64 KB.
 | Map file (convention) | Format | Layout |
 |---|---|---|
 | `*.heights.png` | 16-bit non-interlaced greyscale (8-bit accepted) | Exactly `samples × samples`; row 0 is `-z`, col 0 is `-x`. |
-| `*.splat.png`, `*.splat2.png` | 8-bit RGBA, any size | R/G/B/A = weights for 4 layers. |
-| `*.holes.png` | Greyscale (8-bit on save), any size | `0` (black) = hole; non-zero = solid ground. |
+| `*.splat.png`, `*.splat2.png` | 8-bit RGBA, any size up to 8193 a side | R/G/B/A = weights for 4 layers. |
+| `*.holes.png` | Greyscale (8-bit on save), any size up to 8193 a side | `0` (black) = hole; non-zero = solid ground. |
 
 PNGs that a `.wter` beside them names (or that are named like its maps) are **Terrain maps**: skipped by the texture importer and texture pickers. An export packs every map a `.wter` names as it is. In the Assets panel the maps go where their terrain goes: moving or deleting a `.wter` moves or deletes them too, and renaming it keeps their names.
 
@@ -158,7 +158,7 @@ end
 
 ## Limits
 
-- Max `8193 × 8193` samples (~128 MB heights, ~270 MB during collision build)—tile smaller terrains for large worlds.
+- Max `8193 × 8193` samples (~128 MB heights, ~270 MB during collision build) for one terrain. A larger world is several terrains side by side, each placed by its entity's position (which is double precision); the engine does not match their levels of detail where two meet, and does not load and free them with distance.
 - Heightmaps must be non-interlaced PNGs.
 - Single height per `(x, z)` (no overhangs/caves); collision holes are vertex-granular.
 - Ray-traced shadows use the coarser RT mesh (slight grazing-angle offset); `NoShadows` skips RT shadow rays, but the ground is still seen by ray-traced reflections, light probes and ambient occlusion, and still blocks path-traced light.

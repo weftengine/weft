@@ -774,17 +774,34 @@ public sealed class TerrainDataTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AMapLargerThanAMapCanBeIsRefusedWithItsName(bool holes)
+    [InlineData(false, 20_000)]
+    [InlineData(true, 20_000)]
+    [InlineData(false, 8194)]
+    [InlineData(true, 8194)]
+    public void AMapLargerThanAMapCanBeIsRefusedWithItsName(bool holes, int width)
     {
         using var folder = new Folder();
         TerrainAsset asset = new() { Uid = AssetUid.New(), HeightsFile = "t.heights.png", Samples = 129, Size = 128f, SplatFiles = holes ? [] : ["t.big.png"], HolesFile = holes ? "t.big.png" : null };
         folder.Files.WriteAllBytes("res://t.heights.png", Png16.Encode(129, 129, new ushort[129 * 129]));
-        folder.Files.WriteAllBytes("res://t.big.png", Png.EncodeGrey(20_000, 1, new byte[20_000]));
+        folder.Files.WriteAllBytes("res://t.big.png", Png.EncodeGrey(width, 1, new byte[width]));
 
         ContentException refused = Assert.Throws<ContentException>(() => TerrainData.Load(folder.Files, "res://t.wter", asset));
         Assert.Contains("t.big.png", refused.Message, StringComparison.Ordinal);
-        Assert.Contains("20000x1", refused.Message, StringComparison.Ordinal);
+        Assert.Contains($"{width}x1", refused.Message, StringComparison.Ordinal);
+        Assert.Throws<ArgumentException>(() => new TerrainMap(width, 1, 1, new byte[width]));
+    }
+
+    [Fact]
+    public void AMapWithAPixelForEachHeightOfTheLargestGroundLoads()
+    {
+        using var folder = new Folder();
+        TerrainAsset asset = new() { Uid = AssetUid.New(), HeightsFile = "t.heights.png", Samples = 129, Size = 128f, SplatFiles = ["t.splat.png"], HolesFile = "t.holes.png" };
+        folder.Files.WriteAllBytes("res://t.heights.png", Png16.Encode(129, 129, new ushort[129 * 129]));
+        folder.Files.WriteAllBytes("res://t.splat.png", Png.EncodeGrey(TerrainAsset.MaxSamples, 1, new byte[TerrainAsset.MaxSamples]));
+        folder.Files.WriteAllBytes("res://t.holes.png", Png.EncodeGrey(1, TerrainAsset.MaxSamples, new byte[TerrainAsset.MaxSamples]));
+
+        TerrainData data = TerrainData.Load(folder.Files, "res://t.wter", asset);
+        Assert.Equal(TerrainAsset.MaxSamples, Assert.Single(data.Splats).Width);
+        Assert.Equal(TerrainAsset.MaxSamples, data.Holes!.Height);
     }
 }

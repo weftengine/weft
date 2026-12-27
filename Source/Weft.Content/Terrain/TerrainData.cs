@@ -53,21 +53,24 @@ public readonly record struct TerrainRect(int X, int Z, int Width, int Height)
 /// <param name="CellZ">The row of the grid cell that holds the triangle.</param>
 public readonly record struct TerrainHit(float Distance, Vector3 Position, Vector3 Normal, int CellX, int CellZ);
 
-/// <summary>An image that belongs to a terrain: the weights of up to four layers (4 channels, RGBA) or the holes (1 channel), of any size, row 0 at the terrain's -z edge.</summary>
+/// <summary>An image that belongs to a terrain: the weights of up to four layers (4 channels, RGBA) or the holes (1 channel), of any size up to <see cref="MaxSide"/> pixels a side, row 0 at the terrain's -z edge.</summary>
 public sealed class TerrainMap
 {
+    /// <summary>The most pixels along a side of a map: one for each height of the largest ground (<see cref="TerrainAsset.MaxSamples"/>).</summary>
+    public const int MaxSide = TerrainAsset.MaxSamples;
+
     /// <summary>Makes a map of <paramref name="width"/> x <paramref name="height"/> pixels with <paramref name="channels"/> bytes each.</summary>
-    /// <param name="width">The width in pixels, 1 to <see cref="Png16.MaxSide"/>.</param>
-    /// <param name="height">The height in pixels, 1 to <see cref="Png16.MaxSide"/>.</param>
+    /// <param name="width">The width in pixels, 1 to <see cref="MaxSide"/>.</param>
+    /// <param name="height">The height in pixels, 1 to <see cref="MaxSide"/>.</param>
     /// <param name="channels">1 (holes) or 4 (weights).</param>
     /// <param name="pixels">The bytes, row by row; <c>width * height * channels</c> of them.</param>
     /// <exception cref="ArgumentException">A size or the number of bytes is wrong.</exception>
     public TerrainMap(int width, int height, int channels, byte[] pixels)
     {
         ArgumentNullException.ThrowIfNull(pixels);
-        if (width is < 1 or > Png16.MaxSide || height is < 1 or > Png16.MaxSide)
+        if (width is < 1 or > MaxSide || height is < 1 or > MaxSide)
         {
-            throw new ArgumentException($"A terrain map is 1 to {Png16.MaxSide} pixels a side, not {width}x{height}.");
+            throw new ArgumentException($"A terrain map is 1 to {MaxSide} pixels a side, not {width}x{height}.");
         }
 
         if (channels is not (1 or 4))
@@ -401,9 +404,9 @@ public sealed class TerrainData
     // The weights and the holes may be of any size a map can have; one that says it is larger is not decoded.
     private static byte[] DecodeMap(string path, byte[] file, out int width, out int height)
     {
-        if (ImageDecoder.TryReadSize(file, out int w, out int h) && (w > Png16.MaxSide || h > Png16.MaxSide))
+        if (ImageDecoder.TryReadSize(file, out int w, out int h) && (w > TerrainMap.MaxSide || h > TerrainMap.MaxSide))
         {
-            throw new ContentException($"The map '{path}' of the terrain is {w}x{h} pixels: a map is at most {Png16.MaxSide} pixels a side.");
+            throw new ContentException($"The map '{path}' of the terrain is {w}x{h} pixels: a map is at most {TerrainMap.MaxSide} pixels a side, one for each height of the largest terrain. Make the image smaller.");
         }
 
         return ImageDecoder.DecodeRgba8(path, file, out width, out height);
@@ -467,7 +470,7 @@ public sealed class TerrainData
     /// or every weight 0 (map 1). The document names the file <c>stem.splat.png</c> (<c>.splat2.png</c>), which <see cref="Save"/> writes. Does nothing for a map the ground has; counts as a change of the splat maps.
     /// </summary>
     /// <param name="map">0 or 1.</param>
-    /// <param name="size">The pixels along a side of the new map, 1 to <see cref="Png16.MaxSide"/>.</param>
+    /// <param name="size">The pixels along a side of the new map, 1 to <see cref="TerrainMap.MaxSide"/>.</param>
     /// <param name="stem">The name of the document's file without its extension: the new file is named after it.</param>
     /// <exception cref="ArgumentOutOfRangeException">The map is not 0 or 1, or the size is not valid.</exception>
     public void EnsureSplatMap(int map, int size, string stem)
@@ -475,7 +478,7 @@ public sealed class TerrainData
         ArgumentOutOfRangeException.ThrowIfNegative(map);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(map, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(size, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(size, Png16.MaxSide);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(size, TerrainMap.MaxSide);
         ArgumentException.ThrowIfNullOrEmpty(stem);
         while (_splats.Count <= map)
         {
@@ -501,12 +504,12 @@ public sealed class TerrainData
     }
 
     /// <summary>Gives the ground a map of holes if it has none: <paramref name="size"/> pixels a side, none of them a hole. The document names the file <c>stem.holes.png</c>. Does nothing when the ground has one.</summary>
-    /// <param name="size">The pixels along a side, 1 to <see cref="Png16.MaxSide"/>.</param>
+    /// <param name="size">The pixels along a side, 1 to <see cref="TerrainMap.MaxSide"/>.</param>
     /// <param name="stem">The name of the document's file without its extension.</param>
     public void EnsureHolesMap(int size, string stem)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(size, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(size, Png16.MaxSide);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(size, TerrainMap.MaxSide);
         ArgumentException.ThrowIfNullOrEmpty(stem);
         if (Holes is not null)
         {
