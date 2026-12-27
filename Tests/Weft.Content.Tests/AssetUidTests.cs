@@ -518,6 +518,54 @@ public class AssetUidTests
     }
 
     [Fact]
+    public void AFolderThatCannotBeWalkedDoesNotTakeTheUidsOfTheOthersWithIt()
+    {
+        using var project = new Project();
+        project.Write("a.dat", "one");
+        project.Write("b/c.dat", "two");
+        project.Import();
+        AssetUid uid = project.UidInSidecar("a.dat");
+        AssetUid other = project.UidInSidecar("b/c.dat");
+        File.Delete(Path.Combine(project.Root, "imported", "assets.xml"));                     // no list: the files are looked at
+        project.Write(string.Concat(Enumerable.Repeat("d/", 30)) + "too_deep.dat", "three");
+        project.Write("bad.wscn", "<Scene version=\"1\"");
+
+        var database = new AssetDatabase(project.Files);
+        for (int i = 0; i < 2; i++)                                                            // the second question is answered like the first
+        {
+            Assert.Equal("res://a.dat", database.PathOf(uid));
+            Assert.Equal("res://b/c.dat", database.PathOf(other));
+            Assert.Empty(database.Duplicates);
+        }
+    }
+
+    [Fact]
+    public void AFolderWithoutPermissionIsLeftOutOfTheUids()
+    {
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess)
+        {
+            return; // who may read a folder is set in another way there, and an administrator reads all of them
+        }
+
+        using var project = new Project();
+        project.Write("a.dat", "one");
+        project.Import();
+        AssetUid uid = project.UidInSidecar("a.dat");
+        File.Delete(Path.Combine(project.Root, "imported", "assets.xml"));
+        project.Write("locked/b.dat", "two");
+        string locked = Path.Combine(project.Root, "locked");
+        File.SetUnixFileMode(locked, UnixFileMode.None);
+        try
+        {
+            Assert.Equal("res://a.dat", new AssetDatabase(project.Files).PathOf(uid));
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
     public void AFileMadeAfterItWasAskedAboutHasItsUid()
     {
         using var project = new Project();

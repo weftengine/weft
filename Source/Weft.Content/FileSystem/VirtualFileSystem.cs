@@ -170,8 +170,9 @@ public sealed class VirtualFileSystem
     /// <param name="recursive">Also list the folders below.</param>
     /// <param name="maxDepth">With <paramref name="recursive"/>: the deepest folder to enter (the folder itself is level 0). A link that points back at a folder above it makes a tree without end.</param>
     /// <param name="maxDirectories">With <paramref name="recursive"/>: the most folders to enter. Two links back to the same folder make a tree that grows by a power of two for each level, which a depth limit alone does not stop.</param>
+    /// <param name="skipped">Told of each folder that cannot be listed, or is past a limit, with the reason: it is left out and the walk goes on. Null: that is an error.</param>
     /// <exception cref="VfsException">A limit was passed.</exception>
-    public List<string> EnumerateFiles(string directory, string pattern = "*", bool recursive = false, int maxDepth = MaxFolderDepth, int maxDirectories = MaxFolders)
+    public List<string> EnumerateFiles(string directory, string pattern = "*", bool recursive = false, int maxDepth = MaxFolderDepth, int maxDirectories = MaxFolders, Action<string, Exception>? skipped = null)
     {
         string root = VfsPath.Parse(directory);
         var result = new List<string>();
@@ -183,22 +184,45 @@ public sealed class VirtualFileSystem
             (string current, int depth) = pending.Pop();
             if (++entered > maxDirectories)
             {
-                throw new VfsException($"'{root}' has more than {maxDirectories} folders (a link that leads back to a folder above it?).");
+                var tooMany = new VfsException($"'{root}' has more than {maxDirectories} folders (a link that leads back to a folder above it?).");
+                if (skipped is null)
+                {
+                    throw tooMany;
+                }
+
+                skipped(current, tooMany);
+                break;
             }
 
-            foreach ((string name, FileKind kind) in Children(current))
+            List<(string Name, FileKind Kind)> children;
+            try
+            {
+                children = Children(current);
+            }
+            catch (Exception e) when (skipped is not null && (e is IOException or UnauthorizedAccessException))
+            {
+                skipped(current, e);
+                continue;
+            }
+
+            foreach ((string name, FileKind kind) in children)
             {
                 string child = Join(current, name);
                 if (kind == FileKind.Directory)
                 {
-                    if (recursive)
+                    if (recursive && depth < maxDepth)
                     {
-                        if (depth >= maxDepth)
+                        pending.Push((child, depth + 1));
+                    }
+                    else if (recursive)
+                    {
+                        var tooDeep = new VfsException($"'{child}' is more than {maxDepth} folders deep (a link that leads back to a folder above it?).");
+                        if (skipped is null)
                         {
-                            throw new VfsException($"'{child}' is more than {maxDepth} folders deep (a link that leads back to a folder above it?).");
+                            throw tooDeep;
                         }
 
-                        pending.Push((child, depth + 1));
+                        skipped(child, tooDeep);
                     }
                 }
                 else if (Matches(pattern, name))

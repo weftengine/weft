@@ -243,22 +243,40 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
         List<string> roots = RootList();
         foreach (string root in roots)
         {
-            // A shipped game's list is cooked (GamePacker), and its imported assets have lost their sources and sidecars: the list is believed about those.
-            bool cooked = IsCooked(root);
-            foreach ((string path, AssetUid uid) in Load(files, root))
+            Attempt(root + Import.AssetImporter.CacheFolder + "/" + ListFileName, () =>
             {
-                if (_listed.TryAdd(uid, path)) // the first root in the list wins
+                // A shipped game's list is cooked (GamePacker), and its imported assets have lost their sources and sidecars: the list is believed about those.
+                bool cooked = IsCooked(root);
+                foreach ((string path, AssetUid uid) in Load(files, root))
                 {
-                    _pathOfUid.TryAdd(uid, path);
-                }
+                    if (_listed.TryAdd(uid, path)) // the first root in the list wins
+                    {
+                        _pathOfUid.TryAdd(uid, path);
+                    }
 
-                if (cooked && !files.FileExists(path))
-                {
-                    _shipped.TryAdd(ModAddressOf(path, roots) ?? path, uid);
+                    if (cooked && !files.FileExists(path))
+                    {
+                        _shipped.TryAdd(ModAddressOf(path, roots) ?? path, uid);
+                    }
                 }
-            }
+            });
         }
     }
+
+    // Does what reads the file or folder at the path for the lists of UIDs. One that cannot be read (no permission, a file that is being replaced, a folder that leads back to itself) is logged and left out: it does not take the UIDs of all the others with it.
+    private static void Attempt(string path, Action read)
+    {
+        try
+        {
+            read();
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or ContentException)
+        {
+            LeftOut(path, e);
+        }
+    }
+
+    private static void LeftOut(string path, Exception e) => Log.Warn(LogCategory, $"{path} is left out of the assets that are found by UID: {e.Message}");
 
     /// <summary>Whether <paramref name="path"/> is a source that a cooked root imported: its file is not in the pack, but its artifact is, and the index says so.</summary>
     private bool IsShippedSource(string path)
@@ -344,7 +362,7 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
         return uid;
     }
 
-    /// <summary>Looks at every asset file of the roots, once: this is the full truth about which file has which UID, and where the duplicates are.</summary>
+    /// <summary>Looks at every asset file of the roots, once: this is the full truth about which file has which UID, and where the duplicates are. A folder or a file that cannot be read is left out, with a line in the log.</summary>
     private void Scan()
     {
         if (_scanned)
@@ -352,13 +370,36 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
             return;
         }
 
-        _scanned = true;
         Seed();
-        _pathOfUid.Clear(); // the list was only a guess; what is found below replaces it
         var groups = new Dictionary<AssetUid, List<string>>();
         List<string> roots = RootList();
         foreach ((string path, AssetUid uid) in _shipped)
         {
+            Note(path, uid);
+        }
+
+        foreach (string file in EnumerateRootFiles(LeftOut))
+        {
+            string asset = file.EndsWith(ImportSidecar.Suffix, StringComparison.Ordinal) ? file[..^ImportSidecar.Suffix.Length] : AuthoredAssets.IsAuthored(file) ? file : "";
+            if (asset.Length > 0)
+            {
+                Attempt(asset, () => Note(asset, UidOfCanonical(asset)));
+            }
+        }
+
+        // The files an import makes besides its artifact (a model's textures) have no sidecar: their UID is in their header, and two of them with the same one are as much a duplicate as two sidecars.
+        foreach (string file in EnumerateSubAssetFiles())
+        {
+            Attempt(file, () => Note(file, UidOfCanonical(file)));
+        }
+
+        void Note(string path, AssetUid uid)
+        {
+            if (uid.IsNone)
+            {
+                return;
+            }
+
             if (!groups.TryGetValue(uid, out List<string>? group))
             {
                 groups[uid] = group = [];
@@ -367,45 +408,8 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
             group.Add(path);
         }
 
-        foreach (string file in EnumerateRootFiles())
-        {
-            string asset = file.EndsWith(ImportSidecar.Suffix, StringComparison.Ordinal) ? file[..^ImportSidecar.Suffix.Length] : AuthoredAssets.IsAuthored(file) ? file : "";
-            if (asset.Length == 0)
-            {
-                continue;
-            }
-
-            AssetUid uid = UidOfCanonical(asset);
-            if (uid.IsNone)
-            {
-                continue;
-            }
-
-            if (!groups.TryGetValue(uid, out List<string>? group))
-            {
-                groups[uid] = group = [];
-            }
-
-            group.Add(asset);
-        }
-
-        // The files an import makes besides its artifact (a model's textures) have no sidecar: their UID is in their header, and two of them with the same one are as much a duplicate as two sidecars.
-        foreach (string file in EnumerateSubAssetFiles())
-        {
-            AssetUid uid = UidOfCanonical(file);
-            if (uid.IsNone)
-            {
-                continue;
-            }
-
-            if (!groups.TryGetValue(uid, out List<string>? group))
-            {
-                groups[uid] = group = [];
-            }
-
-            group.Add(file);
-        }
-
+        _scanned = true;
+        _pathOfUid.Clear(); // the list was only a guess; what was found replaces it
         _duplicates = [];
         foreach ((AssetUid uid, List<string> paths) in groups)
         {
@@ -437,8 +441,9 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
                 continue;
             }
 
-            HashSet<string> artifacts = [.. Import.ImportIndex.Load(files, root).Entries.Select(e => root + e.Artifact)];
-            foreach (string file in files.EnumerateFiles(cache, "*", recursive: true))
+            HashSet<string> artifacts = [];
+            Attempt(cache, () => artifacts.UnionWith(Import.ImportIndex.Load(files, root).Entries.Select(e => root + e.Artifact)));
+            foreach (string file in files.EnumerateFiles(cache, "*", recursive: true, skipped: LeftOut))
             {
                 if (!file[cache.Length..].Split('/').Any(segment => segment.StartsWith('.')) && !artifacts.Contains(file) && AssetFormats.Texture.Matches(file))
                 {
@@ -457,12 +462,13 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
     /// Every file of the <see cref="Roots"/>, each once: the files of the import cache (<c>imported/</c>) and of hidden folders are left out, and so is a package's file under <c>res://packages/id/</c>
     /// when that package is a root of its own (it is listed under <c>mod://id/</c>). This is the set of files the database and the reference search both look at.
     /// </summary>
-    internal IEnumerable<string> EnumerateRootFiles()
+    /// <param name="skipped">Told of a folder that cannot be listed, which is then left out; null: that is an error.</param>
+    internal IEnumerable<string> EnumerateRootFiles(Action<string, Exception>? skipped = null)
     {
         List<string> roots = RootList();
         foreach (string root in roots)
         {
-            foreach (string file in files.EnumerateFiles(root, "*", recursive: true))
+            foreach (string file in files.EnumerateFiles(root, "*", recursive: true, skipped: skipped))
             {
                 string relative = file[root.Length..];
                 if (!IsCacheOrHidden(relative) && !(root == "res://" && IsMountedPackageFile(relative, roots)))
