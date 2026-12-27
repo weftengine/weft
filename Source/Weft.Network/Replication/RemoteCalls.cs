@@ -18,7 +18,7 @@ public sealed partial class ReplicationSystem : IVariadicCalls
     private sealed record CallHandler(RemoteCallHandler Run, bool FromClients);
 
     // A call of the server that waits for the next tick, so that it leaves after the spawns of the entities it names.
-    private readonly record struct QueuedCall(byte[] Bytes, bool Reliable, int Target, int Except, int MaxNumber);
+    private readonly record struct QueuedCall(byte[] Bytes, bool Reliable, int Target, int Except, long Joins);
 
     private readonly Dictionary<string, CallHandler> _handlers = new(StringComparer.Ordinal);
     private readonly HashSet<string> _warnedCalls = new(StringComparer.Ordinal);
@@ -157,7 +157,7 @@ public sealed partial class ReplicationSystem : IVariadicCalls
     }
 
     private void Queue(string name, IReadOnlyList<Value> arguments, bool reliable, int target, int except) =>
-        _queuedCalls.Add(new QueuedCall(EncodeCall(name, arguments, _serverContext!), reliable, target, except, _nextNumber - 1));
+        _queuedCalls.Add(new QueuedCall(EncodeCall(name, arguments, _serverContext!), reliable, target, except, _joins));
 
     private byte[] EncodeCall(string name, IReadOnlyList<Value> arguments, IWireContext context)
     {
@@ -182,7 +182,7 @@ public sealed partial class ReplicationSystem : IVariadicCalls
     {
         foreach (QueuedCall queued in _queuedCalls)
         {
-            if (conn.Number <= queued.MaxNumber && (queued.Target == 0 || queued.Target == conn.Number) && queued.Except != conn.Number)
+            if (conn.Order <= queued.Joins && (queued.Target == 0 || queued.Target == conn.Number) && queued.Except != conn.Number)
             {
                 if (queued.Reliable)
                 {

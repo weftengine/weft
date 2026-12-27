@@ -102,6 +102,9 @@ public sealed unsafe partial class ReplicationSystem
 
         public int Number { get; set; }
 
+        /// <summary>How many had joined with it: a call that was made before it joined is not for it.</summary>
+        public long Order { get; set; }
+
         public bool Welcomed { get; set; }
 
         /// <summary>When the connection was made, on the real clock (<see cref="System.Diagnostics.Stopwatch"/>): how long it has had to say hello is the network's time, not the game's.</summary>
@@ -198,7 +201,8 @@ public sealed unsafe partial class ReplicationSystem
     private Entity _observer;
     private ServerContext? _serverContext;
     private uint _nextNetId = 1;
-    private int _nextNumber = 1;
+    private int _lastNumber;
+    private long _joins;
     private int _stamp;
     private long _tick;
     private double _accumulator;
@@ -242,7 +246,8 @@ public sealed unsafe partial class ReplicationSystem
         _tick = 0;
         _accumulator = 0;
         _stamp = 0;
-        _nextNumber = 1;
+        _lastNumber = 0;
+        _joins = 0;
         _nextNetId = 1;
         _wireInfos.Clear();
         _wireByName.Clear();
@@ -394,7 +399,8 @@ public sealed unsafe partial class ReplicationSystem
             return;
         }
 
-        conn.Number = _nextNumber++;
+        conn.Number = FreeNumber();
+        conn.Order = ++_joins;
         conn.Welcomed = true;
         conn.Peer = new ReplicationPeer(conn.Connection, conn.Number);
         conn.Peer.Adopt();
@@ -408,6 +414,24 @@ public sealed unsafe partial class ReplicationSystem
         _control.WriteUInt32((uint)_tick);
         _ = conn.Connection.SendBytes(_control.Span, reliable: true, Protocol.LaneControl);
         Joined.Emit(conn.Peer);
+    }
+
+    // The number goes on the wire in 16 bits: after 65535 joins they start again at 1, with the ones that nobody has.
+    private int FreeNumber()
+    {
+        do
+        {
+            _lastNumber = _lastNumber >= ushort.MaxValue ? 1 : _lastNumber + 1;
+        }
+        while (_serverPeers.Exists(peer => peer.Number == _lastNumber));
+        return _lastNumber;
+    }
+
+    /// <summary>The number the last client that joined was given: for tests.</summary>
+    internal int LastNumber
+    {
+        get => _lastNumber;
+        set => _lastNumber = value;
     }
 
     // The text of a close is at most 128 bytes in the library, and it is what the client shows.

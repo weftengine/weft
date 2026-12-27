@@ -15,7 +15,7 @@ public sealed partial class ReplicationPeer : EngineObject
         Number = number;
     }
 
-    /// <summary>The connection's number: what <c>Replicated.owner</c> names. The server is 0; clients are numbered 1, 2, 3… in the order they joined, and a number is not used again in a session.</summary>
+    /// <summary>The connection's number: what <c>Replicated.owner</c> names. The server is 0; clients are numbered 1, 2, 3… in the order they joined. A number is used again only after 65535 have joined, when nobody has it.</summary>
     [Property]
     public int Number { get; internal set; }
 

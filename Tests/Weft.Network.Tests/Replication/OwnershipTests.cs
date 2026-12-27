@@ -230,6 +230,31 @@ public sealed class OwnershipTests : IDisposable
         Assert.All(server.Replication.Connections, peer => Assert.Equal(0, peer.EntitiesWaiting));
     }
 
+    [Fact]
+    public void AClientThatJoinsAfterSixtyFiveThousandOthersHasANumberNobodyHas()
+    {
+        Program server = Make();
+        Program first = Make();
+        Program second = Make();
+        Program third = Make();
+        Connect(server, first);
+        server.Replication.LastNumber = ushort.MaxValue - 1;
+        string address = $"127.0.0.1:{server.Net.ListeningPort}";
+        Assert.True(second.Replication.Join(address));
+        Pump(() => second.Replication.LocalNumber != 0, With(server, first, second));
+        int heard = 0;
+        third.Replication.On("old", (_, _) => heard++);
+        second.Replication.On("old", (_, _) => heard++);
+        server.Replication.CallAll("old", []);
+        Assert.True(third.Replication.Join(address));
+        Pump(() => third.Replication.LocalNumber != 0 && heard > 0, With(server, first, second, third));
+
+        Assert.Equal(1, first.Replication.LocalNumber);
+        Assert.Equal(ushort.MaxValue, second.Replication.LocalNumber);
+        Assert.Equal(2, third.Replication.LocalNumber); // 0 is the server and 1 is taken
+        Assert.Equal([1, ushort.MaxValue, 2], server.Replication.Connections.Select(peer => peer.Number));
+    }
+
 
     private static Entity DefineDoor(World world) => world.DefineComponent(
         "Door",

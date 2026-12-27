@@ -61,7 +61,7 @@ Malformed, truncated, wrong-lane, or out-of-phase packets are dropped whole befo
 | Msg (ID) | Payload after type byte | Notes |
 |---|---|---|
 | **Hello (1)** | `u32` `"WREP"` (`0x50455257`), `u16` proto (`4`), `str` engine ver, `str` game ver | 10 s real-time timeout or version mismatch -> Goodbye refusal (<=120 chars). |
-| **Welcome (2)** | `u16` proto, `u16` clientId (`1..N`), `u16` tickRate, `u32` serverTick | Begins session. |
+| **Welcome (2)** | `u16` proto, `u16` clientId (`1..65535`, then the free ones again), `u16` tickRate, `u32` serverTick | Begins session. |
 | **Goodbye (8)** | `str` reason (<=512 B) | Reliable + linger close; server keeps listen socket open 3 s on exit. Layout frozen. |
 | **Components (3)** | `varint` firstId (`1..`), `varint` n, `n * (str name, u32 fnv1aHash, u8 flags)` | `flags` bit 0 = owner-writable. Unknown/hash-mismatched IDs skipped. |
 | **Spawn (4)** | `varint` netId, `varint` parentId, `u8` flags (`bit 0` prefab), `str` name, `[str prefab]` | Instantiates prefab or adopts existing entity; emits `spawned`. |
