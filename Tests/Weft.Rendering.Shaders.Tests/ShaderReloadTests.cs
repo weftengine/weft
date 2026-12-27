@@ -245,4 +245,23 @@ public sealed class ShaderReloadTests : GpuTest, IDisposable
         Assert.Equal(1, rig.Renderer.ShaderRebuilds.Forward); // the builds that were not applied before a newer one finished are dropped
         Assert.Empty(library.Errors);
     }
+
+
+    /// <summary>The plain forward pass has no ray tracing in it and its variant has: loading the one after the other (a thumbnail after the viewport) does not make the library forget what the other was made from.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnEditToAFileOnlyOneVariantIncludesIsNoticed(bool variantFirst)
+    {
+        ShaderLibrary library = NewLibrary();
+        var rayTraced = new System.Collections.Generic.Dictionary<string, string> { ["WEFT_RT"] = "1" };
+        library.Load("shaders://forward.slang", variantFirst ? rayTraced : null);
+        library.Load("shaders://forward.slang", variantFirst ? null : rayTraced);
+        var changed = new System.Collections.Generic.List<string>();
+        library.ModulesChanged += changed.AddRange;
+
+        library.NotifyChanged(["shaders://rt_shadows.slang"]);
+
+        Assert.Equal(["shaders://forward.slang"], changed);
+    }
 }

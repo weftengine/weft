@@ -23,7 +23,7 @@ public sealed class ShaderLibrary
     private readonly ShaderCompilerOptions _options;
     private readonly Func<ShaderCompilerOptions, ShaderCompiler> _createCompiler;
     private readonly Dictionary<string, ShaderCompiler> _compilers = [];
-    private readonly Dictionary<string, IReadOnlyList<string>> _loaded = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Module, string Variant), IReadOnlyList<string>> _loaded = []; // what each variant that was loaded was made from: one can import files that another does not
     private readonly Dictionary<string, string> _errors = new(StringComparer.Ordinal);
     private readonly object _lock = new();
 
@@ -149,7 +149,7 @@ public sealed class ShaderLibrary
         {
             try
             {
-                return Remember(canonical, ShaderBundle.Read(Files.ReadAllBytes(artifact), variant, artifactDependencies, backend: backend));
+                return Remember(canonical, variant, ShaderBundle.Read(Files.ReadAllBytes(artifact), variant, artifactDependencies, backend: backend));
             }
             catch (Exception e) when (e is ShaderCompileException or InvalidDataException or IOException)
             {
@@ -169,7 +169,7 @@ public sealed class ShaderLibrary
         }
 
         ShaderCompiler compiler = CompilerFor(variant, defines, backend);
-        return Remember(canonical, Files.TryGetPhysicalPath(canonical) is { } physical
+        return Remember(canonical, variant, Files.TryGetPhysicalPath(canonical) is { } physical
             ? compiler.CompileFile(physical)
             : compiler.CompileSource(moduleName, Files.ReadAllText(canonical), canonical));
     }
@@ -204,7 +204,7 @@ public sealed class ShaderLibrary
         string module = VfsPath.Normalize(watchedAs ?? moduleName);
         try
         {
-            return Remember(module, compiler.CompileSource(moduleName, source, Path.Combine(directory, moduleName + ".slang")));
+            return Remember(module, "", compiler.CompileSource(moduleName, source, Path.Combine(directory, moduleName + ".slang")));
         }
         catch (ShaderCompileException)
         {
@@ -270,7 +270,7 @@ public sealed class ShaderLibrary
 
         lock (_lock)
         {
-            _loaded[VfsPath.Normalize(module)] = [.. dependencies, .. engineFolder is null ? [] : Directory.EnumerateFiles(engineFolder, "*" + AssetFormats.Slang.Extension)];
+            _loaded[(VfsPath.Normalize(module), "")] = [.. dependencies, .. engineFolder is null ? [] : Directory.EnumerateFiles(engineFolder, "*" + AssetFormats.Slang.Extension)];
         }
 
         return shader;
@@ -281,7 +281,7 @@ public sealed class ShaderLibrary
     {
         lock (_lock)
         {
-            _loaded.Remove(VfsPath.Normalize(moduleName));
+            _loaded.Remove((VfsPath.Normalize(moduleName), ""));
         }
     }
 
@@ -306,11 +306,11 @@ public sealed class ShaderLibrary
             }
         }
 
-        var affected = new List<string>();
+        var affected = new HashSet<string>(StringComparer.Ordinal);
         lock (_lock)
         {
             _content.Refresh();
-            foreach ((string module, IReadOnlyList<string> dependencies) in _loaded)
+            foreach (((string module, _), IReadOnlyList<string> dependencies) in _loaded)
             {
                 if (spellings.Contains(module) || dependencies.Any(d => spellings.Contains(d) || (Path.IsPathRooted(d) && spellings.Contains(Path.GetFullPath(d)))))
                 {
@@ -347,15 +347,15 @@ public sealed class ShaderLibrary
     {
         lock (_lock)
         {
-            _loaded.TryAdd(module, dependencies);
+            _loaded.TryAdd((module, ""), dependencies);
         }
     }
 
-    private CompiledShader Remember(string module, CompiledShader shader)
+    private CompiledShader Remember(string module, string variant, CompiledShader shader)
     {
         lock (_lock)
         {
-            _loaded[module] = shader.Dependencies;
+            _loaded[(module, variant)] = shader.Dependencies;
         }
 
         return shader;
