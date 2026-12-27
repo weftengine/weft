@@ -180,7 +180,7 @@ public static class GameExporter
             string relative = Path.GetRelativePath(runtime, file).Replace('\\', '/');
             if (RuntimeFolder.Ships(relative))
             {
-                copies.Add((file, string.Equals(file, program, StringComparison.Ordinal) ? layout.ExecutablePath : Path.Combine(layout.ExecutableDirectory, relative), relative));
+                copies.Add((file, string.Equals(file, program, StringComparison.Ordinal) ? layout.ExecutablePath : layout.PathOf(relative), relative));
             }
         }
 

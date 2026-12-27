@@ -6,7 +6,8 @@ namespace Weft.Export;
 
 /// <summary>
 /// Where the parts of an export go in the output folder. Windows and Linux: everything in the output folder (the executable, its libraries, <c>game.wgam</c> and <c>data/</c>). macOS: a bundle,
-/// <c>Name.app</c>, with the program and its libraries in <c>Contents/MacOS</c> (the runtime's folder) and the game's own files in <c>Contents/Resources</c>.
+/// <c>Name.app</c>, with the program and its libraries in <c>Contents/MacOS</c>, and everything that is not code in <c>Contents/Resources</c>: the game's own files, and the runtime's folders (<c>Shaders</c>, <c>licenses</c>). A bundle
+/// that has data beside the program cannot be signed.
 /// </summary>
 public sealed class ExportLayout
 {
@@ -26,7 +27,7 @@ public sealed class ExportLayout
     /// <summary>The output folder the export was asked for.</summary>
     public string Output { get; }
 
-    /// <summary>The folder with the executable and the native libraries (and <c>Shaders</c>).</summary>
+    /// <summary>The folder with the executable and the native libraries.</summary>
     public string ExecutableDirectory { get; }
 
     /// <summary>The folder with <c>game.wgam</c> and <c>data/</c>: where the runtime looks for the game (see <c>GameLocator</c>).</summary>
@@ -40,6 +41,9 @@ public sealed class ExportLayout
 
     /// <summary>The first part of the game's pack: <c>&lt;game root&gt;/data/game.wpak</c>.</summary>
     public string PackPath => Path.Combine(GameRoot, "data", "game" + AssetFormats.Pack.Extension);
+
+    /// <summary>Where a file of the runtime folder goes, from its path in that folder (with <c>/</c>): the program's libraries are at its top, and what it has in folders is data.</summary>
+    public string PathOf(string runtimeFile) => Path.Combine(runtimeFile.Contains('/') ? GameRoot : ExecutableDirectory, runtimeFile);
 
     /// <summary>The layout of the export of <paramref name="manifest"/> into <paramref name="output"/> for <paramref name="target"/>.</summary>
     public static ExportLayout For(ExportTarget target, GameManifest manifest, string output)

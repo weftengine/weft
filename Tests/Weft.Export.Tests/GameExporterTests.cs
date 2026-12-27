@@ -105,7 +105,7 @@ public class GameExporterTests
         Assert.Equal(root, result.GameRoot);
         Assert.True(File.Exists(exe));
         Assert.True(File.Exists(Path.Combine(exeDirectory, library)));
-        Assert.True(File.Exists(Path.Combine(exeDirectory, "Shaders", "imported", "x.spv")));
+        Assert.True(File.Exists(Path.Combine(root, "Shaders", "imported", "x.spv")));
         Assert.True(File.Exists(Path.Combine(root, "game.wgam")));
         Assert.True(File.Exists(Path.Combine(root, "data", "game.wpak")));
         Assert.True(File.Exists(Path.Combine(setup.Out, GameExporter.MarkerFile)));

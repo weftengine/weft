@@ -72,14 +72,14 @@ public class MacPackagingTests
             [
                 "Fixture Game.app/Contents/Info.plist",
                 "Fixture Game.app/Contents/MacOS/FixtureGame",
-                "Fixture Game.app/Contents/MacOS/Shaders/imported/x.spv",
                 "Fixture Game.app/Contents/MacOS/libflecs.dylib",
                 "Fixture Game.app/Contents/PkgInfo",
+                "Fixture Game.app/Contents/Resources/Shaders/imported/x.spv",
                 "Fixture Game.app/Contents/Resources/data/game.wpak",
                 "Fixture Game.app/Contents/Resources/game.icns",
                 "Fixture Game.app/Contents/Resources/game.wgam",
             ],
-            result.Files);
+            result.Files);                                                                                // nothing but code beside the program: a bundle with data there cannot be signed
         Assert.Equal("APPL????", File.ReadAllText(Path.Combine(contents, "PkgInfo")));
         Assert.Contains("<key>CFBundleIconFile</key>", File.ReadAllText(Path.Combine(contents, "Info.plist")), StringComparison.Ordinal);
 

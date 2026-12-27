@@ -265,4 +265,29 @@ public sealed class ShaderImportTests : IDisposable
         Assert.Equal(["", "WEFT_RT=1"], ShaderBundle.Variants(bundle));
         Assert.NotEqual(ShaderBundle.Read(bundle).Spirv("forwardFs"), ShaderBundle.Read(bundle, "WEFT_RT=1").Spirv("forwardFs"));
     }
+
+    [Fact]
+    public void TheShadersOfAProgramAreNextToItOrInTheResourcesOfItsBundle()
+    {
+        string folder = Directory.CreateTempSubdirectory("weft-bundle-").FullName;
+        try
+        {
+            string program = Path.Combine(folder, "MacOS");
+            string next = Path.Combine(program, "Shaders");
+            string bundled = Path.Combine(folder, "Resources", "Shaders");
+            Directory.CreateDirectory(program);
+            Assert.Equal(next, ShaderLibrary.ProgramShaders(program));               // none at all: the usual place, which the error names
+
+            Directory.CreateDirectory(bundled);
+            Assert.Equal(bundled, ShaderLibrary.ProgramShaders(program));
+            Assert.Equal(bundled, ShaderLibrary.ProgramShaders(program + Path.DirectorySeparatorChar));
+
+            Directory.CreateDirectory(next);
+            Assert.Equal(next, ShaderLibrary.ProgramShaders(program));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
 }

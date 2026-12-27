@@ -72,15 +72,26 @@ public sealed class ShaderLibrary
     }
 
     /// <summary>
-    /// Mounts the engine's shaders as <c>shaders://</c>. With <paramref name="directories"/> null that is the <c>Shaders</c> folder next to the program, or, with <paramref name="sources"/>, the folders
+    /// Mounts the engine's shaders as <c>shaders://</c>. With <paramref name="directories"/> null that is the <c>Shaders</c> folder of the program (<see cref="ProgramShaders"/>), or, with <paramref name="sources"/>, the folders
     /// of the shaders' own sources when the program runs from the repository, so that editing them is what the running program sees.
     /// </summary>
     public static void MountEngineShaders(VirtualFileSystem files, IEnumerable<string>? directories = null, bool sources = false)
     {
-        foreach (string directory in directories ?? (sources ? SourceFolders() : []).DefaultIfEmpty(Path.Combine(AppContext.BaseDirectory, "Shaders")))
+        foreach (string directory in directories ?? (sources ? SourceFolders() : []).DefaultIfEmpty(ProgramShaders(AppContext.BaseDirectory)))
         {
             files.Mount("shaders://", new DirectorySource(directory));
         }
+    }
+
+    /// <summary>
+    /// The shaders of a program in <paramref name="programDirectory"/>: the <c>Shaders</c> folder next to it, or in the bundle of a game exported for a Mac (<c>Name.app/Contents/MacOS</c>, which holds code only)
+    /// <c>Contents/Resources/Shaders</c>.
+    /// </summary>
+    internal static string ProgramShaders(string programDirectory)
+    {
+        string next = Path.Combine(programDirectory, "Shaders");
+        string bundled = Path.GetFullPath(Path.Combine(programDirectory, "..", "Resources", "Shaders"));
+        return !Directory.Exists(next) && Directory.Exists(bundled) ? bundled : next;
     }
 
     /// <summary>The folder with the engine's pass shaders (<c>forward.slang</c> and what it includes) as a program that compiles finds them: the <c>Shaders</c> folder next to it, else the source folder when it runs from the repository. Null when there is none.</summary>

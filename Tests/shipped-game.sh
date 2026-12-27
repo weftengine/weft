@@ -93,7 +93,7 @@ find "$out/export" -type f | sort
 leftover=$(find "$out/export" \( -iname '*slang*' -o -name '*.pdb' -o -name '*.dbg' -o -name '*.lib' -o -name '*.exp' -o -name '*.dSYM' -o -name steam_appid.txt \) ! -path '*/Shaders/imported/*')
 [ -z "$leftover" ] || fail "files that a player has no use for: $leftover"
 for file in THIRD_PARTY_NOTICES.md weft/LICENSE weft/NOTICE openal-soft/COPYING freetype/docs/FTL.TXT dotnet/LICENSE.TXT; do
-  [ -s "$(dirname "$exe")/licenses/$file" ] || fail "the game has no licenses/$file"
+  [ -s "$data/licenses/$file" ] || fail "the game has no licenses/$file"
 done
 [ "$(git status --porcelain "$fixture")" = "$before" ] || fail "the export changed $fixture"
 
@@ -115,6 +115,10 @@ case "$rid" in
     # What Docs/getting-started/download.md promises, and Native/CMakeLists.txt builds for: a library that needs a newer macOS is found here.
     minimum=$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")
     [ "$minimum" = 15.0 ] || fail "the game needs macOS $minimum, and 15.0 is promised"
+    # What a developer does before giving the game to anybody, here with no identity: the whole bundle, in a copy.
+    cp -R "$app" "$out/signed.app"
+    codesign --force --deep --sign - "$out/signed.app"
+    codesign --verify --strict --deep --verbose=4 "$out/signed.app"
     iconutil -c iconset "$data/game.icns" -o "$out/game.iconset"
     [ -n "$(ls "$out/game.iconset")" ] || fail "the icon has no images"
     ;;

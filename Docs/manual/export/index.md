@@ -43,7 +43,8 @@ With a downloaded engine: `runtime/Weft.Runtime --export <game folder> <out dir>
 
 - **Windows (`win-x64`)**: produces `<game>.exe` and `.dll`s.
 - **Linux (`linux-x64`)**: produces `<game>` and `.so`s.
-- **macOS (`osx-arm64`, `osx-x64`)**: produces `<game>` and `.dylib`s; sign/notarize as needed for distribution.
+- **macOS (`osx-arm64`, `osx-x64`)**: produces `<Name>.app`, with the program and its `.dylib`s in `Contents/MacOS` and everything else (`data/`, `Shaders/`, `licenses/`, the icon) in `Contents/Resources`. Sign and notarize the bundle on
+  a Mac before you distribute it: a game that is not signed is blocked when it was downloaded.
 
 ## Testing an export
 
