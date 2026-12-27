@@ -38,6 +38,7 @@ public sealed class DapServer : IDisposable, ILogSink
     private readonly DapServerOptions _options;
     private readonly TcpListener _listener;
     private readonly Thread _acceptThread;
+    private volatile Thread? _readerThread;
     private readonly object _clientLock = new();
     private readonly object _writeLock = new();
     private Client? _client;
@@ -114,6 +115,7 @@ public sealed class DapServer : IDisposable, ILogSink
         _listener.Stop();
         CloseClient();
         _ = _acceptThread.Join(1000);
+        _ = _readerThread?.Join(1000); // it may be handing a request to the debugger, whose VM may close right after this
     }
 
     // ---- Connections ------------------------------------------------------------------------------------------------------------------------
@@ -154,7 +156,8 @@ public sealed class DapServer : IDisposable, ILogSink
                 continue;
             }
 
-            var reader = new Thread(() => ReadLoop(client)) { IsBackground = true, Name = "Weft DAP client" };
+            Thread reader = new(() => ReadLoop(client)) { IsBackground = true, Name = "Weft DAP client" };
+            _readerThread = reader;
             reader.Start();
         }
     }
