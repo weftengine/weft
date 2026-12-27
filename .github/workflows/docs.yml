@@ -28,11 +28,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: pip install mkdocs==1.6.1 mkdocs-material==9.8.0
+      - run: pip install --require-hashes -r .github/docs-requirements.txt
       - run: ./build.sh docs
       - name: Publish to weftengine/docs
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-        uses: peaceiris/actions-gh-pages@v4
+        # By its commit, not a tag that its owner can move: it is given the deploy key.
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         with:
           deploy_key: ${{ secrets.DOCS_DEPLOY_KEY }}
           external_repository: weftengine/docs

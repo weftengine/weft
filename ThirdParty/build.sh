@@ -6,7 +6,7 @@
 # The workflow "Vendored libraries" (.github/workflows/vendored_libraries.yml) runs it on every platform. On Linux it must run in Valve's Steam Runtime "sniper" SDK (glibc 2.31), so that the library loads on Steam's runtime and on
 # any distribution that is not older:
 #
-#   podman run --rm -v "$PWD:/weft" -w /weft registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest ThirdParty/build.sh sdl
+#   podman run --rm -v "$PWD:/weft" -w /weft registry.gitlab.steamos.cloud/steamrt/sniper/sdk@sha256:ee829e4437aa6470b1c094ce52b99f4723ac4b32ccd0c8e13e8750a9949d728c ThirdParty/build.sh sdl
 #
 # To update a library: change its version here (the tag and the commit it must be), build it, copy the files into ThirdParty/<library>/lib/<rid>/ with their checksums in lib/SHA256SUMS, and update ThirdParty/README.md.
 set -euo pipefail

@@ -18,8 +18,8 @@ jobs:
   build:
     name: ${{ inputs.library }} (${{ matrix.rid }})
     runs-on: ${{ matrix.rid == 'linux-x64' && 'ubuntu-latest' || matrix.rid == 'win-x64' && 'windows-latest' || 'macos-latest' }}
-    # The Steam Runtime's SDK, for the oldest glibc we support. No container on the other platforms.
-    container: ${{ matrix.rid == 'linux-x64' && 'registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest' || '' }}
+    # The Steam Runtime's SDK, for the oldest glibc we support: one image (sniper's latest on 2026-12-27), so that a library can be built again as it was. No container on the other platforms.
+    container: ${{ matrix.rid == 'linux-x64' && 'registry.gitlab.steamos.cloud/steamrt/sniper/sdk@sha256:ee829e4437aa6470b1c094ce52b99f4723ac4b32ccd0c8e13e8750a9949d728c' || '' }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
