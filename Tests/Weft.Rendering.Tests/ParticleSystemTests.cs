@@ -434,6 +434,7 @@ public sealed class ParticleSystemTests : IDisposable
         {
             Update(Quarter);
             Assert.True(_world.IsAlive(e));
+            Assert.False(Assert.Single(Take()).Ended);                    // the renderer plays it
         }
 
         Update(Quarter);                                                  // 0.75 s: spawned until 0.5 s, and the last particle lived 0.25 s
@@ -705,4 +706,28 @@ public sealed class ParticleSystemTests : IDisposable
         Entity straight = _system.Play(effect, Double3.Zero, default);
         Assert.Equal(Quaternion.Identity, _world.Get<Transform>(straight).Rotation);
     }
+
+    [Fact]
+    public void AnEffectThatEndsWithNoRendererLeavesNothingBehind()
+    {
+        uint effect = Effect("puff", "<Emitter loop=\"false\" duration=\"0.25\"><Lifetime min=\"0.25\" max=\"0.25\"/><Spawn rate=\"10\"/></Emitter>");
+        for (int i = 0; i < 20; i++)
+        {
+            _system.Play(effect, Double3.Zero);
+            Update(Quarter);
+            Update(Quarter);
+            Update(Quarter);
+        }
+
+        Assert.Equal(0, _system.InstanceCount);
+        Assert.Empty(Take()); // a dedicated server never takes the steps: what it never handed out is not kept for a renderer
+
+        Entity seen = _system.Play(effect, Double3.Zero);
+        Update(Quarter);
+        Assert.Single(Take());
+        Update(Quarter);
+        Update(Quarter);
+        Assert.Equal(seen.Id, Assert.Single(Take(), s => s.Ended).Key);
+    }
+
 }

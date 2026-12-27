@@ -86,6 +86,9 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
 
         public uint Seed { get; set; }
 
+        /// <summary>A renderer has been handed the instance: it is told when the instance ends.</summary>
+        public bool Taken { get; set; }
+
         /// <summary>Begins the instance again (at its first update, and at a restart): nothing has happened and the particles alive are to be removed.</summary>
         public void Reset(uint effectId, uint revision, EffectAsset effect)
         {
@@ -348,9 +351,9 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
 
     private void End(ulong key)
     {
-        if (!_instances.Remove(key, out Instance? instance))
+        if (!_instances.Remove(key, out Instance? instance) || !instance.Taken)
         {
-            return;
+            return; // no renderer knows of it: on a dedicated server there is never one
         }
 
         _ended.Add(new ParticleStep(key, instance.Effect, instance.Revision, instance.Position, instance.Rotation, instance.Scale, Vector3.Zero, 0f, (float)instance.Age, false, false, true, 0f, instance.Seed, 0, 0));
@@ -460,7 +463,7 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
     // ---- The renderer's side --------------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Hands the renderer what happened since the last call, and clears it: one <see cref="ParticleStep"/> for every instance that ended (<see cref="ParticleStep.Ended"/>), then one for every instance alive, also the ones that did
+    /// Hands the renderer what happened since the last call, and clears it: one <see cref="ParticleStep"/> for every instance that ended and that an earlier call handed out (<see cref="ParticleStep.Ended"/>), then one for every instance alive, also the ones that did
     /// nothing. The spawn counts of the steps are added to <paramref name="spawns"/> (a step has its own run of them, <see cref="ParticleStep.SpawnStart"/> and <see cref="ParticleStep.SpawnCount"/>).
     /// Updates between two calls are merged: their times and spawns are added, the newest placement is kept, and the flags are put together. Calling it after every update gives the same totals as calling it once for all.
     /// </summary>
@@ -502,6 +505,7 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
             instance.Started = false;
             instance.Cleared = false;
             instance.PrewarmSeconds = 0;
+            instance.Taken = true;
         }
     }
 
