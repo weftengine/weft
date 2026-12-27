@@ -76,7 +76,7 @@ world:set(world:create_entity("post"), world:component("PostProcess"), {
 
 Auto-exposure runs entirely on the GPU via a 256-bin log2 luminance histogram (`2⁻¹⁰` to `2¹⁸` cd/m²), feeding the next frame without CPU readback:
 
-- **Trimmed metering:** Ignores the darkest 10% and brightest 10% of lit pixels so small lamps or dark corners do not skew exposure. Excludes empty background and opaque unlit pixels (blended unlit surfaces are measured with what is behind them).
+- **Trimmed metering:** Ignores the darkest 10% and brightest 10% of lit pixels so small lamps or dark corners do not skew exposure. Excludes empty background and opaque unlit pixels (blended unlit surfaces are measured with what is behind them). When nothing lit is on screen, the exposure stays as it is.
 - **Smooth adaptation:** Moves toward target EV100 exponentially—faster when adapting to bright light (`3/s`) than darkness (`1/s`). The first frame snaps immediately after its histogram resolves. *Limitation:* camera cuts within Auto mode adapt smoothly rather than snapping.
 
 ![Four pictures of the same scene: automatic exposure keeps a sun of 100 000 lux and one of 2 000 lux looking alike, while a fixed exposure makes the second one almost black](../../assets/screenshots/graphics/auto-exposure.jpg){ width="720" }

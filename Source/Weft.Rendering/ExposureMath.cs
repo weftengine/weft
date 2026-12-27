@@ -74,7 +74,7 @@ public static class ExposureMath
 
     /// <summary>
     /// The average log2 luminance of the pixels in a histogram, leaving out the darkest <paramref name="lowPercentile"/> and the brightest <c>1 - <paramref name="highPercentile"/></c> of the
-    /// measured ones (a few very bright lamps or a dark corner should not set the exposure), and the unmeasurable ones in bin 0. An empty histogram gives <paramref name="minLog2"/>.
+    /// measured ones (a few very bright lamps or a dark corner should not set the exposure), and the unmeasurable ones in bin 0. A histogram with nothing above bin 0 (a black scene) gives <paramref name="minLog2"/>; the pass does not ask when bin 0 is empty too, and leaves the exposure as it is.
     /// </summary>
     public static float AverageLog2Luminance(ReadOnlySpan<uint> bins, float minLog2, float maxLog2, float lowPercentile = 0.1f, float highPercentile = 0.9f)
     {

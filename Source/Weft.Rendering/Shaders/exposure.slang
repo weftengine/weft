@@ -7,7 +7,7 @@
 struct ExposurePush
 {
     FrameData* frame;
-    uint* histogram;          // 256 counters: bin 0 the pixels too dark to measure, 1 to 255 along the log2 luminance range
+    uint* histogram;          // 256 counters: bin 0 the lit pixels too dark to measure, 1 to 255 along the log2 luminance range
     uint texture;             // the HDR image
     uint depth;               // the depth image: pixels where nothing was drawn (reverse-Z depth 0) hold the clear color, display-referred and not light, and are not measured (unless meterSky)
     uint width;
@@ -63,14 +63,15 @@ void buildHistogram(uint3 id : SV_DispatchThreadID, uint index : SV_GroupIndex)
     GroupMemoryBarrierWithGroupSync();
 
     // Measured: pixels where something lit was drawn, and a lit sky (meterSky). A clear color where nothing was drawn (depth 0), or a pixel the forward pass wrote alpha 0 to (an unlit color), is a
-    // display-referred color, not light, and dividing it by the exposure would feed the exposure back into itself.
+    // display-referred color, not light, and dividing it by the exposure would feed the exposure back into itself. They are in no bin: bin 0 is darkness, which was seen.
     if (id.x < push.width && id.y < push.height && (push.meterSky != 0 || gTextures[push.depth].Load(int3(int2(id.xy), 0)).x > 0.0))
     {
         float4 texel = gTextures[push.texture].Load(int3(int2(id.xy), 0));
-        float3 color = texel.a > 0.5 ? texel.rgb : float3(0.0, 0.0, 0.0);
-        float luminance = dot(color, float3(0.2126, 0.7152, 0.0722)) / sceneExposure(push.frame);
-        uint bin = histogramBin(luminance);
-        InterlockedAdd(gBins[bin], 1);
+        if (texel.a > 0.5)
+        {
+            float luminance = dot(texel.rgb, float3(0.2126, 0.7152, 0.0722)) / sceneExposure(push.frame);
+            InterlockedAdd(gBins[histogramBin(luminance)], 1);
+        }
     }
 
     GroupMemoryBarrierWithGroupSync();
@@ -97,6 +98,18 @@ void resolveExposure(uint index : SV_GroupIndex)
     float total = 0.0;
     for (uint i = 1; i < HISTOGRAM_BINS; i++)
         total += float(gCounts[i]);
+
+    // Nothing lit is on the screen (the clear color, unlit surfaces): that is no darkness to adapt to. The exposure stays as it is, and one that is only starting starts at the one the frame was drawn with.
+    if (total == 0.0 && gCounts[0] == 0)
+    {
+        if (push.reset != 0)
+        {
+            float drawn = clamp(-log2(SATURATION_FACTOR * push.frame->exposure.x / push.frame->exposure.y), push.minEv100, push.maxEv100);
+            push.frame->exposureState[0] = float4(1.0 / (SATURATION_FACTOR * exp2(drawn)), drawn, METER_CALIBRATION * exp2(drawn) / 100.0, 0.0);
+        }
+
+        return;
+    }
 
     float averageLog2 = push.minLog2Luminance;
     if (total > 0.0)

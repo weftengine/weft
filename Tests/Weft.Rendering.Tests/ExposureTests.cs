@@ -45,7 +45,7 @@ public unsafe class ExposureTests(GpuFixture gpu) : GpuTest(gpu)
         byte[] texels = new byte[width * height * 8];
         float[] depths = new float[width * height];
         uint[] expected = new uint[ExposureMath.HistogramBins];
-        int sky = 0;
+        int notLit = 0;
         for (int i = 0; i < width * height; i++)
         {
             depths[i] = i % 11 == 5 ? 0f : 0.5f;     // depth 0 (reverse-Z) is where nothing was drawn: the sky is not measured
@@ -66,15 +66,11 @@ public unsafe class ExposureTests(GpuFixture gpu) : GpuTest(gpu)
             }
 
             Half half = (Half)luminance;   // the bins at the top of the range overflow to infinity, which is not measured (bin 0)
-            // Every 13th pixel is unlit: the forward pass writes alpha 0 for it, and it is not measured (it lands in bin 0, which the average leaves out).
+            // Every 13th pixel is unlit: the forward pass writes alpha 0 for it, and it is not measured, as the sky is not.
             bool unlit = i % 13 == 7;
-            if (depths[i] == 0f)
+            if (depths[i] == 0f || unlit)
             {
-                sky++;
-            }
-            else if (unlit)
-            {
-                expected[0]++;
+                notLit++;
             }
             else
             {
@@ -123,10 +119,10 @@ public unsafe class ExposureTests(GpuFixture gpu) : GpuTest(gpu)
         Device.Bindless.RemoveSampledImage(index);
         Device.Bindless.RemoveSampledImage(depthIndex);
 
-        Assert.True(sky > 50);
-        Assert.Equal((width * height) - sky, (int)actual.Sum(c => (long)c));
+        Assert.True(notLit > 100);
+        Assert.Equal((width * height) - notLit, (int)actual.Sum(c => (long)c));
         Assert.Equal(expected, actual);
-        Assert.True(actual[0] > 20, "black and too-dark pixels are in bin 0");
+        Assert.True(actual[0] > 15, "black and too-dark pixels are in bin 0");
     }
 
     [Theory]
@@ -192,6 +188,54 @@ public unsafe class ExposureTests(GpuFixture gpu) : GpuTest(gpu)
 
         // The pass leaves the histogram empty for the next frame.
         Assert.All(Counts(Device.ReadBuffer(histogram, 0, ExposureMath.HistogramBins * 4)), count => Assert.Equal(0u, count));
+    }
+
+    /// <summary>With no lit pixel at all (the clear color, unlit surfaces) there is nothing to adapt to: the exposure stays, or starts at the one the frame was drawn with.</summary>
+    [Theory]
+    [InlineData(false, 0u, 15f)]
+    [InlineData(true, 0u, -0.263f)]      // the frame data's exposure is a scale of 1
+    [InlineData(false, 500u, null)]      // black, but lit: a dark scene, which it adapts to
+    public void AHistogramOfNothingLeavesTheExposureAsItIs(bool reset, uint black, float? expected)
+    {
+        uint[] bins = new uint[ExposureMath.HistogramBins];
+        bins[0] = black;
+        using GpuBuffer histogram = Device.CreateBuffer(MemoryMarshal.AsBytes(bins.AsSpan()), BufferUsage.Storage, "histogram");
+        using GpuBuffer state = Device.CreateBuffer(MemoryMarshal.AsBytes(new[] { ExposureMath.Scale(15f), 15f, 1f, 0f }.AsSpan()), BufferUsage.Storage, "state");
+        using GpuBuffer frameData = FrameDataWithUnitExposure(state);
+        using Pipeline pipeline = Device.CreateComputePipeline(ShaderFiles.Compile(Device, "exposure.slang").Code("resolveExposure"), "resolve");
+        var push = new GpuExposurePush
+        {
+            Frame = frameData.Address,
+            Histogram = histogram.Address,
+            Reset = reset ? 1u : 0u,
+            MinLog2Luminance = MinLog2,
+            Log2Range = MaxLog2 - MinLog2,
+            LowPercentile = 0.1f,
+            HighPercentile = 0.9f,
+            MinEv100 = -2f,
+            MaxEv100 = 20f,
+            SpeedBright = 3f,
+            SpeedDark = 1f,
+            DeltaTime = 0.5f,
+        };
+        Device.Immediate.Submit(recorder =>
+        {
+            recorder.Barriers([], [new BufferBarrier(histogram, BufferState.ShaderRead, BufferState.ShaderWrite), new BufferBarrier(state, BufferState.ShaderRead, BufferState.ShaderWrite)]);
+            recorder.BindPipeline(pipeline);
+            recorder.PushConstants(push);
+            recorder.Dispatch(1);
+        });
+
+        float[] actual = MemoryMarshal.Cast<byte, float>(Device.ReadBuffer(state, 0, 16)).ToArray();
+        if (expected is { } ev)
+        {
+            Assert.Equal(ev, actual[1], 1e-2f);
+            Assert.Equal(ExposureMath.Scale(actual[1]), actual[0], actual[0] * 1e-3f);
+        }
+        else
+        {
+            Assert.True(actual[1] < 14f, $"{actual[1]}");
+        }
     }
 
     // ---- The renderer ------------------------------------------------------------------------------------------------------------
