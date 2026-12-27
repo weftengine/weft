@@ -321,6 +321,7 @@ public abstract unsafe class GraphicsDevice : IDisposable
         {
             recorder.Barriers([], [new BufferBarrier(source, BufferState.ShaderWrite, BufferState.TransferSource)]);
             recorder.CopyBuffer(source, readback, (ulong)length, offset, 0);
+            recorder.Barriers([], [new BufferBarrier(readback, BufferState.TransferDestination, BufferState.HostRead)]);
         });
         return readback.Read(0, length);
     }
@@ -337,7 +338,7 @@ public abstract unsafe class GraphicsDevice : IDisposable
         {
             recorder.Barrier(ImageBarrier.For(source, state, ImageState.TransferSource));
             recorder.CopyImageToBuffer(source, readback, [new ImageRegion(0, mipLevel, layer, width, height)]);
-            recorder.Barrier(ImageBarrier.For(source, ImageState.TransferSource, state));
+            recorder.Barriers([ImageBarrier.For(source, ImageState.TransferSource, state)], [new BufferBarrier(readback, BufferState.TransferDestination, BufferState.HostRead)]);
         });
         return readback.Read(0, size);
     }

@@ -460,7 +460,7 @@ public sealed unsafe partial class SceneRenderer
         }
 
         GpuBuffer target = buffer;
-        BufferHandle copy = graph.ImportBuffer("GI probe states readback", target, BufferState.TransferDestination, BufferState.TransferDestination, output: true);
+        BufferHandle copy = graph.ImportBuffer("GI probe states readback", target, BufferState.TransferDestination, BufferState.HostRead, output: true);
         graph.AddPass("GI probe states", PassType.Transfer, pass =>
         {
             pass.CopyTo(copy);

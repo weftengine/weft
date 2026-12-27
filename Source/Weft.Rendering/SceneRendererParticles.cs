@@ -192,7 +192,7 @@ public sealed unsafe partial class SceneRenderer
 
         // The counters of the ranges are copied for the frame's slot: the particles alive are counted when the slot is next used.
         GpuBuffer readback = particles.ReadbackFor(slot);
-        BufferHandle copy = graph.ImportBuffer("Particle counts readback", readback, BufferState.TransferDestination, BufferState.TransferDestination, output: true);
+        BufferHandle copy = graph.ImportBuffer("Particle counts readback", readback, BufferState.TransferDestination, BufferState.HostRead, output: true);
         int span = plan.RangeSpan;
         graph.AddPass("Particle counts", PassType.Transfer, pass =>
         {

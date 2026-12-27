@@ -96,7 +96,7 @@ public sealed unsafe partial class SceneRenderer
         }
 
         GpuBuffer readback = FeedbackReadback(frame, slot, ids);
-        BufferHandle copy = graph.ImportBuffer("Texture feedback readback", readback, BufferState.TransferDestination, BufferState.TransferDestination, output: true);
+        BufferHandle copy = graph.ImportBuffer("Texture feedback readback", readback, BufferState.TransferDestination, BufferState.HostRead, output: true);
         graph.AddPass("Read texture feedback", PassType.Transfer, pass =>
         {
             pass.CopyFrom(feedback);

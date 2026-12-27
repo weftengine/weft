@@ -610,7 +610,7 @@ public sealed unsafe partial class SceneRenderer
         BufferHandle counts = cull.Counts;
         GpuBuffer readback = cull.Readback;
         int counterCount = cull.CounterCount;
-        BufferHandle counted = graph.ImportBuffer("Draw counts readback", readback, BufferState.TransferDestination, BufferState.TransferDestination, output: true);
+        BufferHandle counted = graph.ImportBuffer("Draw counts readback", readback, BufferState.TransferDestination, BufferState.HostRead, output: true);
         graph.AddPass("Read draw counts", PassType.Transfer, pass =>
         {
             pass.CopyFrom(counts);

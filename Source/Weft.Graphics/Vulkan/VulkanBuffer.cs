@@ -33,6 +33,8 @@ public sealed unsafe class VulkanBuffer : GpuBuffer
                 MemoryKind.Readback => AllocationCreateFlagBits.HostAccessRandom | AllocationCreateFlagBits.Mapped,
                 _ => 0,
             },
+            // What is written through Mapped has no other way to the GPU: nothing flushes it.
+            RequiredFlags = kind == MemoryKind.Upload ? VkMemoryPropertyFlagBits.HostCoherent : 0,
         };
 
         VkBuffer buffer;

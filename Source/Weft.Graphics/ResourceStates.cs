@@ -29,6 +29,7 @@ public enum BufferState
     ShaderWrite,
     VertexIndexRead,
     IndirectRead,
+    /// <summary>Read by the CPU, once it has waited for the GPU: how a readback buffer is left.</summary>
     HostRead,
     /// <summary>Read while an acceleration structure is built from it: the vertices and indices of a bottom-level one, the instance records of a top-level one.</summary>
     AccelerationStructureInput,
