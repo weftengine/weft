@@ -655,64 +655,48 @@ public static class GltfLoader
                 }
             }
 
-            if (normals == null)
+            // What a vertex has besides itself (its joints, its morph targets) goes with it through all that follows, by the number it has in the file.
+            uint[]? origins = null;
+            if (skinVertices is not null || morphTargets is not null)
             {
-                uint[] originalIndices = indices;
-                (vertices, indices) = MeshProcessing.WithFlatNormals(vertices, indices);
-                if (skinVertices is not null)
+                origins = new uint[count];
+                for (int i = 0; i < count; i++)
                 {
-                    var expanded = new SkinVertex[originalIndices.Length];
-                    for (int i = 0; i < originalIndices.Length; i++)
-                    {
-                        expanded[i] = skinVertices[originalIndices[i]];
-                    }
-
-                    skinVertices = expanded;
-                }
-
-                if (morphTargets is not null)
-                {
-                    var expandedTargets = new List<MorphTargetData>(morphTargets.Count);
-                    foreach (MorphTargetData mt in morphTargets)
-                    {
-                        var pos = new Vector3[originalIndices.Length];
-                        Vector3[]? nrm = mt.NormalDeltas is not null ? new Vector3[originalIndices.Length] : null;
-                        for (int i = 0; i < originalIndices.Length; i++)
-                        {
-                            uint idx = originalIndices[i];
-                            pos[i] = mt.PositionDeltas[idx];
-                            if (nrm is not null)
-                            {
-                                nrm[i] = mt.NormalDeltas![idx];
-                            }
-                        }
-
-                        expandedTargets.Add(new MorphTargetData(mt.Name, pos, nrm));
-                    }
-
-                    morphTargets = expandedTargets;
+                    origins[i] = (uint)i;
                 }
             }
 
+            if (normals == null)
+            {
+                origins = origins is null ? null : indices; // each corner of each triangle is a vertex of its own, in this order
+                (vertices, indices) = MeshProcessing.WithFlatNormals(vertices, indices);
+            }
+
             // The tangents a normal map, a clearcoat's normal map or an anisotropic lobe needs, when the file has none: MikkTSpace, which splits the vertices where the tangent space differs.
-            if (tangents == null && _materials[material].NeedsTangents && skinVertices is null && morphTargets is null)
+            if (tangents == null && _materials[material].NeedsTangents)
             {
                 if (indices.Length / 3 > MikkTSpace.MaxTriangles)
                 {
                     throw new ContentException($"'{_name}': mesh '{meshName}' has {indices.Length / 3} triangles; its tangents are made for at most {MikkTSpace.MaxTriangles}. Split it in the tool that made it.");
                 }
 
-                (vertices, indices) = MeshProcessing.GenerateTangents(vertices, indices);
+                (vertices, indices, origins) = MikkTSpace.Generate(vertices, indices, origins);
             }
 
-            if (_options.OptimizeMeshes && skinVertices is null && morphTargets is null)
+            if (_options.OptimizeMeshes)
             {
-                (vertices, indices) = MeshProcessing.Optimize(vertices, indices);
+                (vertices, indices, origins) = MeshProcessing.Optimize(vertices, indices, origins);
+            }
+
+            if (origins is not null)
+            {
+                skinVertices = At(skinVertices, origins);
+                morphTargets = morphTargets?.ConvertAll(target => new MorphTargetData(target.Name, At(target.PositionDeltas, origins)!, At(target.NormalDeltas, origins)));
             }
 
             // The levels of detail, as clusters: level 0 is the mesh itself, its triangles in the clusters' order.
             ClusterHierarchy? clusters = null;
-            if (_options.BuildClusters && skinVertices is null && morphTargets is null)
+            if (_options.BuildClusters && skinVertices is null)
             {
                 (indices, clusters) = ClusterLod.Build(vertices, indices);
             }
@@ -734,6 +718,8 @@ public static class GltfLoader
             });
             return _meshes.Count - 1;
         }
+
+        private static T[]? At<T>(T[]? items, uint[] places) => items is null ? null : Array.ConvertAll(places, place => items[place]);
 
         private static float[] ReadFloats(Gltf.Accessor* accessor, int components)
         {

@@ -57,6 +57,13 @@ public static class MikkTSpace
     /// <exception cref="ArgumentException">An index points past the vertices, or there are more triangles than <paramref name="maxTriangles"/>.</exception>
     public static (Vertex[] Vertices, uint[] Indices) Generate(Vertex[] vertices, uint[] indices, int maxTriangles = MaxTriangles)
     {
+        (Vertex[] result, uint[] resultIndices, _) = Generate(vertices, indices, null, maxTriangles);
+        return (result, resultIndices);
+    }
+
+    /// <summary>The same for vertices that have more to them than a <see cref="Vertex"/> (skin weights, morph targets): <paramref name="origins"/> says which each one is, two of different origins are never made one, and the result has the origin of each new vertex.</summary>
+    internal static (Vertex[] Vertices, uint[] Indices, uint[]? Origins) Generate(Vertex[] vertices, uint[] indices, uint[]? origins, int maxTriangles = MaxTriangles)
+    {
         ArgumentNullException.ThrowIfNull(vertices);
         ArgumentNullException.ThrowIfNull(indices);
         ArgumentOutOfRangeException.ThrowIfNegative(maxTriangles);
@@ -339,7 +346,8 @@ public static class MikkTSpace
         // The new vertices: each corner of each triangle with its tangent, and the identical ones shared.
         var result = new List<Vertex>(vertices.Length);
         var outIndices = new uint[triangleCount * 3];
-        var lookup = new Dictionary<Vertex, int>(VertexBits.Instance);
+        var resultOrigins = origins is null ? null : new List<uint>(vertices.Length);
+        var lookup = new Dictionary<(Vertex, uint), int>(VertexBits.Instance);
         int[] goodOf = new int[triangleCount];
         Array.Fill(goodOf, -1);
         for (int f = 0; f < goodCount; f++)
@@ -374,18 +382,20 @@ public static class MikkTSpace
                 }
 
                 v.Tangent = new Vector4(tangent, sign);
-                if (!lookup.TryGetValue(v, out int index))
+                uint origin = origins is null ? 0 : origins[indices[(t * 3) + i]];
+                if (!lookup.TryGetValue((v, origin), out int index))
                 {
                     index = result.Count;
-                    lookup[v] = index;
+                    lookup[(v, origin)] = index;
                     result.Add(v);
+                    resultOrigins?.Add(origin);
                 }
 
                 outIndices[(t * 3) + i] = (uint)index;
             }
         }
 
-        return ([.. result], outIndices);
+        return ([.. result], outIndices, resultOrigins?.ToArray());
     }
 
     private static int MaxFaces(List<int> counts)
@@ -555,16 +565,17 @@ public static class MikkTSpace
     }
 
     /// <summary>Compares vertices by the bits of every field, so that the welding of the output depends on nothing else.</summary>
-    private sealed class VertexBits : IEqualityComparer<Vertex>
+    private sealed class VertexBits : IEqualityComparer<(Vertex Vertex, uint Origin)>
     {
         public static readonly VertexBits Instance = new();
 
-        public bool Equals(Vertex x, Vertex y) => Bytes(ref x).SequenceEqual(Bytes(ref y));
+        public bool Equals((Vertex Vertex, uint Origin) x, (Vertex Vertex, uint Origin) y) => x.Origin == y.Origin && Bytes(ref x.Vertex).SequenceEqual(Bytes(ref y.Vertex));
 
-        public int GetHashCode(Vertex v)
+        public int GetHashCode((Vertex Vertex, uint Origin) v)
         {
             var hash = new HashCode();
-            foreach (uint word in MemoryMarshal.Cast<byte, uint>(Bytes(ref v)))
+            hash.Add(v.Origin);
+            foreach (uint word in MemoryMarshal.Cast<byte, uint>(Bytes(ref v.Vertex)))
             {
                 hash.Add(word);
             }

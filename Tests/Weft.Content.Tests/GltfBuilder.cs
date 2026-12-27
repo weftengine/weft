@@ -48,7 +48,7 @@ internal sealed class GltfBuilder
         _views.Add($"{{\"buffer\":0,\"byteOffset\":{_buffer.Count},\"byteLength\":{bytes.Length}}}");
         _buffer.AddRange(bytes.ToArray());
 
-        int count = data.Length * Marshal.SizeOf<T>() / ComponentCount(type) / (componentType == 5125 ? 4 : 4);
+        int count = data.Length * Marshal.SizeOf<T>() / ComponentCount(type) / (componentType == 5123 ? 2 : 4);
         string minMax = "";
         if (bounds && typeof(T) == typeof(Vector3))
         {
@@ -65,7 +65,7 @@ internal sealed class GltfBuilder
     private static int ComponentCount(string type) => type switch { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, _ => throw new ArgumentException(type) };
 
     /// <summary>Adds a mesh with one primitive. <paramref name="mode"/> is glTF's primitive mode (4 triangles, 5 strip, 6 fan).</summary>
-    public GltfBuilder AddMesh(Vector3[] positions, uint[]? indices = null, Vector3[]? normals = null, Vector2[]? uvs = null, Vector4[]? tangents = null, int? material = null, int mode = 4, string name = "mesh", Vector2[]? uvs1 = null)
+    public GltfBuilder AddMesh(Vector3[] positions, uint[]? indices = null, Vector3[]? normals = null, Vector2[]? uvs = null, Vector4[]? tangents = null, int? material = null, int mode = 4, string name = "mesh", Vector2[]? uvs1 = null, ushort[]? joints = null, Vector4[]? weights = null, Vector3[]? morph = null)
     {
         var attributes = new List<string> { $"\"POSITION\":{AddAccessor<Vector3>(positions, 5126, "VEC3", bounds: true)}" };
         if (normals is not null)
@@ -88,10 +88,20 @@ internal sealed class GltfBuilder
             attributes.Add($"\"TEXCOORD_1\":{AddAccessor<Vector2>(uvs1, 5126, "VEC2")}");
         }
 
+        if (joints is not null && weights is not null)
+        {
+            attributes.Add($"\"JOINTS_0\":{AddAccessor<ushort>(joints, 5123, "VEC4")},\"WEIGHTS_0\":{AddAccessor<Vector4>(weights, 5126, "VEC4")}");
+        }
+
         string primitive = $"\"attributes\":{{{string.Join(',', attributes)}}},\"mode\":{mode}";
         if (indices is not null)
         {
             primitive += $",\"indices\":{AddAccessor<uint>(indices, 5125, "SCALAR")}";
+        }
+
+        if (morph is not null)
+        {
+            primitive += $",\"targets\":[{{\"POSITION\":{AddAccessor<Vector3>(morph, 5126, "VEC3")}}}]";
         }
 
         if (material is not null)

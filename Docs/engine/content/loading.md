@@ -59,7 +59,7 @@ ModelData model = GltfLoader.Load("Models/Sponza/Sponza.gltf", new ContentOption
 - **`Textures`:** Upload-ready; images reused as both sRGB and linear become two entries.
 - **`Lights`:** `KHR_lights_punctual` in world space (position, direction, color, intensity in lux/candela, range, cone angles).
 
-Missing normals become flat normals; missing tangents use MikkTSpace (below). `OptimizeMeshes` (default on) runs meshoptimizer vertex deduplication and cache/fetch reordering; `BuildClusters` adds [cluster LODs](../graphics/cluster-lod.md) to static meshes over 4,096 triangles. Strips/fans expand to lists; points/lines skip with a warning. `TEXCOORD_0`/`1` are read (missing/out-of-range falls back to `TEXCOORD_0`). Draco and `EXT_meshopt_compression` throw `ContentException`.
+Missing normals become flat normals; missing tangents use MikkTSpace (below). `OptimizeMeshes` (default on) runs meshoptimizer vertex deduplication and cache/fetch reordering. Both work on skinned meshes and on meshes with morph targets too: a vertex keeps its joints, weights and deltas, and two that differ in them are not merged. `BuildClusters` adds [cluster LODs](../graphics/cluster-lod.md) to static meshes over 4,096 triangles. Strips/fans expand to lists; points/lines skip with a warning. `TEXCOORD_0`/`1` are read (missing/out-of-range falls back to `TEXCOORD_0`). Draco and `EXT_meshopt_compression` throw `ContentException`.
 
 ### Tangents
 

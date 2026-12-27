@@ -60,6 +60,40 @@ public class GltfImportFixTests
         Assert.Equal(6, unoptimized.Meshes[0].Vertices.Length);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void ASkinnedMeshWithBlendShapesGetsTangentsAndEveryVertexKeepsItsJoints(bool normals, bool optimize)
+    {
+        // The same two triangles, each corner with a joint, weights and an offset of its own; and a fifth vertex that is the first one again, but for its joint.
+        Vector3[] positions = [new(0, 0, 0), new(1, 0, 0), new(1, 1, 0), new(0, 1, 0), new(0, 0, 0)];
+        GltfBuilder builder = NormalMapped();
+        builder.Nodes = "[{\"mesh\":0,\"skin\":0},{\"name\":\"a\"}]";
+        builder.Scenes = "[{\"nodes\":[0,1]}]";
+        builder.Extensions = ",\"skins\":[{\"joints\":[" + string.Join(',', Enumerable.Repeat(1, 1)) + "]}]";
+        builder.AddMesh(positions, indices: [0, 1, 2, 4, 2, 3], normals: normals ? [.. s_normals, Vector3.UnitZ] : null, uvs: [new(0, 1), new(1, 1), new(1, 0), new(1, 1), new(0, 1)], material: 0,
+            joints: [.. Enumerable.Range(0, 5).SelectMany(_ => new ushort[] { 0, 0, 0, 0 })], weights: [.. Enumerable.Range(0, 5).Select(i => new Vector4(1f - (i * 0.1f), i * 0.1f, 0f, 0f))],
+            morph: [.. Enumerable.Range(0, 5).Select(i => new Vector3(i, 0f, 0f))]);
+
+        MeshData mesh = Load(builder, new ContentOptions { OptimizeMeshes = optimize }).Meshes[0];
+        Assert.Equal(6, mesh.Vertices.Length);                // the corner both triangles share is split by the mirrored mapping; the first and the fifth vertex stay two
+        Assert.Equal(6, mesh.SkinVertices!.Length);
+        Assert.Equal(6, mesh.MorphTargets![0].PositionDeltas.Length);
+        for (int i = 0; i < 6; i++)
+        {
+            Vertex v = mesh.Vertices[i];
+            Assert.InRange(new Vector3(v.Tangent.X, v.Tangent.Y, v.Tangent.Z).Length(), 0.9999f, 1.0001f);
+            Assert.Equal(1f, MathF.Abs(v.Tangent.W));
+            int origin = (int)mesh.MorphTargets[0].PositionDeltas[i].X;
+            Assert.Equal(positions[origin], v.Position);
+            Assert.Equal(origin * 0.1f, mesh.SkinVertices[i].Weights.Y, 1e-5f);
+        }
+
+        Assert.Equal([0, 1, 2, 2, 3, 4], mesh.MorphTargets[0].PositionDeltas.Select(d => (int)d.X).Order());
+    }
+
     [Fact]
     public void ATangentAttributeInTheFileIsKeptAndAMaterialWithoutNeedForTangentsGetsNone()
     {

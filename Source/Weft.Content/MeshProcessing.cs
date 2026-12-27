@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using Stream = Weft.Native.Meshopt.Stream;
 using MeshoptApi = Weft.Native.Meshopt.Meshopt;
 
 namespace Weft.Content;
@@ -10,43 +11,69 @@ public static unsafe class MeshProcessing
     /// <summary>Merges identical vertices and reorders both buffers for the GPU's vertex cache and memory fetch. Keeps exactly the same triangles.</summary>
     public static (Vertex[] Vertices, uint[] Indices) Optimize(Vertex[] vertices, uint[] indices)
     {
+        (Vertex[] optimized, uint[] optimizedIndices, _) = Optimize(vertices, indices, null);
+        return (optimized, optimizedIndices);
+    }
+
+    /// <summary>The same for vertices that have more to them than a <see cref="Vertex"/> (skin weights, morph targets): <paramref name="origins"/> says which each one is, two of different origins are never made one, and the result has the origin of each vertex.</summary>
+    internal static (Vertex[] Vertices, uint[] Indices, uint[]? Origins) Optimize(Vertex[] vertices, uint[] indices, uint[]? origins)
+    {
         if (indices.Length == 0)
         {
-            return (vertices, indices);
+            return (vertices, indices, origins);
         }
 
-        nuint vertexSize = (nuint)sizeof(Vertex);
+        // The vertices that are used, each once; then in the order the triangles, sorted for the vertex cache, ask for them.
         uint[] remap = new uint[vertices.Length];
-        uint[] remapped = new uint[indices.Length];
-        uint[] optimized = new uint[indices.Length];
         nuint unique;
-        Vertex[] merged;
-        fixed (Vertex* source = vertices)
+        fixed (Vertex* vertexData = vertices)
+        fixed (uint* originData = origins)
         fixed (uint* indexData = indices)
         fixed (uint* remapData = remap)
-        fixed (uint* remappedData = remapped)
-        fixed (uint* optimizedData = optimized)
         {
-            unique = MeshoptApi.GenerateVertexRemap(remapData, indexData, (nuint)indices.Length, source, (nuint)vertices.Length, vertexSize);
-            merged = new Vertex[unique];
-            fixed (Vertex* mergedData = merged)
-            {
-                MeshoptApi.RemapVertexBuffer(mergedData, source, (nuint)vertices.Length, vertexSize, remapData);
-            }
-
-            MeshoptApi.RemapIndexBuffer(remappedData, indexData, (nuint)indices.Length, remapData);
-            MeshoptApi.OptimizeVertexCache(optimizedData, remappedData, (nuint)indices.Length, unique);
+            Stream* streams = stackalloc Stream[2];
+            streams[0] = new Stream { Data = vertexData, Size = (nuint)sizeof(Vertex), Stride = (nuint)sizeof(Vertex) };
+            streams[1] = new Stream { Data = originData, Size = sizeof(uint), Stride = sizeof(uint) };
+            unique = MeshoptApi.GenerateVertexRemapMulti(remapData, indexData, (nuint)indices.Length, (nuint)vertices.Length, streams, origins is null ? 1u : 2u);
         }
 
-        var fetched = new Vertex[unique];
-        fixed (Vertex* mergedData = merged)
-        fixed (Vertex* fetchedData = fetched)
+        vertices = Remapped(vertices, remap, unique)!;
+        origins = Remapped(origins, remap, unique);
+        uint[] optimized = new uint[indices.Length];
+        uint[] order = new uint[unique];
+        uint[] result = new uint[indices.Length];
+        fixed (uint* indexData = indices)
+        fixed (uint* remapData = remap)
         fixed (uint* optimizedData = optimized)
+        fixed (uint* orderData = order)
+        fixed (uint* resultData = result)
         {
-            MeshoptApi.OptimizeVertexFetch(fetchedData, optimizedData, (nuint)optimized.Length, mergedData, unique, vertexSize);
+            MeshoptApi.RemapIndexBuffer(resultData, indexData, (nuint)indices.Length, remapData);
+            MeshoptApi.OptimizeVertexCache(optimizedData, resultData, (nuint)indices.Length, unique);
+            unique = MeshoptApi.OptimizeVertexFetchRemap(orderData, optimizedData, (nuint)indices.Length, unique);
+            MeshoptApi.RemapIndexBuffer(resultData, optimizedData, (nuint)indices.Length, orderData);
         }
 
-        return (fetched, optimized);
+        return (Remapped(vertices, order, unique)!, result, Remapped(origins, order, unique));
+    }
+
+    private static T[]? Remapped<T>(T[]? items, uint[] remap, nuint count)
+        where T : unmanaged
+    {
+        if (items is null)
+        {
+            return null;
+        }
+
+        var moved = new T[count];
+        fixed (T* source = items)
+        fixed (T* target = moved)
+        fixed (uint* remapData = remap)
+        {
+            MeshoptApi.RemapVertexBuffer(target, source, (nuint)items.Length, (nuint)sizeof(T), remapData);
+        }
+
+        return moved;
     }
 
     /// <summary>

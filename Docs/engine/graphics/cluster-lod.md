@@ -4,7 +4,7 @@ Static meshes above `4,096` triangles are imported with a hierarchical cluster L
 
 ## Offline build pipeline (`ClusterLod.Build`)
 
-Runs during model import when `Optimize` / `ContentOptions.BuildClusters` is enabled (default), for static meshes (no skinning or morph targets) with `> ClusterLod.MinMeshTriangles` (`4,096`) triangles after vertex welding and mesh optimization (`MeshProcessing.Optimize`):
+Runs during model import when `Optimize` / `ContentOptions.BuildClusters` is enabled (default), for static meshes (no skinning) with `> ClusterLod.MinMeshTriangles` (`4,096`) triangles after vertex welding and mesh optimization (`MeshProcessing.Optimize`):
 
 1. **Level 0:** Partitions triangles into clusters of `≤ 128` triangles and `≤ 128` vertices (`meshopt_buildMeshlets`). Reorders `MeshData.Indices` in cluster order (preserving winding) so level 0 clusters are contiguous slices of the base index buffer with `Error = 0` and tight bounding spheres (`meshopt_computeClusterBounds`).
 2. **Upper levels (up to `ClusterLod.MaxLevels = 32`, until 1 cluster remains):**
