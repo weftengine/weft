@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Weft.Core.Logging;
 using Weft.Scripting.Debugging.Dap;
 using Xunit;
 
@@ -248,6 +249,26 @@ public class DapServerTests
         JsonElement initialize = await client.RequestAsync("initialize", "{}", cancel);
         Assert.True(initialize.GetProperty("success").GetBoolean());
         Assert.True(server.HasClient);
+    }
+
+    [Fact]
+    public async Task ARequestOfAWebPageIsNotReadAsAMessage()
+    {
+        CancellationToken cancel = WithTimeout(out CancellationTokenSource timeout);
+        using CancellationTokenSource limit = timeout;
+        using var run = new DebugRun();
+        bool ended = false;
+        using var server = new DapServer(run.Debugger, new DapServerOptions { Port = 0, ForwardScriptLog = false, Terminate = () => ended = true });
+        using DapClient client = await DapClient.ConnectAsync(server.Port, cancel);
+        const string Body = """{"seq":1,"type":"request","command":"disconnect","arguments":{"terminateDebuggee":true}}""";
+
+        await client.SendRawAsync($"POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: text/plain\r\nContent-Length: {Body.Length}\r\n\r\n{Body}", cancel);
+
+        Assert.Null(await client.ReadAsync(cancel)); // closed without an answer
+        run.Debugger.Poll();
+        Assert.False(ended);
+        using DapClient next = await DapClient.ConnectAsync(server.Port, cancel);
+        Assert.True((await next.RequestAsync("threads", "{}", cancel)).GetProperty("success").GetBoolean());
     }
 
     [Fact]

@@ -250,7 +250,7 @@ public sealed class DapServer : IDisposable, ILogSink
     {
         problem = null;
         int length = -1;
-        bool any = false;
+        bool first = true;
         var line = new StringBuilder();
         while (true)
         {
@@ -260,7 +260,6 @@ public sealed class DapServer : IDisposable, ILogSink
                 return null;
             }
 
-            any = true;
             if (b == '\n')
             {
                 string header = line.ToString().TrimEnd('\r');
@@ -269,6 +268,14 @@ public sealed class DapServer : IDisposable, ILogSink
                 {
                     break;
                 }
+
+                // A web page can make the browser send an HTTP request here, whose body would then be read as a message.
+                if (first && header.Contains(" HTTP/", StringComparison.Ordinal))
+                {
+                    throw new IOException("The connection does not speak the Debug Adapter Protocol.");
+                }
+
+                first = false;
 
                 if (header.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)
                     && int.TryParse(header["Content-Length:".Length..].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int parsed))
@@ -287,7 +294,6 @@ public sealed class DapServer : IDisposable, ILogSink
             }
         }
 
-        _ = any;
         if (length < 0)
         {
             problem = "The message has no valid Content-Length header.";
