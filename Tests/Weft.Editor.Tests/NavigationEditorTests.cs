@@ -404,6 +404,32 @@ public sealed class NavigationEditorTests
         Assert.Single(rig.Project.History.Steps);
     }
 
+    [Fact]
+    public void WhetherTheVolumeCanBeFittedDoesNotOutlineTheWholeScene()
+    {
+        using var rig = new Rig();
+        long Allocated()
+        {
+            rig.World.PropagateTransforms();
+            Assert.True(NavigationFit.CanFit(rig.Project));
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Assert.True(NavigationFit.CanFit(rig.Project));
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+
+        _ = rig.Floor();
+        long one = Allocated();
+        for (int i = 0; i < 500; i++)
+        {
+            Entity box = rig.World.CreateEntity($"Box {i}");
+            rig.World.Set(box, Transform.At(new Double3(i, 0, 0)));
+            rig.World.Set(box, new Collider { Shape = ColliderShape.Box, Size = Vector3.One });
+        }
+
+        long many = Allocated();
+        Assert.True(many < one + 10_000, $"{one} bytes with one collider, {many} with 501");
+    }
+
     // ---- What the viewport draws ----
 
     [Fact]

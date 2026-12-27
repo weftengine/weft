@@ -56,19 +56,41 @@ public static class NavigationFit
         max = new Double3(double.MinValue, double.MinValue, double.MinValue);
         foreach (DebugLine line in outlines.Lines)
         {
-            foreach (Double3 point in new[] { line.From, line.To })
-            {
-                min = new Double3(Math.Min(min.X, point.X), Math.Min(min.Y, point.Y), Math.Min(min.Z, point.Z));
-                max = new Double3(Math.Max(max.X, point.X), Math.Max(max.Y, point.Y), Math.Max(max.Z, point.Z));
-            }
+            Grow(line.From, ref min, ref max);
+            Grow(line.To, ref min, ref max);
         }
 
         return outlines.LineCount > 0;
     }
 
-    /// <summary>Whether <see cref="Fit"/> would find ground to fit to: the scene has a static collider that can be outlined.</summary>
-    public static bool CanFit(EditorProject project) =>
-        project.IsPlaying is false && TryGetGroundBounds(project.SceneWorld, new ProjectColliderSource(project), out _, out _);
+    private static void Grow(Double3 point, ref Double3 min, ref Double3 max)
+    {
+        min = new Double3(Math.Min(min.X, point.X), Math.Min(min.Y, point.Y), Math.Min(min.Z, point.Z));
+        max = new Double3(Math.Max(max.X, point.X), Math.Max(max.Y, point.Y), Math.Max(max.Z, point.Z));
+    }
+
+    /// <summary>Whether <see cref="Fit"/> would find ground to fit to: the scene has a static collider that can be outlined. It stops at the first one: the inspector asks each frame.</summary>
+    public static bool CanFit(EditorProject project)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        if (project.IsPlaying)
+        {
+            return false;
+        }
+
+        World world = project.SceneWorld;
+        var source = new ProjectColliderSource(project);
+        var outline = new DebugDraw();
+        foreach (Entity entity in world.UserEntities())
+        {
+            if (IsStatic(world, entity) && ColliderGizmos.Draw(outline, world, source, entity, bright: true) && outline.LineCount > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Sets the size of each of <paramref name="targets"/> that has a <see cref="NavMeshVolume"/> to the box of the ground (<see cref="TryGetGroundBounds"/>) and moves its entity so that the box is centred on it, as one step on
