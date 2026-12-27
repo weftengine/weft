@@ -1,7 +1,7 @@
 # Mods sample
 
-`Samples/Mods` is a small game made only of [packages](../../manual/packages/packages.md), with mods that [change its data](../../manual/assets/defs.md) and run [scripts](../../manual/scripting/scripting.md), shown by two panels. It is also what CI
-runs end to end: the package loader, definitions with schemas and patches, the sandbox, packs, and a rendered image.
+`Samples/Mods` is a small game made only of [packages](../../manual/packages/packages.md), with mods that [change its data](../../manual/assets/defs.md) and run [scripts](../../manual/scripting/scripting.md), shown by two panels. It uses
+the package loader, definitions with schemas and patches, the sandbox and packs. (It is run by hand; what CI runs end to end is a small game of its own, `Tests/Fixtures/ShippedGame`.)
 
 ```sh
 Weft.Runtime --game Samples/Mods/game --user /tmp/mods-user                # a window with the panels

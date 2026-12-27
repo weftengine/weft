@@ -10,7 +10,7 @@ Weft targets simulations with huge worlds, custom data layouts, and heavy per-fr
 Modern C# (`unsafe`, spans, SIMD, NativeAOT) is fast to write and fast at runtime. Luau gives games and mods a sandboxed, hot-reloadable scripting language with strict time and memory limits.
 
 **Which platforms are supported?**
-Windows, Linux, and macOS (x64 and Arm64). Graphics use Vulkan 1.3 on Windows/Linux and Metal 3 on macOS (untested on hardware; [help wanted](../contributing/help-wanted.md)). No Direct3D 12, console, mobile, or web targets.
+Windows (x64), Linux (x64), and macOS (Apple silicon and Intel). Graphics use Vulkan 1.3 on Windows/Linux and Metal 3 on macOS (untested on hardware; [help wanted](../contributing/help-wanted.md)). No Direct3D 12, console, mobile, or web targets.
 
 **Do I have to use Steam?**
 No. `Weft.Steam` is separate and only initializes if you start it.

@@ -37,7 +37,8 @@ With a downloaded engine: `runtime/Weft.Runtime --export <game folder> <out dir>
 - **`licenses/`** has the texts that the engine's libraries ask to travel with every copy. Keep the folder with the game, and name FreeType in your credits with the line that
   `licenses/THIRD_PARTY_NOTICES.md` gives.
 - **`--cooked`** converts XML assets to `WXMB` and textures to GPU-ready `.wtex`, and omits source files and `.wimp` sidecars.
-- **Arguments ignored in shipped builds**: `--watch`, `--import`, `--pack`, `--export`, `--luau-test`, `--luau-docs`.
+- **Command line of an exported game**: the program is the engine's runtime, and started with no command it runs the game beside it. An argument it does not know is ignored (Steam adds its own), and logged. The commands of the
+  [runtime](../running/runtime.md) (`--import`, `--pack`, `--export`, `--luau-test`...) still work in it, so do not count on a player not having them; `--watch` is refused without `--game`.
 
 ## Platform notes
 

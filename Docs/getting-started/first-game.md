@@ -10,7 +10,7 @@ Create a game folder with `models/` and a `packages/mygame/` package, copy three
 
 ```sh
 mkdir -p ~/games/mygame/models ~/games/mygame/packages/mygame
-cp Samples/Viewer/Assets/ToyCar.glb Samples/Viewer/Assets/WaterBottle.glb Samples/Viewer/Assets/Lantern.glb ~/games/mygame/models/
+cp Samples/Viewer/Assets/ToyCar/ToyCar.glb Samples/Viewer/Assets/WaterBottle/WaterBottle.glb Samples/Viewer/Assets/Lantern/Lantern.glb ~/games/mygame/models/
 echo '<Mod id="mygame" name="My Game" version="0.1.0" author="You"/>' > ~/games/mygame/packages/mygame/mod.wmod
 dotnet run --project Source/Weft.Editor -- ~/games/mygame
 ```

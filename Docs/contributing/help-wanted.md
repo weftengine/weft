@@ -31,7 +31,7 @@ Weft is developed on Linux/Vulkan and CI-checked on Windows and macOS, leaving p
 
 ## Game export on real hardware
 
-`Weft.Runtime --export <game folder> <out dir> --target <linux-x64|win-x64|osx-arm64|osx-x64>` (`./build.sh export`) is tested only on Linux with synthetic binaries. Needs Windows 10/11, Apple silicon Mac, and an older Linux distro (CI release runtimes also need building on the oldest supported distro).
+`Weft.Runtime --export <game folder> <out dir> --target <linux-x64|win-x64|osx-arm64|osx-x64>` (`./build.sh export`) is tested by CI on Linux, Windows and macOS: a small game is exported and run without a window (`Tests/shipped-game.sh`). Nobody has looked at one on a desktop: that needs Windows 10/11, an Apple silicon Mac, and an older Linux distro (CI release runtimes also need building on the oldest supported distro).
 
 | Platform & task | Where to look | Done when |
 | --- | --- | --- |

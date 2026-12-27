@@ -7,7 +7,7 @@ the libraries it uses are `Weft.Platform`, `Content`, `Graphics`, `Rendering` an
 
 ```sh
 dotnet run --project Samples/Viewer                 # the window
-./build.sh aot && Bin/publish/viewer/Weft.Samples.Viewer --help
+./build.sh aot && ./build.sh aot-viewer && Bin/publish/viewer/Weft.Samples.Viewer --help
 ```
 
 ## Controls
