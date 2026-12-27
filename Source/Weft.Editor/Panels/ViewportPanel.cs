@@ -39,6 +39,7 @@ public sealed unsafe class ViewportPanel
     private Matrix4x4? _cubeView;           // the view cube's own state while it is dragged or turning
     private List<SceneIcon> _icons = [];
     private bool _overlayBusy;              // the gizmo or the view cube had the pointer in the last frame
+    private readonly GamePointer _gamePointer = new();
     private Vector2 _pressAt;
     private Vector2? _boxFrom;      // where a selection box was started, while the left button is held
     private Vector2? _surfaceFrom;  // where a Ctrl+Shift drag of the selection was started
@@ -124,7 +125,7 @@ public sealed unsafe class ViewportPanel
         bool held = project.Debugging.Holding; // the game is stopped in the debugger: nothing here may reach it or change it
         if (project.IsPlaying && !held)
         {
-            ForwardToGame(ctx, min, density, hovered);
+            _gamePointer.Forward(project.Session.Ui, (Gui.Mouse - min) * density, hovered, ctx.Host.IO->MouseWheel);
         }
 
         if (!ReferenceEquals(_history, project.History))
@@ -514,39 +515,6 @@ public sealed unsafe class ViewportPanel
         fixed (byte* bytes = Weft.Interop.Utf8.ToZeroTerminated(text))
         {
             ImGui.ImDrawListAddTextVec2(draw, Gui.V(at), color, bytes, null);
-        }
-    }
-
-    /// <summary>While playing, the game sees the pointer over the viewport: position, buttons and the wheel (keys go through the input actions).</summary>
-    private static void ForwardToGame(EditorContext ctx, Vector2 min, float density, bool hovered)
-    {
-        Weft.UI.UiSystem ui = ctx.Project.Session.Ui;
-        if (!hovered)
-        {
-            ui.MouseLeave();
-            return;
-        }
-
-        Vector2 local = (Gui.Mouse - min) * density;
-        ui.MouseMove((int)local.X, (int)local.Y);
-        for (int button = 0; button < 3; button++)
-        {
-            var imgui = (ImGuiMouseButton)button;
-            int rml = button == 0 ? 0 : button == 1 ? 1 : 2;
-            if (Gui.MouseClicked(imgui))
-            {
-                ui.MouseButton(rml, true);
-            }
-            else if (Gui.MouseReleased(imgui))
-            {
-                ui.MouseButton(rml, false);
-            }
-        }
-
-        float wheel = ctx.Host.IO->MouseWheel;
-        if (wheel != 0)
-        {
-            ui.MouseWheel(0, -wheel);
         }
     }
 

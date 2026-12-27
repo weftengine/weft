@@ -181,4 +181,58 @@ public sealed unsafe class PanelInteractionTests : IDisposable
         Lines(20);
         Assert.Equal(read, scroll, 1f);                        // it stays where the reader is
     }
+
+    [Fact]
+    public void AButtonOfTheGamesInterfaceIsLetGoOutsideTheViewport()
+    {
+        Assert.True(_rig.Project.Play(), _rig.Project.PlayError);
+        UiSystem ui = _rig.Project.Session.Ui;
+        UiElement document = ui.LoadDocumentText("<rml><body><div id=\"knob\" style=\"width: 100px; height: 100px; drag: drag\"></div></body></rml>")!;
+        document.Show();
+        var events = new List<string>();
+        foreach (string type in new[] { "dragstart", "drag", "dragend" })
+        {
+            _ = document.ById("knob")!.Listen(type, new Recorder(events, type));
+        }
+
+        var pointer = new GamePointer();
+        bool hovered = true;
+        void Draw()
+        {
+            pointer.Forward(ui, Gui.Mouse, hovered, 0f);
+            ui.Update(1f / 60f);
+        }
+
+        ImGui.ImGuiIOAddMousePosEvent(_host.IO, 50, 50);
+        Frame(Draw);
+        Button(true, Draw);
+        ImGui.ImGuiIOAddMousePosEvent(_host.IO, 80, 50);
+        Frame(Draw);
+        Assert.Contains("dragstart", events);
+        hovered = false;                                       // past the edge of the viewport: the knob follows
+        int before = events.Count;
+        ImGui.ImGuiIOAddMousePosEvent(_host.IO, 700, 50);
+        Frame(Draw);
+        Assert.True(events.Count > before);
+        Assert.DoesNotContain("dragend", events);
+        Button(false, Draw);
+        Assert.Equal("dragend", events[^1]);
+
+        hovered = true;
+        before = events.Count;
+        ImGui.ImGuiIOAddMousePosEvent(_host.IO, 60, 50);
+        Frame(Draw);
+        Frame(Draw);
+        Assert.Equal(before, events.Count);
+        _rig.Project.Stop();
+    }
+
+    private sealed class Recorder(List<string> events, string type) : ScriptFunction
+    {
+        public override int Call(ReadOnlySpan<Value> arguments, Span<Value> results)
+        {
+            events.Add(type);
+            return 0;
+        }
+    }
 }
