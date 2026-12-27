@@ -19,10 +19,10 @@ public sealed class VulkanInstanceOptions
     public IReadOnlyList<string> WindowSystemExtensions { get; set; } = [];
 
     /// <summary>
-    /// Turns on the Khronos validation layer when it is installed. On by default; <c>WEFT_VULKAN_VALIDATION=0</c> turns it off, and
-    /// <c>=1</c> makes a missing layer an error.
+    /// Turns on the Khronos validation layer when it is installed. On by default under the JIT (the editor, tests, a development build) and off in a program compiled ahead of time, which is what players get.
+    /// <c>WEFT_VULKAN_VALIDATION</c> has the last word: <c>0</c> turns it off, and <c>1</c> turns it on and makes a missing layer an error.
     /// </summary>
-    public bool Validation { get; set; } = true;
+    public bool Validation { get; set; } = RuntimeFeature.IsDynamicCodeSupported;
 }
 
 /// <summary>The loader's instance plus the debug messenger that forwards validation and driver messages to the log and counts errors.</summary>
@@ -98,6 +98,11 @@ public sealed unsafe class VulkanInstance : IDisposable
     {
         VkGlobalCommands global = Build(options, out VkInstance handle, out VkInstanceCommands commands, out bool validation, out bool debugUtils, out bool portability);
         var instance = new VulkanInstance(global, handle, commands, validation, debugUtils, portability);
+        if (validation)
+        {
+            Log.Info("Graphics", "The Vulkan validation layer is on.");
+        }
+
         if (debugUtils)
         {
             try
@@ -160,7 +165,7 @@ public sealed unsafe class VulkanInstance : IDisposable
 
         var layers = new List<string>();
         string? setting = Environment.GetEnvironmentVariable("WEFT_VULKAN_VALIDATION");
-        bool wanted = options.Validation && setting != "0";
+        bool wanted = setting switch { "0" => false, "1" => true, _ => options.Validation };
         validation = false;
         if (wanted)
         {

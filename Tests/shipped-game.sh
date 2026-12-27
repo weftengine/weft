@@ -10,6 +10,8 @@ render=0
 gpu=()
 if [ "${1-}" = --render ]; then
   render=1
+  # A shipped runtime leaves the validation layer off, so the frames drawn here ask for it. WEFT_VULKAN_VALIDATION=0 does without, on a machine that has no layer.
+  export WEFT_VULKAN_VALIDATION="${WEFT_VULKAN_VALIDATION:-1}"
   [ $# -gt 1 ] && gpu=(--gpu "$2")
 elif [ $# -gt 0 ]; then
   echo "Usage: ./build.sh test-shipped [--render [device]]" >&2
@@ -122,8 +124,10 @@ marks "$out/user-exported" moddata/patcher/ran.txt
 
 if [ $render = 1 ]; then
   begin "The exported game, drawn"
-  (cd "$out/elsewhere" && env -u WEFT_PACK_KEY "$exe" --headless ${gpu[@]+"${gpu[@]}"} --size 640x360 --frames 10 --screenshot "$out/exported.png" --user "$out/user-exported-drawn")
+  # As a player starts it: without the validation layer, which the machine may have.
+  (cd "$out/elsewhere" && env -u WEFT_PACK_KEY -u WEFT_VULKAN_VALIDATION "$exe" --headless ${gpu[@]+"${gpu[@]}"} --size 640x360 --frames 10 --screenshot "$out/exported.png" --user "$out/user-exported-drawn") | tee "$out/exported.txt"
   drawn "$out/exported.png"
+  if grep -q "validation layer is on" "$out/exported.txt"; then fail "the validation layer is on in a shipped game"; fi
   marks "$out/user-exported-drawn"
 
   # A shipped game never loads the Slang compiler: the engine's shaders come from their compiled artifacts.

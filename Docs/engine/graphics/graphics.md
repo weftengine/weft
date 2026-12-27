@@ -32,7 +32,7 @@ using var loop = device.CreateFrameLoop(swapchain);
 
 ### Vulkan (`Weft.Graphics.Vulkan`)
 
-- **Instance & validation:** Requests Vulkan 1.3; enables Khronos validation when installed (`WEFT_VULKAN_VALIDATION=0` disables, `=1` requires) and portability enumeration on macOS (MoltenVK).
+- **Instance & validation:** Requests Vulkan 1.3; enables Khronos validation when installed, except in a program compiled ahead of time (the shipped runtime); `WEFT_VULKAN_VALIDATION=0` disables it, `=1` enables and requires it and portability enumeration on macOS (MoltenVK).
 - **Baseline requirements:** Vulkan 1.3 with dynamic rendering, `synchronization2`, `maintenance4`, buffer device addresses, timeline semaphores, descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing), `drawIndirectFirstInstance`, and a graphics+compute(+present) queue.
 - **Priority:** Discrete > integrated > virtual > software (`PreferredDeviceName` or `WEFT_GPU=<substr>` overrides). Owns VMA (with `bufferDeviceAddress`) and sets debug object names for RenderDoc/validation.
 
