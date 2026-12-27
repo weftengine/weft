@@ -365,6 +365,23 @@ public partial class ParticleRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.Equal(10u, range.Range.Alive);
     }
 
+    private static RenderSettings Budget(int particles) => new() { ParticleBudget = particles, ExposureMode = ExposureMode.Fixed, Ev100 = Legacy.Ev100, Shadows = false };
+
+    [Theory]
+    [InlineData(1ul, 2ul)]
+    [InlineData(2ul, 1ul)]
+    public void WhenThePoolIsShortTheNearestInstanceGetsIt(ulong near, ulong far)
+    {
+        using var rig = new Rig(Device);
+        EffectAsset effect = Fx(Still(capacity: 64));
+        rig.Source.Play(Burst(effect, 10, key: near) with { Position = new Double3(0, 0, 2) });
+        rig.Source.Play(Burst(effect, 10, key: far) with { Position = new Double3(0, 0, -20) });
+        rig.Render(Front(), Budget(100));
+
+        Assert.Equal(1, rig.Stats.ParticlesDropped);
+        Assert.Equal(near, Single(rig).Key);
+    }
+
     [Fact]
     public void ChangingTheBudgetStartsEveryInstanceAgainInTheNewPool()
     {

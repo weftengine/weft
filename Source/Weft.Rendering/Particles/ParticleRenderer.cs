@@ -329,10 +329,10 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         int dropped = 0;
         int placed = 0;
         int totalJobs = 0;
-        foreach ((Instance instance, ParticleStep step) in _live)
+        for (int i = _live.Count - 1; i >= 0; i--) // near to far: when the pool is short it is the farthest that are left out
         {
-            bool fresh = instance.Ranges is null;
-            if (fresh && !Place(instance, step, frame, streamer, quality, gather))
+            (Instance instance, ParticleStep step) = _live[i];
+            if (instance.Ranges is null && !Place(instance, step, frame, streamer, quality, gather))
             {
                 dropped++;
                 continue;
