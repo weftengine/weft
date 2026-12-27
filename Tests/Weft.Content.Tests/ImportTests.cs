@@ -294,6 +294,45 @@ public class ImporterTests
     }
 
     [Fact]
+    public void AFileOfAPackageOfTheGameLoadsWhatTheGameImportedByEitherOfItsAddresses()
+    {
+        using var project = new Project();
+        project.Write("packages/cool/tex.png", Png(8, 8));
+        Assert.True(project.Import().Success);
+        File.Delete(Path.Combine(project.Root, "packages", "cool", "tex.png")); // only the artifact is there, as in a cooked pack
+        project.Files.Mount("mod://cool", new VfsSubtreeSource(project.Files, "res://packages/cool"));
+        var loader = new ContentLoader(project.Files);
+
+        Assert.Equal("res://imported/packages/cool/tex.png.wtex", loader.ArtifactPathFor("res://packages/cool/tex.png"));
+        Assert.Equal("res://imported/packages/cool/tex.png.wtex", loader.ArtifactPathFor("mod://cool/tex.png"));
+        Assert.Equal(8, loader.LoadTexture("mod://cool/tex.png", true, TextureCaps.None).Width);
+        Assert.Null(loader.ArtifactPathFor("mod://cool/other.png"));
+        Assert.Null(loader.ArtifactPathFor("mod://other/tex.png"));
+    }
+
+    [Fact]
+    public void WhatAPackageShippedGoesBeforeWhatTheGameImportedOfIt()
+    {
+        using var alone = new Project();
+        alone.Write("tex.png", Png(4, 4));
+        Assert.True(alone.Import().Success);
+
+        using var project = new Project();
+        project.Write("packages/cool/tex.png", Png(8, 8));
+        foreach (string file in Directory.EnumerateFiles(Path.Combine(alone.Root, "imported"), "*", SearchOption.AllDirectories))
+        {
+            project.Write("packages/cool/" + Path.GetRelativePath(alone.Root, file).Replace('\\', '/'), File.ReadAllBytes(file));
+        }
+
+        Assert.True(project.Import().Success);
+        project.Files.Mount("mod://cool", new VfsSubtreeSource(project.Files, "res://packages/cool"));
+        var loader = new ContentLoader(project.Files);
+
+        Assert.Equal("mod://cool/imported/tex.png.wtex", loader.ArtifactPathFor("mod://cool/tex.png"));
+        Assert.Equal(4, loader.LoadTexture("mod://cool/tex.png", true, TextureCaps.None).Width);
+    }
+
+    [Fact]
     public void ADamagedIndexIsAsGoodAsNoneAndEverythingIsImportedAgain()
     {
         using var project = new Project();

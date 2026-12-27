@@ -332,6 +332,9 @@ public class GamePackerTests
         Assert.Null(database.PathOf(new AssetUid(0x1234)));
         Assert.Equal("mod://core/b.dat", database.PathOf(uid));
         Assert.Empty(database.Duplicates);
+        Assert.Equal("mod://core/b.dat", database.Resolve(AssetRef.FromPath("mod://core/b.dat"))); // a reference that has no UID
+        Assert.Null(database.Resolve(AssetRef.FromPath("mod://core/never.dat")));
+        Assert.StartsWith("res://imported/packages/core/b.dat.", new ContentLoader(files).ArtifactPathFor("mod://core/b.dat"));
     }
 
     [Fact]

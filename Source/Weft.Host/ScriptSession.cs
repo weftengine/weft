@@ -625,12 +625,11 @@ public sealed partial class ScriptSession : IDisposable
             return path;
         }
 
-        for (int i = files.Mounts.Count - 1; i >= 0; i--)
+        foreach (string view in files.ViewsOf(path).Reverse())
         {
-            Mount mount = files.Mounts[i];
-            if (mount.Prefix.StartsWith("mod://", StringComparison.Ordinal) && mount.Source is VfsSubtreeSource { Root: var root } && root.StartsWith("res://", StringComparison.Ordinal) && VfsPath.IsUnder(path, root) && path != root)
+            if (view.StartsWith("mod://", StringComparison.Ordinal))
             {
-                return mount.Prefix.TrimEnd('/') + "/" + path[root.Length..].TrimStart('/');
+                return view;
             }
         }
 

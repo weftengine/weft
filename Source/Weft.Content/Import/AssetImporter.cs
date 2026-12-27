@@ -1099,7 +1099,7 @@ internal sealed class ImportIndex
 /// <summary>
 /// Loads models and textures the way a game wants them: the imported artifact when there is one (<see cref="AssetImporter"/>), the source file otherwise. A game that was never imported loads
 /// from its sources, so the same call works everywhere. A package's files have artifacts when the package shipped them (it was imported as a folder of its own, its <c>imported/</c> is at
-/// <c>mod://id/imported</c>). It does not check that the artifact is current: importing is the step that does.
+/// <c>mod://id/imported</c>), or when it is a folder of the game, which imports it with everything else (<c>mod://id/x</c> is <c>res://packages/id/x</c>, its artifact is in <c>res://imported/packages/id</c>). It does not check that the artifact is current: importing is the step that does.
 /// </summary>
 public sealed class ContentLoader(VirtualFileSystem files)
 {
@@ -1135,10 +1135,13 @@ public sealed class ContentLoader(VirtualFileSystem files)
     public IReadOnlyList<string> ArtifactDependenciesFor(string path)
     {
         string canonical = VfsPath.Normalize(path);
-        return ImportedFor(canonical) is { } imported && ImportIndex.TryRootOf(canonical, out string root) ? [.. imported.Entry.Dependencies.Select(d => root + d)] : [];
+        return ImportedFor(canonical) is { } imported ? [.. imported.Entry.Dependencies.Select(d => imported.Root + d)] : [];
     }
 
-    private (ImportEntry Entry, string Path)? ImportedFor(string path)
+    // What a package shipped goes before what the game made of its files.
+    private (ImportEntry Entry, string Root, string Path)? ImportedFor(string path) => ImportedAt(path) ?? (files.PathBehind(path) is { } behind ? ImportedAt(behind) : null);
+
+    private (ImportEntry Entry, string Root, string Path)? ImportedAt(string path)
     {
         if (!ImportIndex.TryRootOf(path, out string root) || !path.StartsWith(root, StringComparison.Ordinal))
         {
@@ -1155,7 +1158,7 @@ public sealed class ContentLoader(VirtualFileSystem files)
         }
 
         ImportEntry? entry = index.Find(path[root.Length..]);
-        return entry is not null && files.FileExists(root + entry.Artifact) ? (entry, root + entry.Artifact) : null;
+        return entry is not null && files.FileExists(root + entry.Artifact) ? (entry, root, root + entry.Artifact) : null;
     }
 
     /// <summary>

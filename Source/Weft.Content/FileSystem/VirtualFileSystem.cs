@@ -65,6 +65,59 @@ public sealed class VirtualFileSystem
         }
     }
 
+    /// <summary>
+    /// The address of the same file in the folder it is seen through: <c>res://packages/cool/x</c> for <c>mod://cool/x</c> when that package is a folder of the game (<see cref="VfsSubtreeSource"/>), whether the file is there or
+    /// not. Null for a path that is not in such a folder (a zip, a folder of its own, a <c>res://</c> path).
+    /// </summary>
+    public string? PathBehind(string path)
+    {
+        if (!VfsPath.TryParse(path, out string canonical, out _))
+        {
+            return null;
+        }
+
+        Mount[] mounts = _mounts;
+        for (int i = mounts.Length - 1; i >= 0; i--)
+        {
+            if (!TryRelative(mounts[i], canonical, out string relative) || relative.Length == 0)
+            {
+                continue;
+            }
+
+            if (mounts[i].Source is VfsSubtreeSource view)
+            {
+                return Join(view.Root, relative);
+            }
+
+            if (mounts[i].Source.Kind(relative) != FileKind.None)
+            {
+                return null; // what is mounted over the folder has the file
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The other addresses of the file at <paramref name="path"/>: <c>mod://cool/x</c> for <c>res://packages/cool/x</c> when the package is mounted from that folder (the other way round is <see cref="PathBehind"/>).</summary>
+    public IReadOnlyList<string> ViewsOf(string path)
+    {
+        if (!VfsPath.TryParse(path, out string canonical, out _))
+        {
+            return [];
+        }
+
+        var views = new List<string>();
+        foreach (Mount mount in _mounts)
+        {
+            if (mount.Source is VfsSubtreeSource view && canonical != view.Root && VfsPath.IsUnder(canonical, view.Root))
+            {
+                views.Add(Join(mount.Prefix, canonical[view.Root.Length..].TrimStart('/')));
+            }
+        }
+
+        return views;
+    }
+
     // ---- Queries --------------------------------------------------------------------------------------------------------------------
 
     public bool FileExists(string path) => KindOf(path) == FileKind.File;

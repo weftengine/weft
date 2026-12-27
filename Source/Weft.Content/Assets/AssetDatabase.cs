@@ -135,7 +135,7 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
         string file = "";
         string part = "";
         bool isPart = reference.HasPath && AssetPart.TrySplit(reference.Path, out file, out part);
-        if (reference.HasPath && TryCanonical(file, out string canonical) && (files.FileExists(canonical) || IsShippedSource(canonical)))
+        if (reference.HasPath && TryCanonical(file, out string canonical) && (files.FileExists(canonical) || IsShippedSource(canonical) || (files.PathBehind(canonical) is { } behind && IsShippedSource(behind))))
         {
             return isPart ? AssetPart.Join(canonical, part) : canonical;
         }

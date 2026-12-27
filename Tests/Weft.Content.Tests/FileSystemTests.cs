@@ -858,4 +858,32 @@ public class ModelsInTheFileSystemTests
 
         Assert.Single(model.Meshes);
     }
+
+    [Fact]
+    public void APackageThatIsAFolderOfTheGameHasTwoAddressesForAFile()
+    {
+        using var folder = new TempFolder();
+        folder.Write("packages/cool/a.txt", "1");
+        using var shipped = new TempFolder();
+        shipped.Write("a.txt", "2");
+        var files = new VirtualFileSystem();
+        files.Mount("res://", new DirectorySource(folder.Root));
+        files.Mount("mod://cool", new VfsSubtreeSource(files, "res://packages/cool"));
+        files.Mount("mod://zip", new DirectorySource(shipped.Root));
+
+        Assert.Equal("res://packages/cool/a.txt", files.PathBehind("mod://cool/a.txt"));
+        Assert.Equal("res://packages/cool/sub/gone.txt", files.PathBehind("mod://cool/sub/gone.txt")); // whether it is there or not
+        Assert.Null(files.PathBehind("mod://cool"));
+        Assert.Null(files.PathBehind("mod://zip/a.txt"));
+        Assert.Null(files.PathBehind("res://packages/cool/a.txt"));
+        Assert.Null(files.PathBehind("not a path"));
+        Assert.Equal(["mod://cool/a.txt"], files.ViewsOf("res://packages/cool/a.txt"));
+        Assert.Empty(files.ViewsOf("res://packages/cool"));
+        Assert.Empty(files.ViewsOf("res://packages/cooler/a.txt"));
+        Assert.Empty(files.ViewsOf("mod://cool/a.txt"));
+
+        files.Mount("mod://cool", new DirectorySource(shipped.Root)); // over the folder: its file is the one that is read
+        Assert.Null(files.PathBehind("mod://cool/a.txt"));
+        Assert.Equal("res://packages/cool/b.txt", files.PathBehind("mod://cool/b.txt"));
+    }
 }
