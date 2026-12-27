@@ -529,6 +529,29 @@ public unsafe class GraphExecutionTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     [Fact]
+    public void ATransientBufferTakesOverTheMemoryOfOneThatIsDone()
+    {
+        // Nothing reads the first, so nothing waited for its fill when the second is filled: the synchronization validation (platform.yml) says so if the graph does not.
+        using var pool = new TransientPool(Device);
+        using var loop = Device.CreateFrameLoop();
+        using GpuBuffer result = Device.CreateBuffer(64, BufferUsage.TransferDestination, MemoryKind.Readback, "result");
+        RunFrame(Device, loop, frame =>
+        {
+            var graph = new RenderGraph(Device, pool);
+            BufferHandle output = graph.ImportBuffer("Output", result, BufferState.Undefined, BufferState.HostRead, output: true);
+            BufferHandle first = graph.CreateBuffer("First", 64, BufferUsage.Storage);
+            BufferHandle second = graph.CreateBuffer("Second", 64, BufferUsage.Storage);
+            graph.AddPass("Fill first", PassType.Transfer, pass => { pass.CopyTo(first); pass.NoCull(); pass.Execute(c => c.Recorder.FillBuffer(c.Buffer(first), 1u)); });
+            graph.AddPass("Fill second", PassType.Transfer, pass => { pass.CopyTo(second); pass.Execute(c => c.Recorder.FillBuffer(c.Buffer(second), 2u)); });
+            graph.AddPass("Copy", PassType.Transfer, pass => { pass.CopyFrom(second); pass.CopyTo(output); pass.Execute(c => c.Recorder.CopyBuffer(c.Buffer(second), result, 64)); });
+            graph.Execute(frame);
+        });
+
+        Assert.Equal(1, pool.BufferCount);
+        Assert.Equal(2u, BitConverter.ToUInt32(result.Read(0, 4)));
+    }
+
+    [Fact]
     public void ASteadyStateGraphAllocatesNothingAfterTheFirstFrames()
     {
         using var pool = new TransientPool(Device);

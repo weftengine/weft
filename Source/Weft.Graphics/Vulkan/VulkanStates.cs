@@ -34,6 +34,19 @@ public static class VulkanStates
         _ => throw new System.ArgumentOutOfRangeException(nameof(state)),
     };
 
+    /// <summary>
+    /// What a barrier out of <paramref name="state"/> waits for. Nothing is known of what was in an undefined resource, but its memory may have been written a moment ago (a transient takes over the image or the buffer of one
+    /// the frame is done with): the barrier waits for every write there was.
+    /// </summary>
+    public static (VkPipelineStageFlagBits2 Stages, VkAccessFlagBits2 Access, VkImageLayout Layout) DescribeSource(ImageState state) => state == ImageState.Undefined
+        ? (VkPipelineStageFlagBits2.AllCommands, VkAccessFlagBits2.MemoryWrite, VkImageLayout.Undefined)
+        : Describe(state);
+
+    /// <inheritdoc cref="DescribeSource(ImageState)"/>
+    public static (VkPipelineStageFlagBits2 Stages, VkAccessFlagBits2 Access) DescribeSource(BufferState state) => state == BufferState.Undefined
+        ? (VkPipelineStageFlagBits2.AllCommands, VkAccessFlagBits2.MemoryWrite)
+        : Describe(state);
+
     public static (VkPipelineStageFlagBits2 Stages, VkAccessFlagBits2 Access) Describe(BufferState state) => state switch
     {
         BufferState.Undefined => (VkPipelineStageFlagBits2.None, VkAccessFlagBits2.None),

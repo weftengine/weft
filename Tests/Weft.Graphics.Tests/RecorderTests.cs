@@ -280,6 +280,17 @@ public unsafe class RecorderTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     [Fact]
+    public void WhatWasInAnUndefinedResourceIsWaitedFor()
+    {
+        // The memory may be another resource's of the same frame (a transient that takes over an image): its writes are done before the new ones start.
+        (Weft.Native.Vulkan.VkPipelineStageFlagBits2, Weft.Native.Vulkan.VkAccessFlagBits2) everyWrite = (Weft.Native.Vulkan.VkPipelineStageFlagBits2.AllCommands, Weft.Native.Vulkan.VkAccessFlagBits2.MemoryWrite);
+        (Weft.Native.Vulkan.VkPipelineStageFlagBits2 stages, Weft.Native.Vulkan.VkAccessFlagBits2 access, _) = Weft.Graphics.Vulkan.VulkanStates.DescribeSource(ImageState.Undefined);
+        Assert.Equal(everyWrite, (stages, access));
+        Assert.Equal(everyWrite, Weft.Graphics.Vulkan.VulkanStates.DescribeSource(BufferState.Undefined));
+        Assert.Equal(Weft.Graphics.Vulkan.VulkanStates.Describe(BufferState.ShaderWrite), Weft.Graphics.Vulkan.VulkanStates.DescribeSource(BufferState.ShaderWrite));
+    }
+
+    [Fact]
     public void WithoutDrawIndirectCountTheCallSaysSo()
     {
         if (Device.SupportsDrawIndirectCount)

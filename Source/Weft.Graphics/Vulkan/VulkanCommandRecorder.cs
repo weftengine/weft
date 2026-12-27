@@ -33,11 +33,11 @@ public sealed unsafe class VulkanCommandRecorder : CommandRecorder
         {
             ImageBarrier b = images[i];
             var image = (VulkanImage)b.Image;
-            (VkPipelineStageFlagBits2 srcStages, VkAccessFlagBits2 srcAccess, VkImageLayout oldLayout) = VulkanStates.Describe(b.Before);
+            (VkPipelineStageFlagBits2 srcStages, VkAccessFlagBits2 srcAccess, VkImageLayout oldLayout) = VulkanStates.DescribeSource(b.Before);
             (VkPipelineStageFlagBits2 dstStages, VkAccessFlagBits2 dstAccess, VkImageLayout newLayout) = VulkanStates.Describe(b.After);
             imageBarriers[i] = new VkImageMemoryBarrier2
             {
-                SrcStageMask = b.Before == ImageState.Undefined ? VkPipelineStageFlagBits2.AllCommands : srcStages,
+                SrcStageMask = srcStages,
                 SrcAccessMask = srcAccess,
                 DstStageMask = b.After == ImageState.Present ? VkPipelineStageFlagBits2.AllCommands : dstStages,
                 DstAccessMask = dstAccess,
@@ -61,11 +61,11 @@ public sealed unsafe class VulkanCommandRecorder : CommandRecorder
         for (int i = 0; i < buffers.Length; i++)
         {
             BufferBarrier b = buffers[i];
-            (VkPipelineStageFlagBits2 srcStages, VkAccessFlagBits2 srcAccess) = VulkanStates.Describe(b.Before);
+            (VkPipelineStageFlagBits2 srcStages, VkAccessFlagBits2 srcAccess) = VulkanStates.DescribeSource(b.Before);
             (VkPipelineStageFlagBits2 dstStages, VkAccessFlagBits2 dstAccess) = VulkanStates.Describe(b.After);
             bufferBarriers[i] = new VkBufferMemoryBarrier2
             {
-                SrcStageMask = b.Before == BufferState.Undefined ? VkPipelineStageFlagBits2.AllCommands : srcStages,
+                SrcStageMask = srcStages,
                 SrcAccessMask = srcAccess,
                 DstStageMask = dstStages,
                 DstAccessMask = dstAccess,
