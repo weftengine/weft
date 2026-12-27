@@ -193,8 +193,9 @@ public sealed class ReloadablePipelines<T> : IPipelineGroup
 
         if (failed)
         {
+            // The last thing that was built, also when an earlier build that worked is applied now.
             _library.SetError(_name, failure);
-            Log.Error("Shaders", $"{_name}: not rebuilt, the old pipelines stay: {failure}");
+            Log.Error("Shaders", $"{_name}: not rebuilt, the last pipelines that worked stay: {failure}");
         }
 
         if (ready is not { } built)
@@ -206,7 +207,11 @@ public sealed class ReloadablePipelines<T> : IPipelineGroup
         _scope = built.Scope;
         bool first = _current is null;
         _current = built.Value;
-        _library.SetError(_name, null);
+        if (!failed)
+        {
+            _library.SetError(_name, null);
+        }
+
         if (!first)
         {
             Rebuilds++;

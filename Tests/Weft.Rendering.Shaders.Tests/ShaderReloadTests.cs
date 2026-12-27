@@ -246,6 +246,25 @@ public sealed class ShaderReloadTests : GpuTest, IDisposable
         Assert.Empty(library.Errors);
     }
 
+    [Fact]
+    public void AnEditThatDoesNotCompileAfterOneThatWasNotDrawnYetIsReported()
+    {
+        ShaderLibrary library = NewLibrary();
+        using var rig = new Rig(Device, library);
+        rig.Render();
+
+        Edit("tonemap.slang", text => text.Replace(TonemapReturn, "return float4(0.0, 1.0, 0.0, 1.0);", StringComparison.Ordinal));
+        library.NotifyChanged(["shaders://tonemap.slang"]);
+        rig.Renderer.WaitForShaderRebuilds();
+        Edit("tonemap.slang", text => text.Replace("return float4(0.0, 1.0, 0.0, 1.0);", "return float4(undefinedThing, 1.0);", StringComparison.Ordinal));
+        library.NotifyChanged(["shaders://tonemap.slang"]);
+        rig.Renderer.WaitForShaderRebuilds();
+        rig.Render();
+
+        Assert.Contains("undefinedThing", Assert.Single(library.Errors));
+        Assert.Equal(1, rig.Renderer.ShaderRebuilds.Tonemap); // the first of the two works and is what is drawn
+        Assert.Equal((0, 255, 0), (rig.Pixels()[0], rig.Pixels()[1], rig.Pixels()[2]));
+    }
 
     /// <summary>The plain forward pass has no ray tracing in it and its variant has: loading the one after the other (a thumbnail after the viewport) does not make the library forget what the other was made from.</summary>
     [Theory]
