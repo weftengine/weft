@@ -369,8 +369,13 @@ public sealed class AssetBrowserModelTests
         var shaders = new List<string>();
         var animations = new List<string>();
         var external = new List<string>();
-        var handlers = new OpenHandlers(shaders.Add, animations.Add, external.Add);
+        var skeletons = new List<string>();
+        var handlers = new OpenHandlers(shaders.Add, animations.Add, external.Add, OpenSkeleton: skeletons.Add);
+        rig.Write("game/body.wskl", "<Skeleton version=\"1\"><Joint name=\"root\"/></Skeleton>");
+        Assert.True(browser.Navigate("res://"));
 
+        Assert.Equal(OpenOutcome.OpenedSkeleton, browser.Open("res://body.wskl", handlers));
+        Assert.Equal("res://body.wskl", Assert.Single(skeletons));
         Assert.Equal(OpenOutcome.OpenedVisualShader, browser.Open("res://lit.vshd", handlers));
         Assert.Equal(OpenOutcome.OpenedAnimationGraph, browser.Open("res://walk.wagh", handlers));
         foreach (string text in new[] { "main.luau", "lit.slang", "data.xml", "ui.rml", "ui.rcss" })

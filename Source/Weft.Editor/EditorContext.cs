@@ -57,6 +57,9 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
     /// <summary>The clips of the model file selected in the asset browser, playing on a model; null in tests that make a context without the app. Made with the project and disposed before it closes.</summary>
     public Preview.ClipPreview? ClipPreview { get; set; }
 
+    /// <summary>The model that the Skeleton Editor shows its skeleton on, drawn large; null in tests that make a context without the app. Made with the project and disposed before it closes.</summary>
+    public Preview.ClipPreview? SkeletonPreview { get; set; }
+
     /// <summary>The models of the preview, drawn larger than the asset browser's thumbnails (<see cref="Thumbnails.ThumbnailGpuSource.PreviewSize"/>) by a service of their own; null in tests that make a context without the app.</summary>
     public Thumbnails.ThumbnailService? PreviewModels { get; set; }
 
@@ -119,6 +122,9 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
     /// <summary>Opens a <c>.wagh</c> animation graph in the Animation Graph Editor.</summary>
     public Action<string>? OpenAnimationGraph { get; set; }
 
+    /// <summary>Opens a <c>.wskl</c> skeleton in the Skeleton Editor.</summary>
+    public Action<string>? OpenSkeleton { get; set; }
+
     /// <summary>Opens the file at a real path (not a virtual one) in the operating system's default application: what a double click on a script or a text source in the asset browser does. The editor sets it; tests set their own.</summary>
     public Action<string>? OpenExternally { get; set; }
 
@@ -126,7 +132,7 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
     public Action<string>? OpenScene { get; set; }
 
     /// <summary>The hooks above as the asset browser takes them (<see cref="Assets.AssetBrowserModel.Open"/>).</summary>
-    public Assets.OpenHandlers OpenHandlers => new(OpenMaterialGraph, OpenAnimationGraph, OpenExternally, OpenScene);
+    public Assets.OpenHandlers OpenHandlers => new(OpenMaterialGraph, OpenAnimationGraph, OpenExternally, OpenScene, OpenSkeleton);
 }
 
 /// <summary>Which gizmo the viewport draws and how it snaps.</summary>

@@ -219,4 +219,67 @@ public sealed class ClipPreviewTests : IDisposable
         Step(0.1f);
         Assert.NotEqual(0u, _preview.Picture);
     }
+
+    [Fact]
+    public void ASkeletonIsSeenOnTheModelThatNamesItAtRestOrPlayingAClipOfAnotherFile()
+    {
+        _rig.Write("game/person.wskl", "<Skeleton version=\"1\" uid=\"uid://0123456789abc\"><Joint name=\"Hips\"/><Joint name=\"Chest\" parent=\"Hips\"/></Skeleton>");
+        Write("a_hero.gltf", Rig(s_person, mesh: true));                                     // has its joints
+        Write("b_villain.gltf", Rig(s_person, mesh: true).Clip("Idle", 1f, new RigGltf.Channel("Chest", Vector3.UnitY, Vector3.UnitY * 2f)));
+        _rig.Write("game/b_villain.gltf.wimp", "<Import skeleton=\"res://person.wskl|uid://0123456789abc\"><Socket name=\"palm\" node=\"Chest\"/></Import>");
+        Write("anims/walk.gltf", Rig(s_person).Clip("Walk", 2f, new RigGltf.Channel("Hips", Vector3.UnitY, Vector3.UnitY + (Vector3.UnitZ * 4f))));
+        _rig.Project.Session.World.Assets!.Refresh();
+        Assert.Empty(new Weft.Content.Import.AssetImporter(_rig.Project.Session.World.Files!).Run().Failed); // the settings of a model are in what the import made
+        _preview.Show("res://person.wskl");
+        _preview.AtRest = true;
+        Look("res://person.wskl");
+        Assert.Null(_preview.Problem);
+        Assert.Equal("res://b_villain.gltf", _preview.Body);                                 // names it: before one that only has its joints
+        Assert.Equal(("palm", "res://person.wskl"), (_preview.BodySockets.Single().Name, _preview.BodySkeleton.Path));
+        Assert.Equal(["res://b_villain.gltf"], Users());
+        Assert.Equal(["Idle"], _preview.Clips.Select(clip => clip.Name));
+        FakeLiveModel live = _gpu.Live[0];
+        Step(0.5f);
+        Assert.Equal((0f, 2f), (_preview.Time, _preview.Joints[1].Translation.Y));           // it rests, whatever its clip does
+
+        _preview.ClipsFrom = "res://anims/walk.gltf";
+        _preview.AtRest = false;
+        Step(0f);
+        Step(0f);
+        Assert.Equal(["Walk"], _preview.Clips.Select(clip => clip.Name));
+        live = _gpu.Live[^1];
+        Assert.Equal(1f, _preview.Joints[0].Translation.Y, 4);
+
+        // The window's own camera goes along with a body that walks.
+        (Vector3 min, Vector3 max) = _preview.Box!.Value;
+        ThumbnailView camera = new OrbitCamera().View(min, max);
+        _preview.Camera = camera;
+        Step(0.5f);
+        Assert.Equal(1f, _preview.Joints[0].Translation.Z, 4);
+        Assert.Equal(1f, live.View.Center.Z - camera.Center.Z, 4);
+        Assert.Equal(live.View, _preview.View);
+
+        string[] Users()
+        {
+            string[] users = [];
+            Assert.True(System.Threading.SpinWait.SpinUntil(() => (users = [.. _rig.Project.Catalog.KnownUsersOf("res://person.wskl", default)]).Length > 0, TimeSpan.FromSeconds(30)));
+            return users;
+        }
+    }
+
+    [Fact]
+    public void ASkeletonThatNoModelHasSaysSo()
+    {
+        _rig.Write("game/tail.wskl", "<Skeleton version=\"1\"><Joint name=\"Tail\"/></Skeleton>");
+        Write("hero.gltf", Rig(s_person, mesh: true));
+        Look("res://tail.wskl");
+        Assert.Contains("No model of the project has these joints", _preview.Problem, StringComparison.Ordinal);
+        Assert.Null(_preview.Box);
+
+        _preview.ChosenBody = "res://hero.gltf";
+        Step(0f);
+        Step(0f);
+        Assert.Null(_preview.Problem);
+        Assert.Equal("res://hero.gltf", _preview.Body);
+    }
 }

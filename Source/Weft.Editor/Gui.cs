@@ -35,11 +35,11 @@ public static unsafe class Gui
         }
     }
 
-    public static bool InvisibleButton(string id, Vector2 size)
+    public static bool InvisibleButton(string id, Vector2 size, ImGuiButtonFlags flags = ImGuiButtonFlags.None)
     {
         fixed (byte* text = Utf8.ToZeroTerminated(id))
         {
-            return ImGui.InvisibleButton(text, V(size), ImGuiButtonFlags.None);
+            return ImGui.InvisibleButton(text, V(size), flags);
         }
     }
 

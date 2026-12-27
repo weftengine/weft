@@ -41,7 +41,7 @@ public sealed record SkeletonMask(string Name, IReadOnlyList<SkeletonMaskPart> P
 /// than <see cref="MaxBytes"/>.
 /// </para>
 /// </summary>
-public sealed record SkeletonAsset
+public sealed partial record SkeletonAsset
 {
     /// <summary>The largest document read, in bytes.</summary>
     public const int MaxBytes = 2 * 1024 * 1024;

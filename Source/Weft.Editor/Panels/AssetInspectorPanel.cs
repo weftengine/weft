@@ -124,6 +124,19 @@ public sealed unsafe class AssetInspectorPanel
             return;
         }
 
+        if (AssetFormats.Skeleton.Matches(path))
+        {
+            ImGui.PushTextWrapPos(0f);
+            Ui.Text("Skeleton (.wskl): the joints that models have in common, with their sockets and masks.");
+            if (Gui.Button("Open in Skeleton Editor"))
+            {
+                ctx.OpenSkeleton?.Invoke(path);
+            }
+
+            ImGui.PopTextWrapPos();
+            return;
+        }
+
         ImportSettingsModel model = SettingsOf(project, path);
         model.Update();
         ImGui.PushTextWrapPos(0f); // captions, messages and the information break at the edge of the panel

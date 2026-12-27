@@ -234,4 +234,104 @@ public sealed class SkeletonAssetTests
         Assert.Equal(Enum.GetNames<HumanoidRole>(), roles);
         Assert.Equal(HumanoidRoles.Count, roles.Length);
     }
+
+    // Hips with a back, two arms with a hand each, and a leg.
+    private static SkeletonAsset Body() => SkeletonAsset.Parse(Doc("<Joint name='Hips'/><Joint name='Spine' parent='Hips'/><Joint name='ArmL' parent='Spine'/><Joint name='Leg' parent='Hips'/><Joint name='HandL' parent='ArmL'/><Joint name='ArmR' parent='Spine'/>"), "a.wskl");
+
+    [Fact]
+    public void AMaskSaysHowMuchOfEachJointIsInIt()
+    {
+        SkeletonAsset body = Body();
+        Assert.Equal([1, 2, 4, 5], body.Below(1));
+        Assert.Equal([4], body.Below(4));
+        Assert.Equal([0, 0, 0, 0, 0, 0], body.WeightsOf(new SkeletonMask("none", [])));
+        Assert.Equal([0, 1, 0.5f, 0, 1, 1], body.WeightsOf(new SkeletonMask("m", [new("Spine"), new("ArmL", 0.5f, false), new("Gone")])));
+        Assert.Equal([0, 1, 1, 0, 1, 1], body.WeightsOf(new SkeletonMask("m", [new("ArmL", 0.5f, false), new("Spine")]))); // the later line
+    }
+
+    [Fact]
+    public void AMaskThatIsEditedStaysShort()
+    {
+        SkeletonAsset body = Body();
+        SkeletonMask mask = body.WithWeight(new SkeletonMask("m", []), 1, 1f);
+        Assert.Equal([new SkeletonMaskPart("Spine")], mask.Parts);
+        mask = body.WithWeight(mask, 2, 0.25f);
+        mask = body.WithWeight(mask, 2, 0.5f);
+        Assert.Equal([new("Spine"), new("ArmL", 0.5f)], mask.Parts);
+        Assert.Equal([0, 1, 0.5f, 0, 0.5f, 1], body.WeightsOf(mask));
+        mask = body.WithWeight(mask, 4, 1f, below: false);
+        Assert.Equal([0, 1, 0.5f, 0, 1, 1], body.WeightsOf(mask));
+        mask = body.WithWeight(mask, 2, 1f); // as the back it hangs from: no line is left that says so
+        Assert.Equal([new SkeletonMaskPart("Spine")], mask.Parts);
+        Assert.Empty(body.WithWeight(mask, 0, 0f).Parts);
+        Assert.Equal([new SkeletonMaskPart("Leg", 1f)], body.WithWeight(new SkeletonMask("m", []), 3, 7f).Parts);
+        Assert.Empty(body.WithWeight(new SkeletonMask("m", []), 3, float.NaN).Parts);
+
+        // Whatever is done, the weights are what was asked for.
+        var random = new Random(5);
+        var wanted = new float[6];
+        mask = new SkeletonMask("m", []);
+        for (int i = 0; i < 500; i++)
+        {
+            (int joint, float weight, bool below) = (random.Next(6), random.Next(3) / 2f, random.Next(2) == 0);
+            foreach (int at in below ? body.Below(joint) : [joint])
+            {
+                wanted[at] = weight;
+            }
+
+            mask = body.WithWeight(mask, joint, weight, below);
+            Assert.Equal(wanted, body.WeightsOf(mask));
+            Assert.True(mask.Parts.Count <= 6, $"{mask.Parts.Count} lines for 6 joints");
+        }
+    }
+
+    [Fact]
+    public void ARoleIsOfOneJoint()
+    {
+        SkeletonAsset body = Body().WithRole(2, HumanoidRole.LeftUpperArm).WithRole(5, HumanoidRole.LeftUpperArm);
+        Assert.Equal([null, null, null, null, null, HumanoidRole.LeftUpperArm], body.Joints.Select(j => j.Role));
+        Assert.Null(body.WithRole(5, null).Joints[5].Role);
+        Assert.Contains(HumanoidRole.Hips, body.MissingRoles());
+        Assert.DoesNotContain(HumanoidRole.LeftUpperArm, body.MissingRoles());
+        Assert.DoesNotContain(HumanoidRole.Jaw, body.MissingRoles());
+        Assert.Equal(body.ToXml(), SkeletonAsset.Parse(body.ToXml(), "a.wskl").ToXml());
+    }
+
+    [Fact]
+    public void TheRolesAreGuessedFromTheSkeletonAsFromTheModel()
+    {
+        SkinData skin = HumanoidMapTests.Tree(HumanoidMapTests.Mixamo);
+        var made = SkeletonAsset.FromSkin(skin);
+        Assert.True(made.Humanoid.IsHumanoid);
+        SkeletonAsset again = made.WithRoles(HumanoidMap.None);
+        Assert.Equal(0, again.Humanoid.Count);
+        Assert.Equal(made.Joints, again.WithRoles(again.GuessRoles()).Joints);
+        Assert.Empty(made.MissingRoles());
+    }
+
+    [Fact]
+    public void AModelThatChangedGivesItsJointsAndTheRestStays()
+    {
+        SkeletonAsset old = SkeletonAsset.Parse(Doc("<Joint name='Hips' role='Spine'/><Joint name='Hand' parent='Hips'/><Joint name='Tail' parent='Hips'/><Socket name='palm' joint='Hand'/><Socket name='tip' joint='Tail'/><Socket name='over'/><Mask name='all'><Part joint='Hips'/><Part joint='Tail' weight='0'/></Mask>"), "a.wskl") with { Uid = AssetUid.New() };
+        var skin = new SkinData("skin", [new SkeletonJoint("Hips", -1, Matrix4x4.Identity, new Vector3(0, 2, 0), Quaternion.Identity, Vector3.One), new SkeletonJoint("Hand", 0, Matrix4x4.Identity, Vector3.UnitX, Quaternion.Identity, Vector3.One), new SkeletonJoint("Hat", 0, Matrix4x4.Identity, Vector3.UnitY, Quaternion.Identity, Vector3.One)]);
+        SkeletonAsset now = old.WithJointsOf(skin);
+        Assert.Equal(old.Uid, now.Uid);
+        Assert.Equal(["Hips", "Hand", "Hat"], now.Joints.Select(j => j.Name));
+        Assert.Equal(new Vector3(0, 2, 0), now.Joints[0].Position);
+        Assert.Equal(HumanoidRole.Spine, now.Joints[0].Role); // what a person said
+        Assert.Equal(["palm", "over"], now.Sockets.Select(s => s.Name));
+        Assert.Equal([new SkeletonMaskPart("Hips")], now.Masks.Single().Parts);
+        Assert.Equal(now.ToXml(), SkeletonAsset.Parse(now.ToXml(), "a.wskl").ToXml());
+    }
+
+    [Fact]
+    public void AJointThatIsCalledOtherwiseInTheNewModelIsWhatTheOldOneWas()
+    {
+        var old = SkeletonAsset.FromSkin(HumanoidMapTests.Tree(HumanoidMapTests.Mixamo));
+        ReferenceJoint[] joints = [.. old.Joints];
+        int hand = old.Humanoid[HumanoidRole.LeftHand];
+        SkinData renamed = new("skin", [.. joints.Select((j, i) => new SkeletonJoint(i == hand ? "hand_l" : j.Name, j.Parent, Matrix4x4.Identity, j.Position, j.Rotation, Vector3.One))]);
+        SkeletonAsset now = old.WithJointsOf(renamed);
+        Assert.Equal("hand_l", now.Joints[now.Humanoid[HumanoidRole.LeftHand]].Name);
+    }
 }

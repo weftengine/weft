@@ -1,0 +1,255 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Weft.Content.Animation;
+using Weft.Content.Import;
+using Weft.Editor.Editing;
+using Weft.Editor.Icons;
+using Weft.Editor.Inspector;
+
+namespace Weft.Editor.Skeletons;
+
+/// <summary>Draws what is edited beside the 3D view of a skeleton: the selected joint or socket, the mask that is shown, and whether the skeleton is a person's. It draws through <see cref="IInspectorUi"/>, so that a test drives it.</summary>
+public sealed class SkeletonInspectorView
+{
+    private const string Nothing = "Nothing in particular";
+    private const string NoMask = "None";
+
+    private static readonly HumanoidRole[] s_roles = [.. Enumerable.Range(0, HumanoidRoles.Count).Select(i => (HumanoidRole)i)];
+    private static readonly string[] s_roleNames = [Nothing, .. s_roles.Select(role => FieldLabels.Humanize(role.ToString()))];
+
+    private (string Field, string Text)? _typed; // a name that is being typed: it is given when that ends, not letter by letter
+    private bool _below = true;
+
+    /// <summary>What a person reads for a role.</summary>
+    public static string NameOf(HumanoidRole role) => s_roleNames[(int)role + 1];
+
+    /// <summary>Draws the sections. <paramref name="bodySockets"/> are those the model that is seen was imported with, and <paramref name="body"/> its name.</summary>
+    public void Draw(IInspectorUi ui, SkeletonEditorModel model, IReadOnlyList<ImportSocket> bodySockets, string? body)
+    {
+        ArgumentNullException.ThrowIfNull(ui);
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(bodySockets);
+        if (model.Skeleton is not { } skeleton)
+        {
+            return;
+        }
+
+        if (model.SaveProblem is { } problem)
+        {
+            ui.ErrorText(problem);
+        }
+
+        ui.BeginDisabled(model.ReadOnly);
+        if (model.Socket is { } socket)
+        {
+            DrawSocket(ui, model, skeleton, socket);
+            if (body is not null && bodySockets.Any(own => own.Name == socket.Name))
+            {
+                ui.ErrorText($"{body} has a socket '{socket.Name}' of its own, in its import settings (.wimp), and uses that one.");
+            }
+        }
+        else
+        {
+            DrawJoint(ui, model, skeleton);
+        }
+
+        DrawMask(ui, model, skeleton);
+        DrawPerson(ui, model, skeleton);
+        ui.EndDisabled();
+    }
+
+    private static void DrawJoint(IInspectorUi ui, SkeletonEditorModel model, SkeletonAsset skeleton)
+    {
+        ui.Heading("Joint");
+        if (model.Joint < 0)
+        {
+            ui.Text("Click a joint, in the picture or in the list.");
+            if (ui.Button("Add a socket", IconId.New))
+            {
+                _ = model.AddSocket();
+            }
+
+            return;
+        }
+
+        ReferenceJoint joint = skeleton.Joints[model.Joint];
+        ui.Text(joint.Name);
+        ui.Text(joint.Parent < 0 ? "A root" : $"Hangs from {skeleton.Joints[joint.Parent].Name}");
+        int selected = joint.Role is { } role ? (int)role + 1 : 0;
+        int picked = ui.Combo("In a person", s_roleNames[selected], s_roleNames, selected);
+        ui.Tooltip("What the joint is in a person, whatever its name is. It is what lets a motion that was made for one skeleton play on another.");
+        if (picked >= 0 && picked != selected)
+        {
+            _ = model.SetRole(picked == 0 ? null : s_roles[picked - 1]);
+        }
+
+        if (ui.Button("Add a socket", IconId.New))
+        {
+            _ = model.AddSocket();
+        }
+
+        ui.Tooltip("A named place on this joint that things hang from: a palm, a holster.");
+    }
+
+    private void DrawSocket(IInspectorUi ui, SkeletonEditorModel model, SkeletonAsset skeleton, ImportSocket socket)
+    {
+        ui.Heading("Socket");
+        ui.PushId("socket");
+        Name(ui, "socket", socket.Name, name => _ = model.SetSocket(socket with { Name = name }));
+        ui.Tooltip("What an Attachment and a script call it. What is attached to it by its old name is not changed.");
+
+        AssetFieldView joint = socket.Node.Length == 0
+            ? new AssetFieldView(AssetFieldView.NoneText, null, Broken: false, Mixed: false, CanShow: false, Placeholder: "The model itself")
+            : new AssetFieldView(socket.Node, null, Broken: false, Mixed: false, CanShow: false);
+        AssetFieldResult result = ui.NameReference("Joint", in joint, "Joints", [.. skeleton.Joints.Select((j, i) => new ListedName(j.Name, DepthOf(skeleton, i), j.Role is { } role ? NameOf(role) : null))]);
+        switch (result.Action)
+        {
+            case AssetFieldAction.Pick when result.Path is { } name:
+                _ = model.SetSocket(socket with { Node = name });
+                break;
+            case AssetFieldAction.Clear:
+                _ = model.SetSocket(socket with { Node = "" });
+                break;
+            default:
+                break;
+        }
+
+        Span<double> position = [socket.Position.X, socket.Position.Y, socket.Position.Z];
+        bool moved = ui.Drag("Position", position, 0.002, double.NaN, double.NaN, "%.3f", mixed: false);
+        var at = new Vector3((float)position[0], (float)position[1], (float)position[2]);
+        Gesture(ui, model, moved, () => _ = model.SetSocket(socket with { Position = at }));
+        ui.Tooltip("In metres, along the axes of the joint.");
+        Span<double> angles = FieldCodec.AnglesOf(socket.Rotation);
+        bool turned = ui.Drag("Rotation", angles, 0.5, double.NaN, double.NaN, "%.1f", mixed: false);
+        Quaternion turn = FieldCodec.FromAngles(angles);
+        Gesture(ui, model, turned, () => _ = model.SetSocket(socket with { Rotation = turn }));
+        ui.Tooltip("Pitch, yaw and roll in degrees, from the axes of the joint.");
+        if (ui.Button("Remove the socket", IconId.Delete))
+        {
+            _ = model.RemoveSocket();
+        }
+
+        ui.PopId();
+    }
+
+    private void DrawMask(IInspectorUi ui, SkeletonEditorModel model, SkeletonAsset skeleton)
+    {
+        ui.Heading("Masks");
+        ui.PushId("mask");
+        string[] names = [NoMask, .. skeleton.Masks.Select(m => m.Name)];
+        int selected = model.Mask is { } shown ? Array.IndexOf(names, shown.Name, 1) : 0;
+        int picked = ui.Combo("Shown", names[selected], names, selected);
+        ui.Tooltip("A mask is a part of the body with a name: the joints that a clip moves when it plays on that part only. The one that is shown colours the skeleton, and the boxes in the list put joints in it.");
+        if (picked >= 0 && picked != selected)
+        {
+            model.SelectMask(picked == 0 ? null : names[picked]);
+        }
+
+        if (ui.Button("New mask", IconId.New))
+        {
+            _ = model.AddMask();
+        }
+
+        if (model.Mask is not { } mask)
+        {
+            ui.PopId();
+            return;
+        }
+
+        ui.SameLine();
+        if (ui.Button("Remove", IconId.Delete))
+        {
+            _ = model.RemoveMask();
+            ui.PopId();
+            return;
+        }
+
+        Name(ui, "mask", mask.Name, name => _ = model.RenameMask(name));
+        if (model.Joint >= 0 && model.Weights is { } weights)
+        {
+            int joint = model.Joint;
+            Span<double> weight = [weights[joint]];
+            bool changed = ui.Drag("Weight", weight, 0.01, 0, 1, "%.2f", mixed: false);
+            float to = (float)weight[0];
+            Gesture(ui, model, changed, () => _ = model.SetWeight(joint, to, _below));
+            ui.Tooltip($"How much of {skeleton.Joints[joint].Name} is in the mask: 0 is nothing, 1 all of it.");
+        }
+
+        _ = ui.Toggle("With children", ref _below, mixed: false);
+        ui.Tooltip("Whether a change is for the joint and all the joints below it, or for the joint alone.");
+        ui.PopId();
+    }
+
+    /// <summary>Whether a change of a weight is for everything that hangs from the joint too.</summary>
+    public bool WithBelow => _below;
+
+    private static void DrawPerson(IInspectorUi ui, SkeletonEditorModel model, SkeletonAsset skeleton)
+    {
+        ui.Heading("Person");
+        HumanoidMap map = skeleton.Humanoid;
+        IReadOnlyList<HumanoidRole> missing = skeleton.MissingRoles();
+        ui.Text(map.Count == 0 ? "This skeleton is not a person's: no joint says what it is in one."
+            : missing.Count == 0 ? $"This skeleton is a person's: {map.Count} of its joints say what they are in one."
+            : $"Not a person's yet: no joint is {string.Join(", ", missing.Select(NameOf))}.");
+        if (ui.Button("Find by name", IconId.Search))
+        {
+            _ = model.GuessRoles();
+        }
+
+        ui.Tooltip("Finds what the joints are in a person from their names and their places, in place of what they say now.");
+        ui.SameLine();
+        ui.BeginDisabled(map.Count == 0);
+        if (ui.Button("Clear", IconId.Undo))
+        {
+            _ = model.ClearRoles();
+        }
+
+        ui.EndDisabled();
+    }
+
+    // A name is given when it is typed to its end: letter by letter, it would be the name of others on its way.
+    private void Name(IInspectorUi ui, string field, string now, Action<string> give)
+    {
+        string text = _typed is { } typed && typed.Field == field ? typed.Text : now;
+        bool changed = ui.TextInput("Name", ref text, multiline: false);
+        if (changed)
+        {
+            _typed = (field, text);
+        }
+
+        if (_typed is { } done && done.Field == field && (ui.ItemDeactivatedAfterEdit || !ui.ItemActive))
+        {
+            _typed = null;
+            if (done.Text != now)
+            {
+                give(done.Text);
+            }
+        }
+    }
+
+    private static void Gesture(IInspectorUi ui, SkeletonEditorModel model, bool changed, Action edit)
+    {
+        if (changed)
+        {
+            model.Preview(edit);
+        }
+
+        if (ui.ItemDeactivatedAfterEdit || (changed && !ui.ItemActive))
+        {
+            model.Commit();
+        }
+    }
+
+    internal static int DepthOf(SkeletonAsset skeleton, int joint)
+    {
+        int depth = 0;
+        for (int up = skeleton.Joints[joint].Parent; up >= 0; up = skeleton.Joints[up].Parent)
+        {
+            depth++;
+        }
+
+        return depth;
+    }
+}

@@ -25,6 +25,28 @@ public readonly record struct ThumbnailView(Vector3 Center, float Radius, Vector
         camera.LookAt(Center);
         return camera;
     }
+
+    /// <summary>Which way right, up and into the picture are.</summary>
+    public (Vector3 Right, Vector3 Up, Vector3 Forward) Axes
+    {
+        get
+        {
+            Vector3 forward = Vector3.Normalize(Center - Position);
+            Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
+            return (right, Vector3.Cross(right, forward), forward);
+        }
+    }
+
+    /// <summary>Where <paramref name="point"/> is in the square picture: from (0, 0), its upper left corner, to (1, 1). False for a point behind the camera.</summary>
+    public bool TryProject(Vector3 point, out Vector2 at)
+    {
+        (Vector3 right, Vector3 up, Vector3 forward) = Axes;
+        Vector3 from = point - Position;
+        float depth = Vector3.Dot(from, forward);
+        float half = MathF.Tan(ThumbnailFraming.VerticalFov * 0.5f) * depth;
+        at = depth > Near ? new Vector2(0.5f + (Vector3.Dot(from, right) / half * 0.5f), 0.5f - (Vector3.Dot(from, up) / half * 0.5f)) : default;
+        return depth > Near;
+    }
 }
 
 /// <summary>The three-quarter view every model and material thumbnail is drawn from. Pure maths, tested without a GPU.</summary>

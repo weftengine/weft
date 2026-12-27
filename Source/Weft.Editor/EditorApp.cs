@@ -206,6 +206,7 @@ public static unsafe class EditorApp
         private readonly RenderGraphPanel _graph = new();
         private readonly MaterialGraphPanel _materialGraph = new();
         private readonly AnimationGraphPanel _animationGraph = new();
+        private readonly SkeletonPanel _skeleton = new();
         private readonly EngineObjectsPanel _engineObjects = new();
         private readonly ViewportPanel _viewport = new();
         private Func<ulong, int>? _particlesAlive;
@@ -392,10 +393,13 @@ public static unsafe class EditorApp
             ctx.Preview = null;
             ctx.ClipPreview?.Dispose();
             ctx.ClipPreview = null;
+            ctx.SkeletonPreview?.Dispose();
+            ctx.SkeletonPreview = null;
             ctx.PreviewModels?.Dispose();
             ctx.PreviewModels = null;
             _materialGraph.Close();
             _animationGraph.Close();
+            _skeleton.Close();
         }
 
         private void OnOpened(EditorProject project)
@@ -424,11 +428,13 @@ public static unsafe class EditorApp
             _context.PreviewModels = new ThumbnailService(new ProjectThumbnailContent(project, _thumbnailGpu.Caps, ThumbnailGpuSource.PreviewSize), _thumbnailGpu.GetPreview, new ThumbnailOptions { ByteBudget = 24L * 1024 * 1024, MaxEntries = 8, ModelsPerUpdate = 1, MaxWorkers = 1, MaxInFlight = 2 });
             _context.Preview = new AssetPreview(project, _thumbnailGpu.Get);
             _context.ClipPreview = new ClipPreview(project, _thumbnailGpu.GetPreview, _thumbnailGpu.Caps);
+            _context.SkeletonPreview = new ClipPreview(project, _thumbnailGpu.GetView, _thumbnailGpu.Caps);
             _context.RequestExitPrefabStages = targetCount => RequestExitPrefabStages(project, targetCount);
             _context.RequestSaveActiveStage = () => _ = SaveActiveStage(project);
             _context.RequestCreatePrefab = entity => OpenCreatePrefab(project, entity);
             _context.OpenMaterialGraph = path => RequestGraph(project, _materialGraph, path);   // like the ones above: for this project, not the first one of the run
             _context.OpenAnimationGraph = path => RequestGraph(project, _animationGraph, path);
+            _context.OpenSkeleton = path => _skeleton.OpenSkeleton(project, path);
             _context.OpenScene = RequestScene;
             _context.OpenExternally = path => _ = SystemOpen.Open(path);
             project.SessionReplacing += () =>
@@ -439,6 +445,7 @@ public static unsafe class EditorApp
                 ctx.PreviewModels?.CancelLoads();
                 ctx.Preview?.CancelLoads();
                 ctx.ClipPreview?.CancelLoads();
+                ctx.SkeletonPreview?.CancelLoads();
             };
             project.SessionReplaced += MakeViewport;
             project.Debugging.Port = _prefs.DebugPort;
@@ -804,6 +811,7 @@ public static unsafe class EditorApp
                 ctx.PreviewModels?.Update(frame.Defer, now, allowWork: !project.IsPlaying && !project.ImportBusy);
                 ctx.Preview?.Update(frame.Defer);
                 ctx.ClipPreview?.Update(delta, frame.Defer);
+                ctx.SkeletonPreview?.Update(delta, frame.Defer);
             }
         }
 
@@ -922,6 +930,7 @@ public static unsafe class EditorApp
             _graph.Draw(ctx);
             _materialGraph.Draw(ctx);
             _animationGraph.Draw(ctx);
+            _skeleton.Draw(ctx);
             _engineObjects.Draw(ctx);
 
             _prefsWindow.Draw();

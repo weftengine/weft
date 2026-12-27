@@ -73,7 +73,7 @@ internal static unsafe class ClipPreviewView
         }
     }
 
-    private static void DrawTransport(EditorContext ctx, ClipPreview preview)
+    public static void DrawTransport(EditorContext ctx, ClipPreview preview)
     {
         if (IconUi.IconButton(ctx.Icons, preview.Playing ? IconId.Pause : IconId.Play, "clip_play", preview.Playing ? "Pause" : "Play"))
         {
@@ -103,14 +103,14 @@ internal static unsafe class ClipPreviewView
     }
 
     // The model the clips are seen on: found when the field is empty.
-    private static void DrawBody(EditorContext ctx, ImGuiInspectorUi ui, ClipPreview preview)
+    public static void DrawBody(EditorContext ctx, ImGuiInspectorUi ui, ClipPreview preview, string label = "Seen on")
     {
         AssetCatalog catalog = ctx.Project.Catalog;
         string found = preview.Body is not { } body ? AssetFieldView.NoneText : body == preview.Path ? "The model in the file" : VfsPath.FileName(body);
         AssetFieldView view = preview.ChosenBody is { } chosen
             ? new AssetFieldView(VfsPath.FileName(chosen), chosen, false, false, true)
             : new AssetFieldView(AssetFieldView.NoneText, null, false, false, false, null, found);
-        AssetFieldResult result = ui.AssetReference("Seen on", in view, catalog.PickerFor("model"));
+        AssetFieldResult result = ui.AssetReference(label, in view, catalog.PickerFor("model"));
         switch (result.Action)
         {
             case AssetFieldAction.Clear:

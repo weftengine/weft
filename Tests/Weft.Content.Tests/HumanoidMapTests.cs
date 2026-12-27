@@ -31,7 +31,7 @@ public sealed class HumanoidMapTests
 
     private static string Fingers(string indent, params string[] chains) => string.Concat(chains.Select(chain => "\n" + string.Join('\n', chain.Split(' ').Select((name, i) => indent + new string(' ', i * 2) + name))));
 
-    private static readonly string s_mixamo = """
+    internal static readonly string Mixamo = """
         mixamorig:Hips
           mixamorig:Spine
             mixamorig:Spine1
@@ -154,7 +154,7 @@ public sealed class HumanoidMapTests
     public static TheoryData<string, string, string> Rigs => new()
     {
         {
-            "Mixamo", s_mixamo,
+            "Mixamo", Mixamo,
             "Hips=mixamorig:Hips Spine=mixamorig:Spine Chest=mixamorig:Spine1 UpperChest=mixamorig:Spine2 Neck=mixamorig:Neck Head=mixamorig:Head LeftEye=mixamorig:LeftEye LeftShoulder=mixamorig:LeftShoulder LeftUpperArm=mixamorig:LeftArm "
             + "LeftLowerArm=mixamorig:LeftForeArm LeftHand=mixamorig:LeftHand LeftUpperLeg=mixamorig:LeftUpLeg LeftLowerLeg=mixamorig:LeftLeg LeftFoot=mixamorig:LeftFoot LeftToes=mixamorig:LeftToeBase LeftThumbProximal=mixamorig:LeftHandThumb1 "
             + "LeftThumbDistal=mixamorig:LeftHandThumb3 LeftRingIntermediate=mixamorig:LeftHandRing2 LeftLittleProximal=mixamorig:LeftHandPinky1"

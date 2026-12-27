@@ -9,6 +9,7 @@ using Weft.Content.Animation;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
+using Weft.Core.Assets;
 using Weft.Core.Graphics;
 using Weft.Core.Logging;
 using Weft.Editor.Assets;
@@ -19,7 +20,7 @@ namespace Weft.Editor.Preview;
 
 /// <summary>
 /// The animation clips of the model file that is selected, played on a model: the file's own when it has a mesh, else the one of the project whose skeleton has the most of the joints the clips move, or the one the person chose.
-/// The files are read on a worker; the model stays on the GPU (<see cref="IThumbnailGpu.Open"/>) and is drawn again when the pose or the camera changed. Everything but the reading runs on the main thread.
+/// For a skeleton (<c>.wskl</c>) it is a model that has it, and the clips are those of <see cref="ClipsFrom"/>. The files are read on a worker; the model stays on the GPU (<see cref="IThumbnailGpu.Open"/>) and is drawn again when the pose or the camera changed. Everything but the reading runs on the main thread.
 /// </summary>
 public sealed class ClipPreview : IDisposable
 {
@@ -36,6 +37,9 @@ public sealed class ClipPreview : IDisposable
     private Task<Loaded>? _load;
     private string? _path;
     private string? _chosen;
+    private string? _clipsFrom;
+    private bool _atRest;
+    private ThumbnailView? _camera;
     private bool _stale; // what is shown is not, or may not be, what the files say
     private int _version = -1;
     private int _listing; // the catalog's, when the load began
@@ -56,10 +60,18 @@ public sealed class ClipPreview : IDisposable
     private string? _drawProblem;
     private bool _wanted;
     private bool _dirty;
+    private bool _posed; // _world is what was drawn
     private bool _disposed;
 
     /// <summary>What a worker read: the clips, and the model they are shown on, when there is one.</summary>
-    private sealed record Loaded(IReadOnlyList<AnimationClipData> Clips, string? Body, ModelData? Model, string? Problem, string Version);
+    private sealed record Loaded(IReadOnlyList<AnimationClipData> Clips, string? Body, ModelData? Model, string? Problem, string Version)
+    {
+        /// <summary>The sockets that the body was imported with.</summary>
+        public IReadOnlyList<ImportSocket> Sockets { get; init; } = [];
+
+        /// <summary>The skeleton that the body names.</summary>
+        public AssetRef Skeleton { get; init; }
+    }
 
     /// <summary>A preview over the files of <paramref name="project"/>.</summary>
     /// <param name="project">The open project.</param>
@@ -99,6 +111,60 @@ public sealed class ClipPreview : IDisposable
             }
         }
     }
+
+    /// <summary>For a skeleton: the file whose clips are listed, or null for those of the body.</summary>
+    public string? ClipsFrom
+    {
+        get => _clipsFrom;
+        set
+        {
+            if (_clipsFrom != value)
+            {
+                _clipsFrom = value;
+                _stale = true;
+            }
+        }
+    }
+
+    /// <summary>Whether the body stands in the pose its skeleton rests in, whatever clip there is.</summary>
+    public bool AtRest
+    {
+        get => _atRest;
+        set
+        {
+            _dirty |= _atRest != value;
+            _atRest = value;
+        }
+    }
+
+    /// <summary>The camera of a window that has its own, for the box that <see cref="Box"/> says; null for the one that <see cref="Orbit"/> moves.</summary>
+    public ThumbnailView? Camera
+    {
+        get => _camera;
+        set
+        {
+            _dirty |= _camera != value;
+            _camera = value;
+        }
+    }
+
+    /// <summary>The camera that <see cref="Picture"/> was drawn with, with <see cref="Joints"/>.</summary>
+    public ThumbnailView View { get; private set; }
+
+    /// <summary>The box that holds the body and what the clip does with it; null when there is no body.</summary>
+    public (Vector3 Min, Vector3 Max)? Box => _shown?.Model is null ? null : (_min, _max);
+
+    /// <summary>The skeleton of the body, null when there is none.</summary>
+    public SkinData? Skin => _shown?.Model is { Skins: [var skin, ..] } ? skin : null;
+
+    /// <summary>Where the joints of <see cref="Skin"/> are in the space of the model in the pose that was drawn last; empty before.</summary>
+    public ReadOnlySpan<Matrix4x4> Joints => Skin is { } skin && _posed && _world.Length == skin.Joints.Length ? _world : default;
+
+    /// <summary>The sockets that the body was imported with, which go before those of its skeleton.</summary>
+    public IReadOnlyList<ImportSocket> BodySockets => _shown?.Sockets ?? [];
+
+    /// <summary>The skeleton that the body names in its import settings, or the empty reference.</summary>
+    public AssetRef BodySkeleton => _shown?.Skeleton ?? default;
 
     /// <summary>Whether the clip plays.</summary>
     public bool Playing { get; set; } = true;
@@ -154,6 +220,7 @@ public sealed class ClipPreview : IDisposable
             Close();
             _path = path;
             _chosen = null;
+            _clipsFrom = null;
             _shown = null;
             _time = 0f;
             Selected = 0;
@@ -255,9 +322,12 @@ public sealed class ClipPreview : IDisposable
             return "";
         }
 
-        string version = ProjectThumbnailContent.VersionOf(files, loader, path);
-        return body is null || body == path ? version : version + "|" + ProjectThumbnailContent.VersionOf(files, loader, body);
+        return VersionOf(files, loader, path, _clipsFrom, body);
     }
+
+    // A skeleton is not in it: its joints say which body to look for, and nothing of what is drawn.
+    private static string VersionOf(VirtualFileSystem files, ContentLoader loader, string path, string? clipsFrom, string? body) =>
+        string.Join('|', new[] { AssetFormats.Skeleton.Matches(path) ? null : path, clipsFrom, body }.OfType<string>().Distinct().Select(file => ProjectThumbnailContent.VersionOf(files, loader, file)));
 
     private void Start()
     {
@@ -277,6 +347,7 @@ public sealed class ClipPreview : IDisposable
         _listing = catalog.Version;
         StopLoad();
         string? chosen = _chosen;
+        string? clipsFrom = _clipsFrom;
         TextureCaps caps = _caps;
         string[] roots = [.. _project.Session.World.Assets?.Roots ?? []];
         CancellationToken token = _cancel.Token;
@@ -287,7 +358,7 @@ public sealed class ClipPreview : IDisposable
         {
             try
             {
-                source.SetResult(Read(files, roots, catalog, path, chosen, caps, token));
+                source.SetResult(Read(files, roots, catalog, path, chosen, clipsFrom, caps, token));
             }
 #pragma warning disable CA1031 // The worker's last line of defence: whatever went wrong is the preview's error text.
             catch (Exception e) when (e is not OutOfMemoryException)
@@ -298,9 +369,20 @@ public sealed class ClipPreview : IDisposable
         }));
     }
 
-    private static Loaded Read(VirtualFileSystem files, string[] roots, AssetCatalog catalog, string path, string? chosen, TextureCaps caps, CancellationToken token)
+    private static Loaded Read(VirtualFileSystem files, string[] roots, AssetCatalog catalog, string path, string? chosen, string? clipsFrom, TextureCaps caps, CancellationToken token)
     {
         ContentLoader loader = ProjectThumbnailContent.NewLoader(files, roots);
+        if (AssetFormats.Skeleton.Matches(path))
+        {
+            var skeleton = SkeletonAsset.Load(files, path);
+            string? wearer = chosen ?? catalog.CharacterOf(path, skeleton.Uid, [.. skeleton.Joints.Select(joint => joint.Name)], token);
+            string? from = clipsFrom ?? wearer;
+            IReadOnlyList<AnimationClipData> clips = from is null ? [] : loader.LoadAnimations(from).Clips;
+            return wearer is null
+                ? new Loaded(clips, null, null, "No model of the project has these joints. Choose a model to see them on.", "")
+                : WithBody(files, roots, loader, path, clipsFrom, wearer, clips, caps, token);
+        }
+
         ModelAnimations animations = loader.LoadAnimations(path);
         string[] moved = [.. animations.Clips.SelectMany(clip => clip.Channels).Where(channel => channel.Path != AnimationTargetPath.Weights).Select(channel => channel.TargetName).Distinct()];
         string? body = chosen ?? (animations.HasSkinnedMesh ? path : catalog.CharacterWith(moved, token));
@@ -309,15 +391,20 @@ public sealed class ClipPreview : IDisposable
             return new Loaded(animations.Clips, null, null, "This file has no model, and no model of the project has the joints that its clips move. Choose a model to see them on.", "");
         }
 
-        string version = ProjectThumbnailContent.VersionOf(files, loader, path) + (body == path ? "" : "|" + ProjectThumbnailContent.VersionOf(files, loader, body));
+        return WithBody(files, roots, loader, path, null, body, animations.Clips, caps, token);
+    }
+
+    private static Loaded WithBody(VirtualFileSystem files, string[] roots, ContentLoader loader, string path, string? clipsFrom, string body, IReadOnlyList<AnimationClipData> clips, TextureCaps caps, CancellationToken token)
+    {
+        string version = VersionOf(files, loader, path, clipsFrom, body);
         try
         {
             ModelData model = ProjectThumbnailContent.LoadModel(files, roots, body, caps, token);
-            return new Loaded(animations.Clips, body, model, null, version);
+            return new Loaded(clips, body, model, null, version) { Sockets = model.Sockets, Skeleton = model.Skeleton };
         }
         catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException))
         {
-            return new Loaded(animations.Clips, body, null, $"{VfsPath.FileName(body)} does not load: {e.Message}", version); // the clips are listed all the same
+            return new Loaded(clips, body, null, $"{VfsPath.FileName(body)} does not load: {e.Message}", version); // the clips are listed all the same
         }
     }
 
@@ -387,6 +474,7 @@ public sealed class ClipPreview : IDisposable
         _clip = null;
         _traveller = -1;
         _dirty = true;
+        _posed = false;
         _problem = _shown?.Problem;
         if (_shown is not { Model: { } model } shown)
         {
@@ -489,7 +577,7 @@ public sealed class ClipPreview : IDisposable
 
     private void Advance(float seconds)
     {
-        if (!Playing || _clip is not { Duration: > 0f } clip || !float.IsFinite(seconds) || seconds <= 0f || Speed == 0f)
+        if (!Playing || AtRest || _clip is not { Duration: > 0f } clip || !float.IsFinite(seconds) || seconds <= 0f || Speed == 0f)
         {
             return;
         }
@@ -521,7 +609,7 @@ public sealed class ClipPreview : IDisposable
         if (model.Skins.Count > 0)
         {
             SkinData skin = model.Skins[0];
-            if (_clip is { } clip)
+            if (_clip is { } clip && !AtRest)
             {
                 AnimationSampler.Sample(clip, skin, _time, _pose, loop: false);
             }
@@ -532,14 +620,16 @@ public sealed class ClipPreview : IDisposable
 
             _pose.ComputeSkinningMatrices(skin, _joints, _world);
             joints = _joints;
-            travelled = Travelled();
+            travelled = AtRest ? default : Travelled();
+            _posed = true;
         }
 
         var direction = new Vector3(MathF.Sin(Yaw) * MathF.Cos(Pitch), MathF.Sin(Pitch), MathF.Cos(Yaw) * MathF.Cos(Pitch));
         try
         {
             _model ??= gpu.Open(model);
-            _model.Draw(joints, ThumbnailFraming.For(_min + travelled, _max + travelled, direction));
+            View = _camera is { } camera ? camera with { Center = camera.Center + travelled, Position = camera.Position + travelled } : ThumbnailFraming.For(_min + travelled, _max + travelled, direction);
+            _model.Draw(joints, View);
             _drawProblem = null;
         }
 #pragma warning disable CA1031 // The GPU's failure (a lost device, out of memory) is the preview's error text; the editor goes on.

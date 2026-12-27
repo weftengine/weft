@@ -295,6 +295,29 @@ public sealed class AssetCatalog : IDisposable
         return best;
     }
 
+    /// <summary>
+    /// The model to show the skeleton at <paramref name="path"/> on: the first in the listing's order that names it in its import settings, or else the one that <see cref="CharacterWith"/> finds. It is for a worker thread too.
+    /// </summary>
+    internal string? CharacterOf(string path, AssetUid uid, IReadOnlyCollection<string> joints, CancellationToken token)
+    {
+        foreach (CatalogEntry model in Entries("model"))
+        {
+            token.ThrowIfCancellationRequested();
+            if (Names(_clipIndex.SkeletonOf(model.Path), path, uid))
+            {
+                return model.Path;
+            }
+        }
+
+        return CharacterWith(joints, token);
+    }
+
+    /// <summary>The models that name the skeleton at <paramref name="path"/> in their import settings, as far as they have been read: those that were not are read on a worker thread. For what is drawn every frame.</summary>
+    public IEnumerable<string> KnownUsersOf(string path, AssetUid uid) => Entries("model").Select(model => model.Path).Where(model => Names(_clipIndex.SkeletonAtHand(model) ?? default, path, uid));
+
+    // The path goes first, as it does for every reference: the uid is for a file that was moved.
+    private static bool Names(AssetRef reference, string path, AssetUid uid) => reference.HasPath && reference.Path == path || !uid.IsNone && reference.Uid == uid;
+
     /// <summary>What a person reads for the asset at <paramref name="path"/>: the file's name, and the clip's when it names one (<c>walk.glb#Walk</c>).</summary>
     public static string NameOf(string path) => AssetPart.TrySplit(path, out string file, out string part) ? AssetPart.Join(VfsPath.FileName(file), part) : VfsPath.FileName(path);
 

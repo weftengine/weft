@@ -26,8 +26,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
     private EditorProject? _project;
     private GraphCanvas? _canvas;
     private int _seenAssets;
-    private bool _dockNext;
-    private bool _focusNext;
+    private readonly DocumentWindow _window = new(id);
     private float _sideWidth = 320f;
     private bool _showCode;
     private byte[] _code = [0];
@@ -97,7 +96,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
     {
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(path);
-        _focusNext = true;
+        _window.Focus();
         Open = true;
         if (ReferenceEquals(project, _project) && Shows(path))
         {
@@ -109,7 +108,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         _canvas = new GraphCanvas(Kind, CreateHooks());
         _showCode = false;
         _codeText = null;
-        _dockNext = true;
+        _window.Dock();
         OnOpened(project);
     }
 
@@ -165,34 +164,8 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         }
 
         string file = model is null ? "" : $" - {VfsPath.FileName(model.Path)}{(model.Dirty ? " *" : "")}";
-        bool docking = false;
-        if (_dockNext)
-        {
-            _dockNext = false;
-            if (ctx.CentralDockId != 0)
-            {
-                ImGui.SetNextWindowDockID(ctx.CentralDockId, ImGuiCond.Always);
-                docking = true;
-            }
-        }
-
-        if (_focusNext)
-        {
-            _focusNext = false;
-            ImGui.SetNextWindowFocus();
-        }
-
-        if (docking)
-        {
-            // Setting a position would undock the window again (a new window takes the position as its first use): only the size, for when it is floated later.
-            ImGui.SetNextWindowSize(Gui.V(Gui.Scaled(1100f, 720f)), ImGuiCond.FirstUseEver);
-        }
-        else
-        {
-            Ui.SetNextWindow(new Vector2(160f, 120f), new Vector2(1100f, 720f));
-        }
         bool open = Open;
-        bool visible = Ui.Begin($"{Name}{file}###{id}", ref open, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+        bool visible = _window.Begin(ctx, $"{Name}{file}", ref open);
         Open = open;
         if (!visible)
         {

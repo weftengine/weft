@@ -459,12 +459,17 @@ public sealed class ThumbnailGpuSource : IDisposable
     /// <summary>The side of a rendered preview, in pixels.</summary>
     public const int PreviewSize = 384;
 
+    /// <summary>The side of the picture in a window that shows a model large (the skeleton editor), in pixels.</summary>
+    public const int ViewSize = 1024;
+
     private readonly GraphicsDevice? _device;
     private readonly ShaderLibrary? _shaders;
     private ThumbnailGpu? _gpu;
     private ThumbnailGpu? _preview;
+    private ThumbnailGpu? _view;
     private bool _failed;
     private bool _previewFailed;
+    private bool _viewFailed;
     private bool _disposed;
 
     /// <summary>The source for <paramref name="device"/>; null for a machine with no GPU (headless): <see cref="Get"/> gives none.</summary>
@@ -482,6 +487,9 @@ public sealed class ThumbnailGpuSource : IDisposable
 
     /// <summary>The renderer of previews (<see cref="PreviewSize"/> pixels), made on the first call; null when there is no GPU, it could not be made, or the source was disposed.</summary>
     public IThumbnailGpu? GetPreview() => Make(ref _preview, ref _previewFailed, PreviewSize, "The preview renderer could not be made; the preview of the selected asset shows its icon");
+
+    /// <summary>The renderer of the large 3D views (<see cref="ViewSize"/> pixels), made on the first call; null when there is no GPU, it could not be made, or the source was disposed.</summary>
+    public IThumbnailGpu? GetView() => Make(ref _view, ref _viewFailed, ViewSize, "The renderer of the 3D view could not be made; the window shows no model");
 
     private ThumbnailGpu? Make(ref ThumbnailGpu? gpu, ref bool failed, int size, string failure)
     {
@@ -509,5 +517,7 @@ public sealed class ThumbnailGpuSource : IDisposable
         _gpu = null;
         _preview?.Dispose();
         _preview = null;
+        _view?.Dispose();
+        _view = null;
     }
 }

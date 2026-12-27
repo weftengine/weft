@@ -784,6 +784,12 @@ public sealed partial class AssetBrowserModel(EditorProject project)
             return OpenOutcome.OpenedAnimationGraph;
         }
 
+        if (entry.IsSkeleton && handlers?.OpenSkeleton is { } openSkeleton)
+        {
+            openSkeleton(path);
+            return OpenOutcome.OpenedSkeleton;
+        }
+
         if (entry.IsTextSource && handlers?.OpenExternally is { } openExternally)
         {
             if (Files?.TryGetPhysicalPath(path) is not { } physical)

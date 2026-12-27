@@ -8,6 +8,7 @@ using Weft.Content;
 using Weft.Content.Animation;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
+using Weft.Core.Assets;
 
 namespace Weft.Editor.Assets;
 
@@ -21,13 +22,16 @@ internal sealed class ClipIndex(VirtualFileSystem files)
     private readonly ConcurrentDictionary<string, Known> _known = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, bool> _checked = new(StringComparer.Ordinal);
 
-    private sealed record Known(string Read, DateTime Written, long Length, string[] Names, string[] Joints);
+    private sealed record Known(string Read, DateTime Written, long Length, string[] Names, string[] Joints, AssetRef Skeleton);
 
     /// <summary>The clips of the model at <paramref name="file"/>, in its order; none for a file that has none or does not load. Reads the file when it is not known, or has changed.</summary>
     public IReadOnlyList<string> Of(string file) => Look(file).Names;
 
     /// <summary>The names of the joints of the character at <paramref name="file"/>; none for a file without a mesh that a skeleton moves. Reads the file as <see cref="Of"/> does.</summary>
     public IReadOnlyList<string> JointsOf(string file) => Look(file).Joints;
+
+    /// <summary>The skeleton that the model at <paramref name="file"/> names in its import settings, or the empty reference. Reads the file as <see cref="Of"/> does.</summary>
+    public AssetRef SkeletonOf(string file) => Look(file).Skeleton;
 
     private Known Look(string file)
     {
@@ -42,10 +46,12 @@ internal sealed class ClipIndex(VirtualFileSystem files)
 
         string[] names = [];
         string[] joints = [];
+        AssetRef skeleton = default;
         try
         {
             ModelAnimations model = _content.LoadAnimations(file);
             names = [.. model.Clips.Select(clip => clip.Name)];
+            skeleton = model.Skeleton;
             joints = model.HasSkinnedMesh ? [.. model.Skins[0].Joints.Select(joint => joint.Name)] : [];
         }
         catch (Exception e) when (e is ContentException or IOException or UnauthorizedAccessException or ArgumentException)
@@ -53,7 +59,7 @@ internal sealed class ClipIndex(VirtualFileSystem files)
             // What is wrong with a model is said where it is used and imported.
         }
 
-        return _known[file] = new Known(read, written, length, names, joints);
+        return _known[file] = new Known(read, written, length, names, joints, skeleton);
     }
 
     /// <summary>What <see cref="Of"/> said last, without waiting: null until the file was read, which begins on a worker thread. For what is drawn every frame.</summary>
@@ -61,6 +67,9 @@ internal sealed class ClipIndex(VirtualFileSystem files)
 
     /// <summary>What <see cref="JointsOf"/> said last, in the same way.</summary>
     public IReadOnlyList<string>? JointsAtHand(string file) => LookedAt(file)?.Joints;
+
+    /// <summary>What <see cref="SkeletonOf"/> said last, in the same way.</summary>
+    public AssetRef? SkeletonAtHand(string file) => LookedAt(file)?.Skeleton;
 
     private Known? LookedAt(string file)
     {
