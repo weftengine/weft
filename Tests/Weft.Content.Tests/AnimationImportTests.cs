@@ -306,6 +306,35 @@ public class AnimationImportTests
         Assert.Contains("morph targets", Assert.Single(log.About, m => m.Contains("'SkinnedTri'", StringComparison.Ordinal)), StringComparison.Ordinal); // and that its blend shape is not drawn
     }
 
+    [Fact]
+    public void NamesThatAreWrittenAsEscapesAreTheNamesTheyMean()
+    {
+        ModelData model = GltfLoader.Load(BuildSkinnedMorphAnimatedGlb(edit: json => json
+            .Replace("RootJoint", "\\u00c9p\\u00e9e", StringComparison.Ordinal).Replace("Armature", "a\\/b \\\"c\\\" \\\\u0041", StringComparison.Ordinal)
+            .Replace("SkinnedTri", "\\ud83d\\ude00", StringComparison.Ordinal).Replace("Wave", "march\\u00e9", StringComparison.Ordinal)), "", new ContentOptions(), "rig");
+
+        Assert.Equal("Épée", model.Skins[0].Joints[0].Name);
+        Assert.Equal("a/b \"c\" \\u0041", model.Skins[0].Name);       // once: what a backslash escapes is not an escape
+        Assert.Equal("\U0001F600", model.Meshes[0].Name);           // two escapes for one letter
+        Assert.Equal("marché", model.Animations[0].Name);
+        Assert.Equal("Épée", model.Animations[0].Channels[0].TargetName);
+
+        var files = new Dictionary<string, byte[]>();
+        var builder = new GltfBuilder
+        {
+            Images = "[{\"uri\":\"textures\\/\\u00e9.png\"}]",
+            Textures = "[{\"source\":0}]",
+            Materials = "[{\"name\":\"m\\u00e9tal\",\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}]",
+            Nodes = "[{\"mesh\":0,\"extensions\":{\"KHR_lights_punctual\":{\"light\":0}}}]",
+            Extensions = ",\"extensions\":{\"KHR_lights_punctual\":{\"lights\":[{\"name\":\"l\\u00fcx\",\"type\":\"point\"}]}}",
+        };
+        builder.AddMesh([Vector3.Zero, Vector3.UnitX, Vector3.UnitY], material: 0);
+        model = GltfLoader.Load(builder.ToBytes(), "res://models", new ContentOptions { DeferTextures = true, ReadFile = path => files.TryAdd(path, []) ? [1] : [1] }, "named");
+        Assert.Equal("métal", model.Materials[0].Name);
+        Assert.Equal("lüx", model.Lights[0].Name);
+        _ = model.DeferredTextures[0].Read();
+        Assert.Equal(["res://models/textures/é.png"], files.Keys);
+    }
 
     // The mesh of the file with a second skin: node 3 draws it too.
     private static ModelData TwoSkins(string joints, bool inverseBinds, Matrix4x4[] binds)

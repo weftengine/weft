@@ -194,6 +194,7 @@ public static class GltfLoader
             {
                 CheckSizes();
                 CheckDepth();
+                DecodeStrings();
 
                 // External .bin files are found relative to this path; embedded buffers need none.
                 string reference = Resolve(_name + Assets.AssetFormats.Gltf.Extension);
@@ -253,6 +254,78 @@ public static class GltfLoader
                 {
                     CheckSize("accessor", i, Math.Max(Math.Max(accessor->Sparse.Count, accessor->Sparse.IndicesByteOffset), accessor->Sparse.ValuesByteOffset));
                 }
+            }
+        }
+
+        /// <summary>Makes the names and the URIs what the file means: cgltf leaves them as the JSON spells them, and an exporter may write every letter that is not ASCII as an escape (<c>\u00c9p\u00e9e</c>).</summary>
+        private void DecodeStrings()
+        {
+            Each(_data->Buffers, _data->BuffersCount, buffer => DecodeString(buffer->Uri));
+            Each(_data->Images, _data->ImagesCount, image =>
+            {
+                DecodeString(image->Name);
+                DecodeString(image->Uri);
+            });
+            Each(_data->Materials, _data->MaterialsCount, material => DecodeString(material->Name));
+            Each(_data->Meshes, _data->MeshesCount, mesh => DecodeString(mesh->Name));
+            Each(_data->Nodes, _data->NodesCount, node => DecodeString(node->Name));
+            Each(_data->Skins, _data->SkinsCount, skin => DecodeString(skin->Name));
+            Each(_data->Animations, _data->AnimationsCount, animation => DecodeString(animation->Name));
+            Each(_data->Lights, _data->LightsCount, light => DecodeString(light->Name));
+        }
+
+        private delegate void Visit<T>(T* item)
+            where T : unmanaged;
+
+        private static void Each<T>(T* items, nuint count, Visit<T> visit)
+            where T : unmanaged
+        {
+            for (nuint i = 0; i < count; i++)
+            {
+                visit(&items[i]);
+            }
+        }
+
+        // In place: what an escape stands for is never longer than the escape. (cgltf_decode_string does the same, and makes two broken letters of one that is written as two escapes, 😀.)
+        private static void DecodeString(byte* text)
+        {
+            if (text == null)
+            {
+                return;
+            }
+
+            ReadOnlySpan<byte> raw = MemoryMarshal.CreateReadOnlySpanFromNullTerminated(text);
+            if (!raw.Contains((byte)'\\'))
+            {
+                return;
+            }
+
+            string spelled = System.Text.Encoding.UTF8.GetString(raw);
+            var decoded = new System.Text.StringBuilder(spelled.Length);
+            for (int i = 0; i < spelled.Length; i++)
+            {
+                if (spelled[i] != '\\' || i + 1 == spelled.Length)
+                {
+                    decoded.Append(spelled[i]);
+                    continue;
+                }
+
+                char escape = spelled[++i];
+                if (escape == 'u' && i + 4 < spelled.Length && ushort.TryParse(spelled.AsSpan(i + 1, 4), System.Globalization.NumberStyles.AllowHexSpecifier, System.Globalization.CultureInfo.InvariantCulture, out ushort unit))
+                {
+                    decoded.Append((char)unit);
+                    i += 4;
+                    continue;
+                }
+
+                decoded.Append(escape switch { 'b' => '\b', 'f' => '\f', 'n' => '\n', 'r' => '\r', 't' => '\t', _ => escape });
+            }
+
+            byte[] bytes = System.Text.Encoding.UTF8.GetBytes(decoded.ToString());
+            if (bytes.Length <= raw.Length)
+            {
+                bytes.CopyTo(new Span<byte>(text, bytes.Length));
+                text[bytes.Length] = 0;
             }
         }
 
