@@ -8,6 +8,11 @@ using Weft.Native.Vma;
 using Weft.Native.Vulkan;
 using Ecs = Weft.Native.Flecs.Ecs;
 using ImGui = Weft.Native.CImGui.ImGui;
+using ImDrawVert = Weft.Native.CImGui.ImDrawVert;
+using ImGuiIO = Weft.Native.CImGui.ImGuiIO;
+using ImGuiStyle = Weft.Native.CImGui.ImGuiStyle;
+using ImVec2 = Weft.Native.CImGui.ImVec2;
+using ImVec4 = Weft.Native.CImGui.ImVec4;
 using SDL = Weft.Native.Sdl.SDL;
 using Vk = Weft.Native.Vulkan.Vk;
 using MeshoptApi = Weft.Native.Meshopt.Meshopt;
@@ -190,6 +195,26 @@ public unsafe class NativeSmokeTests
         {
             Assert.True(context != null);
             Assert.True(ImGui.GetCurrentContext() == context);
+        }
+        finally
+        {
+            ImGui.DestroyContext(context);
+        }
+    }
+
+    [Fact]
+    public void TheStructsOfImGuiAreWhereTheLibraryHasThem()
+    {
+        RequireLibrary(typeof(ImGui).Assembly, "cimgui");
+
+        // The bindings follow cimgui.h, and the library follows ImGui's own headers and the defines it was compiled with: here the library says what it has.
+        var context = ImGui.CreateContext(null);
+        try
+        {
+            Assert.Equal((nint)ImGui.GetIOContextPtr(context), (nint)(&context->Io));
+            Assert.Equal((nint)ImGui.GetPlatformIOContextPtr(context), (nint)(&context->PlatformIO));
+            Assert.Equal((nint)ImGui.GetStyle(), (nint)(&context->Style));
+            Assert.True(ImGui.DebugCheckVersionAndDataLayout(ImGui.GetVersion(), (nuint)sizeof(ImGuiIO), (nuint)sizeof(ImGuiStyle), (nuint)sizeof(ImVec2), (nuint)sizeof(ImVec4), (nuint)sizeof(ImDrawVert), sizeof(ushort)));
         }
         finally
         {

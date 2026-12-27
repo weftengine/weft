@@ -175,6 +175,33 @@ public sealed unsafe class PanelInteractionTests : IDisposable
     }
 
     [Fact]
+    public void APackKeyThatWasTypedIsNotLeftInTheFieldThatEditedIt()
+    {
+        using var rig = new ExportRig();
+        using ExportDialogModel model = rig.Model();
+        var window = new ExportWindow(model, new ScriptedFileDialogs(), new MemoryClipboard());
+        window.Show();
+        void Draw() => window.Draw();
+        Frame(Draw);
+
+        // Down the window until the key's field takes the keyboard: it is the one that shows a password.
+        ImGuiContext* context = ImGui.GetCurrentContext();
+        ref ImGuiInputTextState state = ref context->InputTextState;
+        for (float y = 60; y < 600 && !(context->ActiveId != 0 && context->ActiveId == state.Id && (state.Flags & ImGuiInputTextFlags.Password) != 0); y += 8)
+        {
+            Click(Draw, 300, y);
+        }
+
+        Type("0123456789abcdef", Draw);
+        Assert.Equal("0123456789abcdef", System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)state.TextA.Data));
+
+        window.Close();
+        Frame(Draw);
+        Assert.Equal(0u, context->ActiveId);
+        Assert.All(new Span<byte>(state.TextA.Data, state.TextA.Capacity).ToArray(), b => Assert.Equal(0, b));
+    }
+
+    [Fact]
     public void TheInspectorShowsTheNameTheEntityHasNotTheOneThatWasTypedAndLeft()
     {
         EditorProject project = _rig.Project;

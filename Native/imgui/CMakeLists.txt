@@ -18,7 +18,8 @@ add_library(cimgui SHARED
   weft_imguizmo.cpp weft_implot.cpp weft_imnodes.cpp)
 target_include_directories(cimgui PRIVATE "${CIMGUI}" "${CIMGUI}/imgui" "${IMGUIZMO}" "${IMPLOT}" "${IMNODES}" "${CMAKE_CURRENT_SOURCE_DIR}")
 # cimgui.cpp calls the stb_truetype loader too, so both are enabled (ImGui supports that); FreeType is the default.
-target_compile_definitions(cimgui PRIVATE IMGUI_ENABLE_FREETYPE IMGUI_ENABLE_STB_TRUETYPE)
+# cimgui.h has ImGui's structs without their obsolete members (ImGuiIO ends with some), so the library must be compiled without them: otherwise all that comes after them is elsewhere for C#.
+target_compile_definitions(cimgui PRIVATE IMGUI_ENABLE_FREETYPE IMGUI_ENABLE_STB_TRUETYPE IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
 # The API macros of the shims' headers: default visibility on Linux and macOS (everything else is hidden), dllexport on Windows.
 if(WIN32)
   target_compile_definitions(cimgui PRIVATE "WEFT_IMGUIZMO_API=__declspec(dllexport)" "WEFT_IMPLOT_API=__declspec(dllexport)" "WEFT_IMNODES_API=__declspec(dllexport)")
