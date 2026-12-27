@@ -209,7 +209,7 @@ public sealed unsafe class LuauImGuiTests : IDisposable
     [InlineData("0 / 0")]
     [InlineData("-1e30")]
     [InlineData("1e30")]
-    public void APlotOfNoRealWidthIsNotDrawnForever(string width) 
+    public void APlotOfNoRealWidthIsNotDrawnForever(string width)
     {
         InFrame($"imgui.set_next_item_width({width}) imgui.plot_lines('p', {{ 1, 2, 3 }})");
         DoesNotBreakTheFrames("");
