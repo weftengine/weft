@@ -302,6 +302,25 @@ public sealed class ShaderCompilerTests : IDisposable
     }
 
     [Fact]
+    public void AnImportSavedWhileTheShaderCompilesIsCompiledTheNextTime()
+    {
+        string import = Path.Combine(_directory, "imported.slang");
+        File.WriteAllText(import, "public float value() { return 1.0; }");
+        string main = Path.Combine(_directory, "racing.slang");
+        File.WriteAllText(main, "import imported;\nRWStructuredBuffer<float> output;\n[shader(\"compute\")] [numthreads(1, 1, 1)] void run() { output[0] = value(); }");
+        var cache = new ShaderCache(Cache);
+        DateTime started = DateTime.UtcNow;
+        CompiledShader old = new ShaderCompiler().CompileFile(main);
+
+        File.WriteAllText(import, "public float value() { return 2.0; }"); // the compile is not done with its entry yet
+        cache.Store("key", old, started);
+
+        Assert.Null(cache.TryLoad("key", "racing"));
+        cache.Store("key", new ShaderCompiler().CompileFile(main), DateTime.UtcNow.AddSeconds(1));
+        Assert.NotNull(cache.TryLoad("key", "racing"));
+    }
+
+    [Fact]
     public void AliasedVulkanBindingsCompileWithoutWarnings()
     {
         const string source = """

@@ -73,7 +73,11 @@ internal sealed class ShaderCache(string directory)
         }
     }
 
-    public void Store(string key, CompiledShader shader)
+    /// <summary>
+    /// Keeps a compiled shader, unless a file it was compiled from was saved after <paramref name="started"/> (UTC, from before the compile): what was read is then not known to be what is there now, and
+    /// the old code would pass for that of the new file.
+    /// </summary>
+    public void Store(string key, CompiledShader shader, DateTime started)
     {
         string path = PathFor(key);
         string temporary = path + "." + Environment.ProcessId + ".tmp";
@@ -82,6 +86,11 @@ internal sealed class ShaderCache(string directory)
             // Only files that exist on disk are dependencies; a module compiled from a string has just a name.
             List<string> files = [.. shader.Dependencies.Where(File.Exists)];
             var hashes = files.ConvertAll(file => SHA256.HashData(File.ReadAllBytes(file)));
+            if (files.Exists(file => File.GetLastWriteTimeUtc(file) >= started))
+            {
+                return;
+            }
+
             System.IO.Directory.CreateDirectory(Directory);
             using (var writer = new BinaryWriter(File.Create(temporary), Encoding.UTF8))
             {

@@ -72,10 +72,11 @@ public sealed unsafe class ShaderCompiler
             return cached;
         }
 
+        DateTime started = DateTime.UtcNow;
         CompiledShader compiled = Compile(moduleName, source, path ?? moduleName + ".slang");
         if (_cache is not null)
         {
-            _cache.Store(key!, compiled);
+            _cache.Store(key!, compiled, started);
         }
 
         return compiled;
