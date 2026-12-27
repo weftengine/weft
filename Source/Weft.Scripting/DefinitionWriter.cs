@@ -184,7 +184,8 @@ public static class DefinitionWriter
 
         foreach (PropertyDef property in info.Properties.Where(p => IsIdentifier(p.ScriptName)))
         {
-            AppendDoc(text, WithRange(property.Doc, property.Meta), "    ");
+            string? doc = WithRange(property.Doc, property.Meta);
+            AppendDoc(text, property.Setter is not null ? doc : doc is null ? "Read-only." : $"{doc} Read-only.", "    ");
             Line(text, $"    {property.ScriptName}: {TypeName(property.Type, context)}");
         }
 

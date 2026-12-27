@@ -43,6 +43,7 @@ public class DefinitionTests
                 traits: { Traits }
                 friend: Animal?
                 tags: { string }
+                --- Read-only.
                 id: number
                 hurt: Signal<number, string>
                 died: Signal<()>
