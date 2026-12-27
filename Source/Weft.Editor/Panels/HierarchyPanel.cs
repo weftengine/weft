@@ -548,11 +548,6 @@ public sealed unsafe class HierarchyPanel
                 _clicked = entity;
             }
 
-            if (!locked && ImGui.IsItemHovered(ImGuiHoveredFlags.None) && Gui.MouseClicked(ImGuiMouseButton.Left) == false && ImGui.IsMouseDoubleClickedNil(ImGuiMouseButton.Left))
-            {
-                BeginRename(world, entity);
-            }
-
             if (!locked && !isStageRoot && Gui.BeginDragSource())
             {
                 // Dragging a selected node carries the whole selection (what has no selected ancestor); an unselected one goes alone.
