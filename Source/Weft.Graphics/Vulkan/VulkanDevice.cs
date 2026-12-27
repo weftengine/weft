@@ -25,7 +25,7 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
     private const string LogCategory = "Graphics";
 
     private VmaAllocator* _allocator;
-    private readonly bool _ownsInstance;
+    private bool _ownsInstance;
     private readonly Window? _window;
     private VkSurfaceKHR _surface;
     private float _timestampPeriod;
@@ -41,18 +41,16 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
     private bool _supportsRayQuery;
     private ulong _accelerationStructureScratchAlignment = 256;
 
-    private VulkanDevice(VulkanInstance instance, bool ownsInstance, PhysicalDeviceInfo physical, VkDevice handle, VkDeviceCommands commands, VkQueue queue, VkSurfaceKHR surface, Window? window)
+    private VulkanDevice(VulkanInstance instance, PhysicalDeviceInfo physical, VkDevice handle, VkDeviceCommands commands, VkQueue queue, bool supportsSwapchain, Window? window)
     {
         Instance = instance;
-        _ownsInstance = ownsInstance;
         Physical = physical;
         Handle = handle;
         Commands = commands;
         Queue = queue;
         QueueFamily = physical.QueueFamily;
-        _surface = surface;
         _window = window;
-        SupportsSwapchain = surface.Value != 0;
+        SupportsSwapchain = supportsSwapchain;
     }
 
     public VulkanInstance Instance { get; }
@@ -358,18 +356,32 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
     /// <summary>Creates the device on an instance the caller keeps (the caller disposes the instance after the device). A surface is made for the window, if there is one.</summary>
     public static VulkanDevice Create(VulkanInstance instance, GraphicsDeviceOptions? options = null) => Create(instance, ownsInstance: false, options ?? new GraphicsDeviceOptions());
 
-    private static VulkanDevice Create(VulkanInstance instance, bool ownsInstance, GraphicsDeviceOptions options)
+    /// <summary>With <paramref name="ownsInstance"/> the device disposes the instance, once there is one: when this throws, the instance is still the caller's.</summary>
+    internal static VulkanDevice Create(VulkanInstance instance, bool ownsInstance, GraphicsDeviceOptions options)
     {
         string? preferred = options.PreferredDeviceName ?? Environment.GetEnvironmentVariable("WEFT_GPU");
 
         VkSurfaceKHR surface = CreateSurface(instance, options.Window);
-        PhysicalDeviceInfo[] devices = EnumeratePhysicalDevices(instance, surface);
+        try
+        {
+            PhysicalDeviceInfo chosen = Choose(EnumeratePhysicalDevices(instance, surface), preferred);
+            return CreateOn(instance, ownsInstance, chosen, surface, options.Window, options.AllowRayQuery && Environment.GetEnvironmentVariable("WEFT_RAY_QUERY") != "0");
+        }
+        catch
+        {
+            DestroySurface(instance, surface);
+            throw;
+        }
+    }
+
+    private static PhysicalDeviceInfo Choose(PhysicalDeviceInfo[] devices, string? preferred)
+    {
         foreach (PhysicalDeviceInfo device in devices)
         {
             Log.Info(LogCategory, $"GPU: {device}");
         }
 
-        PhysicalDeviceInfo? chosen = devices
+        PhysicalDeviceInfo chosen = devices
             .Where(d => d.Suitable)
             .OrderByDescending(d => preferred is not null && d.Name.Contains(preferred, StringComparison.OrdinalIgnoreCase))
             .ThenBy(d => d.Type switch
@@ -380,26 +392,12 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
                 VkPhysicalDeviceType.Cpu => 3,
                 _ => 4,
             })
-            .FirstOrDefault();
-        if (chosen is null)
-        {
-            DestroySurface(instance, surface);
-            throw new VulkanException(devices.Length == 0
+            .FirstOrDefault() ?? throw new VulkanException(devices.Length == 0
                 ? "No Vulkan GPU found."
                 : "No GPU meets the engine's baseline (Vulkan 1.3, dynamic rendering, synchronization2, buffer device address, descriptor indexing): "
                     + string.Join(" | ", devices.Select(d => d.ToString())));
-        }
-
         Log.Info(LogCategory, $"Using {chosen.Name}");
-        try
-        {
-            return CreateOn(instance, ownsInstance, chosen, surface, options.Window, options.AllowRayQuery && Environment.GetEnvironmentVariable("WEFT_RAY_QUERY") != "0");
-        }
-        catch
-        {
-            DestroySurface(instance, surface);
-            throw;
-        }
+        return chosen;
     }
 
     private static VulkanDevice CreateOn(VulkanInstance instance, bool ownsInstance, PhysicalDeviceInfo physical, VkSurfaceKHR surface, Window? window, bool allowRayQuery)
@@ -518,7 +516,7 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
         VkQueue vkQueue;
         deviceCommands.GetDeviceQueue(device, physical.QueueFamily, 0, &vkQueue);
 
-        var result = new VulkanDevice(instance, ownsInstance, physical, device, deviceCommands, vkQueue, surface, window);
+        var result = new VulkanDevice(instance, physical, device, deviceCommands, vkQueue, supportsSwapchain: surface.Value != 0, window);
         try
         {
             result.Initialize(supported.Features, features.Features, vulkan12, rayQuery, rayQueryStatus);
@@ -529,6 +527,9 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
             throw;
         }
 
+        // From here on they are the device's to release; until then they are the callers'.
+        result._surface = surface;
+        result._ownsInstance = ownsInstance;
         return result;
     }
 
@@ -645,7 +646,14 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
     {
         if (Handle.Value != 0 && Immediate is not null)
         {
-            WaitIdle();
+            try
+            {
+                WaitIdle();
+            }
+            catch (VulkanException e) when (e.Result == VkResult.ErrorDeviceLost)
+            {
+                // Nothing is left to wait for, and the first error is the one to report.
+            }
         }
 
         Bindless?.Dispose();

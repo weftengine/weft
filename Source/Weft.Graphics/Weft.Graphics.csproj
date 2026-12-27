@@ -9,4 +9,7 @@
     <ProjectReference Include="../Weft.Native.Metal/Weft.Native.Metal.csproj" />
     <ProjectReference Include="../Weft.Native.Slang/Weft.Native.Slang.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Weft.Graphics.Tests" />
+  </ItemGroup>
 </Project>

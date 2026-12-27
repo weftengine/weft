@@ -38,6 +38,7 @@ public sealed unsafe class VulkanInstance : IDisposable
     private VkDebugUtilsMessengerEXT _messenger;
     private int _errorCount;
     private int _warningCount;
+    private bool _disposed;
 
     private VulkanInstance(VkGlobalCommands global, VkInstance handle, VkInstanceCommands commands, bool validationEnabled, bool debugUtils, bool portability)
     {
@@ -320,7 +321,12 @@ public sealed unsafe class VulkanInstance : IDisposable
             _self.Free();
         }
 
-        Commands.DestroyInstance(Handle, null);
+        if (!_disposed)
+        {
+            _disposed = true;
+            Commands.DestroyInstance(Handle, null);
+        }
+
         _ = _global;
     }
 }
