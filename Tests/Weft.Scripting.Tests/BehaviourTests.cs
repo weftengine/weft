@@ -665,6 +665,15 @@ public class BehaviourTests
     }
 
     [Fact]
+    public void TheErrorOfAPropertiesFieldThatIsNoTableSaysWhatItIs()
+    {
+        using var rig = new BehaviourRig();
+        string path = rig.Module("numbers", "return { properties = 5 }");
+
+        Assert.Contains("it is a number", Assert.Throws<ScriptException>(() => rig.Vm.Behaviours.Load(path)).Message);
+    }
+
+    [Fact]
     public unsafe void AModuleThatCannotBeReadLeavesNoReferencesInTheRegistry()
     {
         using var rig = new BehaviourRig();

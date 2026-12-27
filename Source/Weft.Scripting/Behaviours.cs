@@ -391,6 +391,7 @@ public sealed unsafe class BehaviourModules
 
             if (type != (int)LuaType.Ttable)
             {
+                string got = Stack.TypeName(L, -1);
                 Lua.Settop(L, -2);
                 throw new ScriptException(ScriptErrorKind.Runtime, $"{path}: properties must be a table of name = default value, it is a {Stack.TypeName(L, -1)}");
             }
