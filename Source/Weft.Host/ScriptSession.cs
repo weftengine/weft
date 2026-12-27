@@ -43,6 +43,9 @@ public sealed partial class ScriptSession : IDisposable
 {
     private readonly LuauVm _vm;
 
+    internal LuauVm Vm => _vm; // for the tests
+
+
     // What the scripts of a game and its mods may take together: each mod has a limit of its own, but one operation may go far past it (a string of a gigabyte), and running the machine out of memory ends the process.
     private const long ScriptMemoryLimit = 4L * 1024 * 1024 * 1024;
     private readonly IDisposable? _owned;
@@ -65,6 +68,30 @@ public sealed partial class ScriptSession : IDisposable
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(LocalizationLibrary).Module.ModuleHandle);
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(SaveSystem).Module.ModuleHandle);
     }
+
+    /// <summary>The globals a session gives its scripts, each with its class and what it is for: what the Luau definitions and the reference say of them.</summary>
+    public static IReadOnlyList<HostGlobal> Globals { get; } =
+    [
+        new HostGlobal("world", "World", "The world the script runs in."),
+        new HostGlobal("assets", "AssetLibrary", "The game's asset files by path or UID: `assets:resolve(reference)` gives the path, `assets:ref_of(path)` the reference that survives a rename, and `assets:load_data`, `assets:load_curve`, `assets:load_strings` and the others read the ones that scripts use as values."),
+        new HostGlobal("physics", "PhysicsWorld", "The physics of the world: give entities bodies with `physics:add_body`, ask what is where with `physics:raycast`. It is stepped before the world each frame."),
+        new HostGlobal("audio", "AudioSystem", "The game's sound: `audio:load_sound` and the sounds it plays need OpenAL Soft installed (`audio.is_active` says); an entity with the AudioListener component is the ear."),
+        new HostGlobal("steam", "SteamSystem", "The game's connection to Steam (the base game only; mods cannot use it): achievements, stats, leaderboards, rich presence, the overlay, cloud saves and Workshop mods. `steam.is_active` says whether Steam is running; when it is not every call does nothing."),
+        new HostGlobal("net", "NetSystem", "The game's network (the base game only; mods cannot use it): `net:listen(port)` and `net:connect(address)` make `NetConnection`s, `connection:send(text)` sends, and the signals `connection_requested`, `connected`, `message` and `disconnected` say what happened. `net.is_active` says whether the network library is installed; when it is not every call does nothing."),
+        new HostGlobal("replication", "ReplicationSystem", "The game's replication (the base game only; mods cannot use it): the server's world shown to its clients. `replication:host(port)` makes this program the server and `replication:join(address)` a client; an entity with the `Replicated` component on the server appears, with its components, in every client's world. `replication:on(name, fn)` and `replication:call_server`, `call_client` and `call_all` call functions of the other side, `replication:set_owner(entity, peer)` lets a client move an entity. `replication.is_server`, `replication.is_client`, `replication.connections` and the signals `joined`, `left`, `spawned` and `despawned` say what happened; `net:simulate(lag_ms, loss)` tries it on a bad network. When the network library is not installed every call does nothing."),
+        new HostGlobal("models", "ModelLibrary", "The models entities draw: `models:load(path)` returns the id to put in a `ModelRenderer` component (the same id for the same path, 0 means none). `models:set_material_slot(world, entity, slot, material)` replaces one material of an entity's model, the slot by name or by index (see `MaterialSlots`). A game with an entity that has the `MainCamera` component is drawn through it; `Light` entities light it."),
+        new HostGlobal("materials", "MaterialLibrary", "The `.wmat` materials entities can override on a `ModelRenderer`: `materials:load(path)` returns the id to put in `ModelRenderer.material` (0 uses the model's own materials). `MaterialSlots` overrides them one at a time."),
+        new HostGlobal("animation", "AnimationSystem", "Skeletal animation playback and cross-fading: `animation:play(entity, clip)` and `animation:cross_fade(entity, clip, duration)` drive `Animator` components on skinned models."),
+        new HostGlobal("effects", "EffectLibrary", "The `.wfx` particle effects: `effects:load(path)` returns the id to put in a `ParticleEmitter`, and `effects:play(effect, position)` plays one there and gives the entity that plays it."),
+        new HostGlobal("terrain", "TerrainLibrary", "The `.wter` terrains: `terrain:load(path)` returns the id to put in a `Terrain` component, and `terrain:height_at(x, z)`, `terrain:normal_at(x, z)` and `terrain:layer_at(x, z)` say what the ground is like there."),
+        new HostGlobal("navigation", "NavigationSystem", "The navigation meshes of the world: `navigation:find_path(from, to)`, `navigation:raycast` and `navigation:nearest_point` ask them, `navigation:set_destination(entity, position)` sends a `NavAgent` somewhere, and `navigation:bake(volume)` makes one again."),
+        new HostGlobal("loc", "LocalizationLibrary", "Runtime localization and string tables: `loc:tr(id)`, `loc:tr_plural(id, count)`, `loc:tr_format(id, key, value)`, and `loc.language`."),
+        new HostGlobal("saves", "SaveSystem", "Save-game slots (`.wsav`): `saves:set(key, val)`, `saves:get(key)`, `saves:save(slot, title)`, `saves:load(slot)`, and slot metadata queries."),
+        new HostGlobal("environments", "EnvironmentLibrary", "The environment maps of skies: `environments:load(path)` returns the id to put in the `map` field of a `SkyEnvironment` component with `source` 1 (the same id for the same path, 0 means none). A `SkyEnvironment` with `source` 0 is the atmosphere, coloured by the sun."),
+        new HostGlobal("ui", "UiSystem", "The game's user interface: `ui:load_document(path)` loads RML from a file, `ui:create_document()` makes an empty one; documents can carry `<script>`s, `on*` attributes and data models (`ui:open_data_model`); elements are `UiElement`s you make, move and listen to. It is sized to the screen, fed the player's input, and drawn over the picture."),
+        new HostGlobal("input", "InputActionRouter", "The player's input as actions: define them on `input.map`, set `input.contexts` each frame, read `input:get_strength(action)` and connect `input.action_fired`."),
+        new HostGlobal("settings", "Settings", "The player's settings, kept in `user://settings.xml`: `settings:define(key, spec)` the ones your game or mod needs, `settings:get` and `settings:set` them, and connect `settings.changed`. The engine's own (`window.*`, `graphics.vsync`, `audio.volume`) are defined; a mod can change only `mod.<its id>.*`."),
+    ];
 
     /// <summary>A scene holds a model's or an environment map's path and UID, not its number in this run's library; and a physics body only exists in the run that made it (scripts make them again).</summary>
     private static void RegisterSceneSupport(World world, VirtualFileSystem files, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, EffectLibrary effects, TerrainLibrary terrain, NavigationSystem navigation, AssetDatabase assets)

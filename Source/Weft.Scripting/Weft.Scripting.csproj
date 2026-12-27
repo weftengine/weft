@@ -14,5 +14,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Weft.Scripting.Tests" />
+    <InternalsVisibleTo Include="Weft.Host.Tests" />
   </ItemGroup>
 </Project>

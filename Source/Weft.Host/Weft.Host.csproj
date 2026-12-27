@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- What runs a game, shared by the runtime and the editor: a session (the world, the scripts, physics, audio, the UI, the models), the world drawn through its main camera, and what goes over the picture. -->
   <ItemGroup>
+    <InternalsVisibleTo Include="Weft.Host.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../Weft.Core/Weft.Core.csproj" />
     <ProjectReference Include="../Weft.Interop/Weft.Interop.csproj" />
     <ProjectReference Include="../Weft.Ecs/Weft.Ecs.csproj" />
