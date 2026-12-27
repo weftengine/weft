@@ -333,6 +333,45 @@ public sealed unsafe class PrefabModeTests
         Assert.Contains("Opener=\"2/9\"", world.SaveScene(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ResettingAReferenceToSomethingGoneSurvivesASave(bool wholeComponent)
+    {
+        using var rig = new ProjectRig();
+        SeedPrefabs(rig);
+        EditorProject project = rig.Project;
+        World world = project.World;
+        world.LoadScene($"""
+            <Scene version="2">
+              <Components><Component name="Door"><Field name="Opener" kind="Entity"/><Field name="Width" kind="Float32"/></Component></Components>
+              <Entity id="1" name="Door"><Door Opener="2/9" Width="1"/><ModelRenderer Model="res://gone.glb"/></Entity>
+              <Entity id="2" name="Lamp" prefab="{LampPath}"/>
+            </Scene>
+            """);
+        Entity door = world.Lookup("Door");
+        ComponentInfo doorInfo = world.Components.Single(c => c.Name == "Door");
+        ComponentInfo modelInfo = TypeRegistry.GetComponent<ModelRenderer>();
+        string before = world.SaveScene();
+        Assert.Contains("Opener=\"2/9\"", before, StringComparison.Ordinal);
+        Assert.Contains("gone.glb", before, StringComparison.Ordinal);
+        var editor = new InspectorEditor(project);
+
+        foreach ((ComponentInfo info, string field) in new[] { (doorInfo, "Opener"), (modelInfo, "Model") })
+        {
+            Entity component = world.ComponentId(info);
+            Assert.True(wholeComponent ? editor.ResetComponent([door], component, info) : editor.ResetField([door], component, info, info.FindField(field)!));
+        }
+
+        string after = world.SaveScene();
+        Assert.DoesNotContain("Opener=\"2", after, StringComparison.Ordinal);
+        Assert.DoesNotContain("gone.glb", after, StringComparison.Ordinal);
+
+        project.History.Undo();
+        project.History.Undo();
+        Assert.Equal(before, world.SaveScene());
+    }
+
     [Fact]
     public void ThePanelDoesNotWorkOutALargeInstanceEveryFrame()
     {

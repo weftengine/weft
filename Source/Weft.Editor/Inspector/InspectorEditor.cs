@@ -349,7 +349,7 @@ public sealed unsafe class InspectorEditor(EditorProject project)
             return false;
         }
 
-        return Reset(FieldEditCommands.SetBytes(project.WorldRef, targets, component, 0, value, $"Reset {info.Name}"));
+        return Reset(targets, component, info, info.Fields, 0, value, $"Reset {info.Name}");
     }
 
     /// <summary>Puts the default of one field back on every target that has the component, as one step; the other fields keep their values.</summary>
@@ -361,12 +361,12 @@ public sealed unsafe class InspectorEditor(EditorProject project)
             return false;
         }
 
-        return Reset(FieldEditCommands.SetBytes(project.WorldRef, targets, component, field.Offset, value.AsSpan(field.Offset, field.Kind.SizeOf()), $"Reset {info.Name}.{field.Name}"));
+        return Reset(targets, component, info, [field], field.Offset, value.AsSpan(field.Offset, field.Kind.SizeOf()), $"Reset {info.Name}.{field.Name}");
     }
 
-    private bool Reset(IEditCommand? command)
+    private bool Reset(IReadOnlyList<Entity> targets, Entity component, ComponentInfo info, IReadOnlyList<FieldDef> fields, int offset, ReadOnlySpan<byte> value, string name)
     {
-        bool done = Execute(command);
+        bool done = ExecuteForgetting(FieldEditCommands.SetBytes(project.WorldRef, targets, component, offset, value, name), targets, component, info, fields, name);
         Seal();
         return done;
     }
