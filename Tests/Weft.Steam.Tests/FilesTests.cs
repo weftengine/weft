@@ -54,6 +54,22 @@ public sealed class FilesTests : IDisposable
     }
 
     [Fact]
+    public void ACloudFolderIsFoundWhateverTheCaseItsNameIsWrittenIn()
+    {
+        // Steam gives the names in lower case, whatever case they were written with.
+        string[] files = ["saves/slot1.sav", "saves/old/slot1.sav", "saves2/slot1.sav", "options.xml"];
+
+        Assert.Equal(["saves/slot1.sav", "saves/old/slot1.sav"], SteamCloudSource.Under(files, "Saves"));
+        Assert.Empty(SteamCloudSource.Under(files, "Save"));
+        var into = new List<(string Name, FileKind Kind)>();
+        SteamCloudSource.List(files, "Saves", into);
+        Assert.Equal([("slot1.sav", FileKind.File), ("old", FileKind.Directory)], into);
+        into.Clear();
+        SteamCloudSource.List(files, "", into);
+        Assert.Equal([("saves", FileKind.Directory), ("saves2", FileKind.Directory), ("options.xml", FileKind.File)], into);
+    }
+
+    [Fact]
     public void ALinkInAnItemIsNotThere()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating a symbolic link needs a privilege on Windows.");

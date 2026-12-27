@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Weft.Content.FileSystem;
 using Weft.Interop;
 using SteamApi = Weft.Native.Steam.Steam;
@@ -10,6 +11,7 @@ namespace Weft.Steam;
 /// <summary>
 /// The player's Steam Cloud files for the game, as a file source (mounted as <c>cloud://</c>): saves written there follow the player to their other machines. Steam keeps the files flat with
 /// <c>/</c> in their names, so folders exist only as far as a file's name says. Steam limits the space and the size of a file; a write that Steam refuses throws an <see cref="IOException"/>.
+/// Steam keeps the names in lower case and ignores the case of what it is asked for: <c>Saves/Slot1.sav</c> and <c>saves/slot1.sav</c> are one file, and a listing gives the lower-case name.
 /// Use <see cref="SteamSystem.CreateCloudSource"/>: when Steam is not running or the player switched the cloud off, it gives a plain folder instead, so a game saves the same way.
 /// </summary>
 internal sealed unsafe class SteamCloudSource : IFileSource
@@ -24,17 +26,38 @@ internal sealed unsafe class SteamCloudSource : IFileSource
 
     private Native.Steam.ISteamRemoteStorage* Storage => _steam.Storage;
 
-    private List<(string Name, int Size)> Files()
+    /// <summary>The files of a folder and of the folders in it, of all the cloud's files.</summary>
+    internal static IEnumerable<string> Under(IEnumerable<string> files, string directory) =>
+        directory.Length == 0 ? files : files.Where(name => name.StartsWith(directory + "/", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>What is directly in a folder, of all the cloud's files.</summary>
+    internal static void List(IEnumerable<string> files, string directory, List<(string Name, FileKind Kind)> into)
+    {
+        int start = directory.Length == 0 ? 0 : directory.Length + 1;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string name in Under(files, directory))
+        {
+            string rest = name[start..];
+            int slash = rest.IndexOf('/', StringComparison.Ordinal);
+            string entry = slash < 0 ? rest : rest[..slash];
+            if (entry.Length > 0 && seen.Add(entry))
+            {
+                into.Add((entry, slash < 0 ? FileKind.File : FileKind.Directory));
+            }
+        }
+    }
+
+    private List<string> Files()
     {
         int count = SteamApi.RemoteStorageGetFileCount(Storage);
-        var files = new List<(string, int)>(count);
+        var files = new List<string>(count);
         for (int i = 0; i < count; i++)
         {
             int size;
             string? name = Utf8.FromPointer(SteamApi.RemoteStorageGetFileNameAndSize(Storage, i, &size));
             if (name is not null)
             {
-                files.Add((name, size));
+                files.Add(name);
             }
         }
 
@@ -61,16 +84,7 @@ internal sealed unsafe class SteamCloudSource : IFileSource
             return FileKind.File;
         }
 
-        string prefix = path + "/";
-        foreach ((string name, _) in Files())
-        {
-            if (name.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                return FileKind.Directory;
-            }
-        }
-
-        return FileKind.None;
+        return Under(Files(), path).Any() ? FileKind.Directory : FileKind.None;
     }
 
     public byte[] ReadAllBytes(string path)
@@ -98,26 +112,7 @@ internal sealed unsafe class SteamCloudSource : IFileSource
 
     public Stream OpenRead(string path) => new MemoryStream(ReadAllBytes(path), writable: false);
 
-    public void List(string directory, List<(string Name, FileKind Kind)> into)
-    {
-        string prefix = directory.Length == 0 ? "" : directory + "/";
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach ((string name, _) in Files())
-        {
-            if (!name.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            string rest = name[prefix.Length..];
-            int slash = rest.IndexOf('/', StringComparison.Ordinal);
-            string entry = slash < 0 ? rest : rest[..slash];
-            if (entry.Length > 0 && seen.Add(entry))
-            {
-                into.Add((entry, slash < 0 ? FileKind.File : FileKind.Directory));
-            }
-        }
-    }
+    public void List(string directory, List<(string Name, FileKind Kind)> into) => List(Files(), directory, into);
 
     public void WriteAllBytes(string path, ReadOnlySpan<byte> bytes)
     {
@@ -139,13 +134,9 @@ internal sealed unsafe class SteamCloudSource : IFileSource
             return;
         }
 
-        string prefix = path + "/";
-        foreach ((string name, _) in Files())
+        foreach (string name in Under(Files(), path))
         {
-            if (name.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                Remove(name);
-            }
+            Remove(name);
         }
     }
 

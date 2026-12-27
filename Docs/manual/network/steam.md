@@ -53,6 +53,7 @@ Steam callbacks dispatch on the main thread at the start of every frame before s
 Games read and write cloud saves through the mounted `cloud://` virtual path (`fs.write_text("cloud://slot1/save.json", data)`). When Steam Cloud is enabled (`steam.is_cloud_enabled`), files sync via Steam Cloud; otherwise `cloud://` maps to `<user dir>/cloud` locally (offline files are not auto-migrated later).
 
 - Enable Steam Cloud quotas in your Steamworks app settings; inspect space with `steam:cloud_quota()`.
+- Steam ignores the case of cloud file names and stores them in lower case: `Slot1.sav` and `slot1.sav` are one file, and `fs.list` gives `slot1.sav`. Use lower-case names, which work the same in the local folder.
 - Steam Cloud stores paths flat with `/` separators; exceeding quota fails like a full disk.
 
 ## Workshop mods (`workshop://`)
