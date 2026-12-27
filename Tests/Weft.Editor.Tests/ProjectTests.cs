@@ -284,6 +284,24 @@ public sealed class ProjectTests
         Assert.False(rig.World.IsAlive(keep));
     }
 
+    // Its Quit button did nothing in the editor.
+    [Fact]
+    public void AGameThatQuitsGivesTheEditorTheSceneBack()
+    {
+        using var rig = new ProjectRig("task.defer(function() game.quit() end)");
+        EditorProject project = rig.Project;
+        Entity a = project.CreateEmpty();
+
+        Assert.True(project.Play(), project.PlayError);
+        project.Update(1f / 60f);
+        project.Session.EndFrame();
+        project.Update(1f / 60f);
+
+        Assert.False(project.IsPlaying);
+        Assert.True(rig.World.IsAlive(a));
+        Assert.True(project.Play(), project.PlayError);                  // and it plays again
+    }
+
     [Fact]
     public void AGameWhoseScriptFailsLeavesTheEditorEditingWhereItWas()
     {

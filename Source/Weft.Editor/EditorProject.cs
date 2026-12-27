@@ -1360,10 +1360,10 @@ public sealed class EditorProject : IDisposable
         Debugging.Release();
     }
 
-    /// <summary>Ends the game if a stop was asked for and the scripts are no longer held. Called by <see cref="Update"/>.</summary>
+    /// <summary>Ends the game if a stop was asked for (<see cref="RequestStop"/>, or the game's own <c>game.quit()</c>) and the scripts are no longer held. Called by <see cref="Update"/>.</summary>
     public void ApplyPendingStop()
     {
-        if (_stopPending && !Debugging.Holding)
+        if ((_stopPending || (IsPlaying && GameLibrary.QuitRequested)) && !Debugging.Holding)
         {
             _stopPending = false;
             Stop();

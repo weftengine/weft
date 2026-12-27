@@ -32,7 +32,7 @@ public static partial class GameLibrary
         JoinAt = null;
     }
 
-    /// <summary>Ends the run at the end of this frame (the window closes, a headless run stops).</summary>
+    /// <summary>Ends the run at the end of this frame (the window closes, a headless run stops, the editor goes back to editing).</summary>
     [Method]
     public static void Quit() => QuitRequested = true;
 

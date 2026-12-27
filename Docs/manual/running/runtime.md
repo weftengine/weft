@@ -81,7 +81,7 @@ end)
 
 | Call | Description |
 | --- | --- |
-| `game.quit()` | Ends the run cleanly at the end of the current frame. |
+| `game.quit()` | Ends the run cleanly at the end of the current frame; in the editor, it does what **Stop** does. |
 | `game.set_time_scale(scale)` / `game.time_scale()` | Sets/gets the game-clock multiplier (`0`–`100`; [Tasks](../scripting/tasks.md#time-scale)). |
 | `game.is_dedicated_server()` / `game.host_port()` | Checks `--server` mode and `--host` port. |
 | `game.set_escape_quits(bool)` | Disables (`false`) or enables (`true`, default) closing windowed runs with `Esc`. |
