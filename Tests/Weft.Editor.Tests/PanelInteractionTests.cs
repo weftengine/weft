@@ -133,4 +133,52 @@ public sealed unsafe class PanelInteractionTests : IDisposable
         Press(ImGuiKey.ImGuiKeyEnter, Draw);
         Assert.Equal("Box", _rig.World.GetName(entity));
     }
+
+    [Fact]
+    public void TheConsoleFollowsTheNewestLineUntilItIsScrolledUp()
+    {
+        var panel = new ConsolePanel();
+        float scroll = 0;
+        float end = 0;
+        void Draw()
+        {
+            panel.Draw(_context);
+            _ = Ui.Begin("Console");                           // again, to read where its list is
+            _ = Gui.BeginChild("##log");
+            scroll = ImGui.GetScrollY();
+            end = ImGui.GetScrollMaxY();
+            Gui.EndChild();
+            Ui.End();
+        }
+
+        void Lines(int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                _log.Write(new LogEntry(DateTime.Now, LogLevel.Information, "Test", "line " + i));
+            }
+
+            Frame(Draw);
+            Frame(Draw);
+            Frame(Draw);
+        }
+
+        Lines(100);
+        Assert.True(end > 100, "there is something to scroll");
+        Assert.Equal(end, scroll, 1f);
+        Lines(20);
+        Assert.Equal(end, scroll, 1f);
+
+        ImGui.ImGuiIOAddMousePosEvent(_host.IO, 200, 200);
+        ImGui.ImGuiIOAddMouseWheelEvent(_host.IO, 0, 10);
+        for (int i = 0; i < 30; i++)
+        {
+            Frame(Draw);
+        }
+
+        float read = scroll;
+        Assert.True(read < end - 100, $"scrolled up: {read} of {end}");
+        Lines(20);
+        Assert.Equal(read, scroll, 1f);                        // it stays where the reader is
+    }
 }

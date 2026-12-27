@@ -6,7 +6,7 @@ using Weft.Native.CImGui;
 
 namespace Weft.Editor.Panels;
 
-/// <summary>The log: the engine's and the game's messages, filtered by level, scrolled to the newest.</summary>
+/// <summary>The log: the engine's and the game's messages, filtered by level. It stays at the newest line until it is scrolled up.</summary>
 public sealed class ConsolePanel
 {
     private int _level = (int)LogLevel.Information;
@@ -50,6 +50,7 @@ public sealed class ConsolePanel
         Ui.Separator();
         if (Gui.BeginChild("##log"))
         {
+            bool atEnd = ImGui.GetScrollY() >= ImGui.GetScrollMaxY() - ImGui.GetTextLineHeight(); // before the new lines: whoever scrolled up to read stays there
             foreach (LogEntry entry in ctx.Log.Entries((LogLevel)_level))
             {
                 Vector4 color = entry.Level switch
@@ -66,7 +67,10 @@ public sealed class ConsolePanel
             if (_seen != ctx.Log.Version)
             {
                 _seen = ctx.Log.Version;
-                ImGui.SetScrollHereY(1f);
+                if (atEnd)
+                {
+                    ImGui.SetScrollHereY(1f);
+                }
             }
         }
 
