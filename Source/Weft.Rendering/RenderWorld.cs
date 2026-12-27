@@ -391,6 +391,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         _renderers.Dispose();
         _lights.Dispose();
         _giVolumes.Dispose();
+        _terrains?.Dispose();
         _cameras.Dispose();
         _skies.Dispose();
         _postProcesses.Dispose();

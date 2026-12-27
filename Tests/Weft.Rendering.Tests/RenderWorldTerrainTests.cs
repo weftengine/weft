@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using Weft.Content;
 using Weft.Content.FileSystem;
@@ -94,6 +95,21 @@ public class RenderWorldTerrainTests(GpuFixture gpu) : GpuTest(gpu)
         byte[] pixels = Device.ReadImage(target, ImageState.TransferSource);
         int center = ((((int)Height / 2) * (int)Width) + ((int)Width / 2)) * 4;
         return (pixels[center], pixels[center + 1], pixels[center + 2]);
+    }
+
+    [Fact]
+    public void ADisposedViewLeavesNoQueryInTheWorld()
+    {
+        using var project = new TempProject();
+        using var models = new ModelLibrary(project.Files, project.Content);
+        using var materials = new MaterialLibrary(project.Files, project.Content);
+        using var terrains = new TerrainLibrary(project.Files, project.Content);
+        using var world = new World();
+        var view = new RenderWorld(world, models, materials: materials, terrain: terrains);
+        Query[] queries = [.. typeof(RenderWorld).GetFields(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Select(field => field.GetValue(view)).OfType<Query>()];
+        Assert.Equal(7, queries.Length);
+        view.Dispose();
+        Assert.All(queries, query => Assert.True(query.IsDisposed));
     }
 
     private static void AddGround(World world, TerrainLibrary terrains, bool disabled = false, bool noShadows = false)
