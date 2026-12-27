@@ -19,7 +19,7 @@ namespace Weft.Rendering;
 public sealed unsafe partial class SceneRenderer
 {
     private sealed record GiPipelines(
-        Pipeline Trace, Pipeline BlendIrradiance, Pipeline BlendDistance, Pipeline BordersIrradiance, Pipeline BordersDistance, Pipeline Relocate, Pipeline ProbesGather, Pipeline ProbesActive, Pipeline ProbesInactive);
+        Pipeline Trace, Pipeline BlendIrradiance, Pipeline BlendDistance, Pipeline BordersIrradiance, Pipeline BordersDistance, Pipeline Relocate, Pipeline CountProbes, Pipeline ProbesGather, Pipeline ProbesActive, Pipeline ProbesInactive);
 
     private static readonly string[] s_giModules = ["shaders://gi_trace.slang", "shaders://gi_blend.slang", "shaders://gi_borders.slang", "shaders://gi_relocate.slang", "shaders://gi_probes.slang"];
 
@@ -33,7 +33,7 @@ public sealed unsafe partial class SceneRenderer
 
     // The probes' states, copied to a host-visible buffer at the end of each frame and counted once the frame is done (the slot's next frame finds them here): a count for each volume of the frame, in order.
     private readonly GpuBuffer?[] _giReadback;
-    private readonly int[]?[] _giReadbackProbes;
+    private readonly bool[] _giReadbackPending;
     private (int Active, int Inactive, int Relocated) _giCounts = (-1, -1, -1);
 
     /// <summary>What global illumination did in the frame rendered last: the volumes that were active, their probes, what the frame traced, and the atlases' memory. All zero when it did not run.</summary>
@@ -108,6 +108,7 @@ public sealed unsafe partial class SceneRenderer
             scope.Add(_device.CreateComputePipeline(borders.Code("giBordersIrradiance"), "GI borders irradiance")),
             scope.Add(_device.CreateComputePipeline(borders.Code("giBordersDistance"), "GI borders distance")),
             scope.Add(_device.CreateComputePipeline(relocate.Code("giRelocate"), "GI relocate")),
+            scope.Add(_device.CreateComputePipeline(relocate.Code("giCountProbes"), "GI probe states")),
             scope.Add(_device.CreateComputePipeline(probes.Code("giProbesGather"), "GI probes gather")),
             Sphere("giProbesActiveVs", "giProbesActiveFs", "GI probes"),
             Sphere("giProbesInactiveVs", "giProbesInactiveFs", "GI probes (inactive)"));
@@ -116,7 +117,7 @@ public sealed unsafe partial class SceneRenderer
     /// <summary>Gives back the atlases of every volume (the frames in flight that read them are done when this frame is).</summary>
     private void ReleaseGi(Frame frame)
     {
-        Array.Clear(_giReadbackProbes);
+        Array.Clear(_giReadbackPending);
         _giCounts = (-1, -1, -1);
         if (_giStates.Count == 0)
         {
@@ -438,88 +439,62 @@ public sealed unsafe partial class SceneRenderer
         });
     }
 
+    /// <summary>How many probes are active, inactive and moved: three counters, 16 bytes with the padding.</summary>
+    private const int GiCounterBytes = 16;
+
     /// <summary>
-    /// Copies the probes' data to this slot's host-visible buffer once the frame's passes are done with it; the frame that next uses the slot (the GPU is done with this one by then) counts the states from it
+    /// Counts the probes' states once the frame's passes are done with them, and copies the counts to this slot's host-visible buffer: the frame that next uses the slot (the GPU is done with this one by then) reads them
     /// (<see cref="CompleteGiReadback"/>), for <see cref="GiStats"/>.
     /// </summary>
     private void AddGiStatsReadback(RenderGraph graph, GiFramePlan plan, int slot)
     {
-        long bytes = 0;
-        var probes = new int[plan.Volumes.Count];
-        for (int v = 0; v < probes.Length; v++)
-        {
-            probes[v] = plan.Volumes[v].State.Grid.Probes;
-            bytes += (long)probes[v] * GiMath.ProbeRecordBytes;
-        }
-
-        GpuBuffer? buffer = _giReadback[slot];
-        if (buffer is null || buffer.Size < (ulong)bytes)
-        {
-            buffer?.Dispose();   // the frame that used this slot has finished and been counted
-            buffer = _giReadback[slot] = _device.CreateBuffer((ulong)Math.Max(bytes, 16), BufferUsage.TransferDestination, MemoryKind.Readback, $"GI probe states {slot}");
-        }
-
-        GpuBuffer target = buffer;
+        GpuBuffer target = _giReadback[slot] ??= _device.CreateBuffer(GiCounterBytes, BufferUsage.TransferDestination, MemoryKind.Readback, $"GI probe states {slot}");
         BufferHandle copy = graph.ImportBuffer("GI probe states readback", target, BufferState.TransferDestination, BufferState.HostRead, output: true);
-        graph.AddPass("GI probe states", PassType.Transfer, pass =>
+        BufferHandle counters = graph.CreateBuffer("GI probe counters", GiCounterBytes, BufferUsage.Storage);
+        graph.AddPass("GI probe states clear", PassType.Transfer, pass =>
         {
-            pass.CopyTo(copy);
+            pass.CopyTo(counters);
+            pass.Execute(context => context.Recorder.FillBuffer(context.Buffer(counters), 0u));
+        });
+
+        graph.AddPass("GI probe states", PassType.Compute, pass =>
+        {
+            pass.ReadWrite(counters);
             foreach (GiActive a in plan.Volumes)
             {
-                pass.CopyFrom(a.ProbeHandle);
+                pass.Read(a.ProbeHandle);
             }
 
             pass.Execute(context =>
             {
-                ulong offset = 0;
-                for (int v = 0; v < probes.Length; v++)
+                context.Recorder.BindPipeline(_gi.Current.CountProbes);
+                for (int v = 0; v < plan.Volumes.Count; v++)
                 {
-                    ulong size = (ulong)probes[v] * GiMath.ProbeRecordBytes;
-                    context.Recorder.CopyBuffer(plan.Volumes[v].State.ProbeData, target, size, 0, offset);
-                    offset += size;
+                    context.Recorder.PushConstants(new GpuGiBlendPush { Frame = plan.FrameAddress, Rays = context.Buffer(counters).Address, Volume = (uint)v });
+                    context.Recorder.Dispatch((uint)(plan.Volumes[v].State.Grid.Probes + 63) / 64);
                 }
             });
         });
 
-        _giReadbackProbes[slot] = probes;
+        graph.AddPass("GI probe states read", PassType.Transfer, pass =>
+        {
+            pass.CopyFrom(counters);
+            pass.CopyTo(copy);
+            pass.Execute(context => context.Recorder.CopyBuffer(context.Buffer(counters), target, GiCounterBytes));
+        });
+
+        _giReadbackPending[slot] = true;
     }
 
-    /// <summary>Counts the probes of a finished frame that were active, inactive and moved, from the copy of their data the frame left in the slot's readback buffer.</summary>
+    /// <summary>Reads the counts a finished frame left in the slot's readback buffer.</summary>
     private void CompleteGiReadback(int slot)
     {
-        int[]? probes = _giReadbackProbes[slot];
-        if (probes is null)
+        if (_giReadbackPending[slot])
         {
-            return;
+            _giReadbackPending[slot] = false;
+            ReadOnlySpan<int> counts = MemoryMarshal.Cast<byte, int>(_giReadback[slot]!.ReadSpan(0, GiCounterBytes));
+            _giCounts = (counts[0], counts[1], counts[2]);
         }
-
-        _giReadbackProbes[slot] = null;
-        int total = 0;
-        foreach (int count in probes)
-        {
-            total += count;
-        }
-
-        ReadOnlySpan<Vector4> records = MemoryMarshal.Cast<byte, Vector4>(_giReadback[slot]!.Read(0, total * GiMath.ProbeRecordBytes));
-        int active = 0;
-        int inactive = 0;
-        int relocated = 0;
-        foreach (Vector4 record in records)
-        {
-            if (record.W >= 1f)
-            {
-                inactive++;
-                continue;
-            }
-
-            active++;
-            if (new Vector3(record.X, record.Y, record.Z).LengthSquared() > 1e-6f)
-            {
-                relocated++;
-            }
-        }
-
-        _giCounts = (active, inactive, relocated);
     }
 
     /// <summary>

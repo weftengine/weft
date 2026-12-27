@@ -83,7 +83,7 @@ public static class GiTraceFlags
 
 /// <summary>
 /// Push constants of the blend passes ("GI blend irradiance", "GI blend distance": <c>gi_blend.slang</c>), the "GI borders" pass (<c>gi_borders.slang</c>, which uses the first two fields) and the "GI relocate" pass
-/// (<c>gi_relocate.slang</c>), one dispatch for each volume.
+/// (<c>gi_relocate.slang</c>), one dispatch for each volume. The "GI probe states" pass of the last one has its counters where the others have the rays.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuGiBlendPush

@@ -47,7 +47,7 @@ public class ShaderCompilationTests
     [InlineData("gi_trace.slang", new[] { "giTrace" }, "rt_lighting.slang", "gi.slang", "gi_rays.slang")]
     [InlineData("gi_blend.slang", new[] { "giBlendIrradiance", "giBlendDistance" }, "gi_rays.slang", "gi.slang")]
     [InlineData("gi_borders.slang", new[] { "giBordersIrradiance", "giBordersDistance" })]
-    [InlineData("gi_relocate.slang", new[] { "giRelocate" }, "gi.slang")]
+    [InlineData("gi_relocate.slang", new[] { "giRelocate", "giCountProbes" }, "gi.slang")]
     [InlineData("gi_probes.slang", new[] { "giProbesGather", "giProbesActiveVs", "giProbesInactiveVs", "giProbesActiveFs", "giProbesInactiveFs" }, "gi.slang")]
     [InlineData("particles_sim.slang", new[] { "particlesReset", "particlesSimulate", "particlesEmit", "particlesArgs" }, "particles_common.slang", "particles_noise.slang")]
     [InlineData("particles_draw.slang", new[] { "particlesVs", "particlesFs" }, "particles_common.slang", "shadows.slang", "gi.slang", "environment.slang")]

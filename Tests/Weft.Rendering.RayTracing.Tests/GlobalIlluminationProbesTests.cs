@@ -108,7 +108,33 @@ public partial class GlobalIlluminationTests
         // The probes that were not in anything have not moved.
         Assert.True(settled[ProbeIndex(grid, 0, 2, 0)].Offset.Length() < 1e-4f);
         Assert.True(settled[ProbeIndex(grid, 5, 2, 5)].Offset.Length() < 1e-4f);
-        Assert.True(rig.Renderer.GiStats.ProbesRelocated > 0);
+        Assert.Equal(settled.Count(probe => !probe.Inactive && probe.Offset.LengthSquared() > 1e-6f), rig.Renderer.GiStats.ProbesRelocated);
+    }
+
+    [Fact]
+    public void ALargeVolumeCostsTheCpuNoMoreEachFrameThanASmallOne()
+    {
+        RequireRayQuery();
+        using var rig = new Rig(Device);
+        var model = new TestScene();
+        model.AddBox(new Vector3(0f, -0.1f, 0f), new Vector3(12f, 0.2f, 12f), Matte(model, s_white));
+        using RenderScene scene = rig.Renderer.CreateScene(model.ToModel());
+        Camera camera = LookingAt(new Double3(0, 3, 5), new Double3(0, 1, 0));
+        long BytesAFrame(float size)
+        {
+            scene.GiVolumes.Clear();
+            scene.GiVolumes.Add(new GiVolumePlacement(Vector3.Zero, Volume(new Vector3(size))));
+            rig.Render(scene, camera, Rig.Settings(GiMode.Ddgi), 4);
+            GiStats stats = rig.Renderer.GiStats;
+            Assert.Equal(stats.Probes, stats.ProbesActive + stats.ProbesInactive);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            rig.Render(scene, camera, Rig.Settings(GiMode.Ddgi), 8);
+            return (GC.GetAllocatedBytesForCurrentThread() - before) / 8;
+        }
+
+        long small = BytesAFrame(4f);
+        long large = BytesAFrame(30f);   // 29,791 probes, half a megabyte of records
+        Assert.InRange(large, 0, small + (64 * 1024));
     }
 
     [Fact]

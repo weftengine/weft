@@ -120,3 +120,25 @@ void giRelocate(uint3 id : SV_DispatchThreadID)
 
     giSetProbeData(volume, probe, float4(offset, newState));
 }
+
+// The probes' states for the dev overlay, a thread for each probe of the volume (not only those of this frame): `rays` is the frame's three counters here, the active probes, the inactive ones and the active ones that moved.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void giCountProbes(uint3 id : SV_DispatchThreadID)
+{
+    GiVolumeRecord volume = push.frame->giVolumes[push.volume];
+    if (id.x >= volume.counts.x * volume.counts.y * volume.counts.z)
+        return;
+
+    uint* counters = (uint*)push.rays;
+    float4 data = giProbeData(volume, id.x);
+    if (data.w >= 1.0)
+    {
+        InterlockedAdd(counters[1], 1u);
+        return;
+    }
+
+    InterlockedAdd(counters[0], 1u);
+    if (dot(data.xyz, data.xyz) > 1e-6)
+        InterlockedAdd(counters[2], 1u);
+}

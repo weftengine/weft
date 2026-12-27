@@ -48,7 +48,7 @@ Passes execute after TLAS build and sky passes, before *Cull lights*:
 | 3. *GI blend irradiance / distance* | `gi_blend.slang` | 1 workgroup/probe, 1 thread/texel. Integrates ray buffer into interior texels; skips inactive probes, discards history for fresh / first-sweep probes. |
 | 4. *GI borders* | `gi_borders.slang` | Copies octahedral wrap-around border texels for bilinear filtering. |
 | 5. *GI relocate* | `gi_relocate.slang` | 1 thread/probe. Updates offsets and active/inactive state **after** blending so trace and blend observe identical probe state; new offsets take effect next frame. |
-| 6. *GI probe states* | Transfer | Copies probe states to per-slot readback buffer for async `GiStats` (`ProbesActive`, `ProbesInactive`, `ProbesRelocated`). |
+| 6. *GI probe states* | `gi_relocate.slang` (`giCountProbes`) | 1 thread/probe. Counts the active, inactive and moved probes; the three counters go to a per-slot readback buffer for async `GiStats` (`ProbesActive`, `ProbesInactive`, `ProbesRelocated`). |
 | 7. *GI probes* (debug) | `gi_probes.slang` | Optional (`GiDebugProbes` / `GiDebugInactive`). *Clear* → *Gather* (atomic indirect args) → instanced sphere draw **post-TAA** against read-only scene depth so probes stay out of TAA history. |
 
 - **Update budget (`GiMath.PlanUpdates`):** `RenderSettings.GiProbesPerFrame` (default `4096`, max `8192`) is split across active volumes; sweep length is `ceil(total / budget)` frames, updating consecutive probe ranges round-robin. Inactive probes retain their sweep slot (threads exit immediately without tracing).

@@ -50,8 +50,7 @@ public sealed unsafe partial class SceneRenderer
         _feedbackPending[slot] = 0;
         if (count > 0 && TextureStreaming)
         {
-            byte[] bytes = _feedbackReadback[slot]!.Read(0, count * sizeof(uint));
-            _textures.Value.ApplyFeedback(MemoryMarshal.Cast<byte, uint>(bytes));
+            _textures.Value.ApplyFeedback(MemoryMarshal.Cast<byte, uint>(_feedbackReadback[slot]!.ReadSpan(0, count * sizeof(uint))));
         }
     }
 

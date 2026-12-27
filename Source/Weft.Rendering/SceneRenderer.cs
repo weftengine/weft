@@ -107,7 +107,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _feedbackReadback = new GpuBuffer?[framesInFlight];
         _feedbackPending = new int[framesInFlight];
         _giReadback = new GpuBuffer?[framesInFlight];
-        _giReadbackProbes = new int[framesInFlight][];
+        _giReadbackPending = new bool[framesInFlight];
         _viewWeights = new int[framesInFlight][];
         _clusteredRanges = new bool[framesInFlight][];
         UseDrawIndirectCount = device.SupportsDrawIndirectCount;

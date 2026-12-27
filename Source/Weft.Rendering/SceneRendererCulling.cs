@@ -694,14 +694,14 @@ public sealed unsafe partial class SceneRenderer
         if (counts.Ranges > 0)
         {
             int views = counts.Views + (counts.TwoPhases ? 1 : 0);
-            byte[] bytes = _drawCountReadback[slot]!.Read(0, ((views * counts.Ranges) + DrawRanges.ExtraCounters) * sizeof(uint));
+            ReadOnlySpan<uint> counters = MemoryMarshal.Cast<byte, uint>(_drawCountReadback[slot]!.ReadSpan(0, ((views * counts.Ranges) + DrawRanges.ExtraCounters) * sizeof(uint)));
             for (int view = 0; view < views; view++)
             {
                 int whole = 0;
                 int clustered = 0;
                 for (int i = 0; i < counts.Ranges; i++)
                 {
-                    int written = (int)BitConverter.ToUInt32(bytes, ((view * counts.Ranges) + i) * sizeof(uint));
+                    int written = (int)counters[(view * counts.Ranges) + i];
                     if (counts.Clustered![i])
                     {
                         clustered += written;
@@ -729,8 +729,8 @@ public sealed unsafe partial class SceneRenderer
                 }
             }
 
-            occluded = (int)BitConverter.ToUInt32(bytes, DrawRanges.OccludedCounter(views, counts.Ranges) * sizeof(uint));
-            clusterTriangles = BitConverter.ToUInt32(bytes, DrawRanges.LodTriangleCounter(views, counts.Ranges) * sizeof(uint));
+            occluded = (int)counters[DrawRanges.OccludedCounter(views, counts.Ranges)];
+            clusterTriangles = counters[DrawRanges.LodTriangleCounter(views, counts.Ranges)];
         }
 
         return new DrawCounts((2 * (survivors + rescued + clusters)) + counts.BlendDrawn, counts.Ranged - survivors - rescued - occluded + counts.BlendCulled, shadowDraws, occluded, clusters, clusterTriangles);

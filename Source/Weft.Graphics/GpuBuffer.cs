@@ -57,7 +57,10 @@ public abstract unsafe class GpuBuffer : IDisposable
     }
 
     /// <summary>Makes the GPU's writes visible to the CPU and returns a copy of a range of a mapped buffer.</summary>
-    public byte[] Read(ulong offset, int length)
+    public byte[] Read(ulong offset, int length) => ReadSpan(offset, length).ToArray();
+
+    /// <summary>Makes the GPU's writes visible to the CPU and returns a range of a mapped buffer itself, without a copy: what it holds changes when the GPU writes there again.</summary>
+    public ReadOnlySpan<byte> ReadSpan(ulong offset, int length)
     {
         if (Mapped is null)
         {
@@ -65,7 +68,7 @@ public abstract unsafe class GpuBuffer : IDisposable
         }
 
         Invalidate(offset, (ulong)length);
-        return new ReadOnlySpan<byte>(Mapped + offset, length).ToArray();
+        return new ReadOnlySpan<byte>(Mapped + offset, length);
     }
 
     /// <summary>Makes CPU writes to a range of the mapped memory visible to the GPU (a no-op for coherent memory).</summary>
