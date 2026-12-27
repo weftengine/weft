@@ -5,6 +5,7 @@ using Weft.Content;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.Content.Materials;
+using Weft.Core.Assets;
 using Weft.Core.Logging;
 using Weft.Reflection;
 
@@ -36,6 +37,9 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
         public HashSet<string> Chain { get; } = new(StringComparer.Ordinal);
 
         public HashSet<string> Textures { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>The references of the material that no file answers to yet: a file that appears may be the one.</summary>
+        public List<AssetRef> Missing { get; } = [];
 
         public bool Failed { get; set; }
     }
@@ -86,6 +90,7 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
             entry.Resource = null;
             entry.Chain.Clear();
             entry.Textures.Clear();
+            entry.Missing.Clear();
             entry.Failed = false;
         }
 
@@ -138,7 +143,7 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
         {
             try
             {
-                entry.Resource = BuildResource(renderer, entry.Path, entry.Chain, entry.Textures);
+                entry.Resource = BuildResource(renderer, entry.Path, entry.Chain, entry.Textures, entry.Missing);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
@@ -157,45 +162,42 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
     public uint IdOf(string path) => _byPath.TryGetValue(VfsPath.Normalize(path), out uint id) ? id : 0;
 
     /// <summary>
-    /// Reloads the material at <paramref name="path"/> and any loaded material that is made from it (a child, a material whose custom shader it is: the <c>.vshd</c> or <c>.slang</c> file), swapping
-    /// their GPU resources in place under the same ids. Returns true when at least one material matched.
+    /// Reloads the material at <paramref name="path"/> and any loaded material that is made from it (a child, a material whose custom shader it is: the <c>.vshd</c> or <c>.slang</c> file) or that was waiting for it (its
+    /// parent or its shader was not there), swapping their GPU resources in place under the same ids. One that does not load says so in the log and keeps what it had. Returns true when at least one material was reloaded.
     /// </summary>
     public bool Reload(string path)
     {
         string canonical = VfsPath.Normalize(path);
-        var targets = new List<Entry>();
-        foreach (Entry entry in _materials.Values)
-        {
-            if (entry.Path == canonical || entry.Chain.Contains(canonical))
-            {
-                targets.Add(entry);
-            }
-        }
-
-        if (targets.Count == 0)
-        {
-            return false;
-        }
-
-        foreach (Entry entry in targets)
-        {
-            ReloadEntry(entry);
-        }
-
-        return true;
+        return ReloadWhere(entry => entry.Path == canonical || entry.Chain.Contains(canonical) || WaitsFor(entry, canonical)) > 0;
     }
 
-    /// <summary>Reloads any loaded material that references <paramref name="texturePath"/>. Returns the number of materials reloaded.</summary>
+    /// <summary>Reloads any loaded material that uses the texture at <paramref name="texturePath"/>, or that was waiting for it to exist. Returns the number of materials reloaded.</summary>
     public int ReloadByTexture(string texturePath)
     {
         string canonical = VfsPath.Normalize(texturePath);
+        return ReloadWhere(entry => entry.Path is not null && (entry.Textures.Contains(canonical) || WaitsFor(entry, canonical)));
+    }
+
+    private bool WaitsFor(Entry entry, string canonical) => entry.Missing.Exists(reference => _content.Assets.Resolve(reference) == canonical);
+
+    private int ReloadWhere(Predicate<Entry> affected)
+    {
         int reloaded = 0;
         foreach (Entry entry in _materials.Values)
         {
-            if (entry.Path is not null && entry.Textures.Contains(canonical))
+            if (!affected(entry))
+            {
+                continue;
+            }
+
+            try
             {
                 ReloadEntry(entry);
                 reloaded++;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                Log.Error("Materials", $"{entry.Path} not reloaded, the old one stays: {exception.Message}");
             }
         }
 
@@ -238,14 +240,24 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
 
         var chain = new HashSet<string>(StringComparer.Ordinal);
         var textures = new HashSet<string>(StringComparer.Ordinal);
-        GpuMaterialResource fresh = BuildResource(renderer, entry.Path, chain, textures);
-        GpuMaterialResource old = entry.Resource;
-        entry.Resource = fresh;
-        entry.Chain.Clear();
-        entry.Chain.UnionWith(chain);
-        entry.Textures.Clear();
-        entry.Textures.UnionWith(textures);
-        old.Dispose();
+        var missing = new List<AssetRef>();
+        try
+        {
+            GpuMaterialResource fresh = BuildResource(renderer, entry.Path, chain, textures, missing);
+            GpuMaterialResource old = entry.Resource;
+            entry.Resource = fresh;
+            entry.Chain.Clear();
+            entry.Textures.Clear();
+            old.Dispose();
+        }
+        finally
+        {
+            // When it failed, the files it failed on are followed as well as the ones the old resource is made from.
+            entry.Chain.UnionWith(chain);
+            entry.Textures.UnionWith(textures);
+            entry.Missing.Clear();
+            entry.Missing.AddRange(missing);
+        }
     }
 
     /// <summary>A shader file that changed (<see cref="Shaders.ShaderLibrary.FilesChanged"/>): the materials that have it as their shader are made again.</summary>
@@ -253,31 +265,21 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
     {
         foreach (string changed in paths)
         {
-            try
+            if (Reload(changed))
             {
-                if (Reload(changed))
-                {
-                    Log.Info("HotReload", $"materials using the shader {changed} reloaded");
-                }
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
-            {
-                Log.Error("HotReload", $"materials using the shader {changed} not reloaded, the old ones stay: {exception.Message}");
+                Log.Info("HotReload", $"materials using the shader {changed} reloaded");
             }
         }
     }
 
-    private GpuMaterialResource BuildResource(SceneRenderer renderer, string path, HashSet<string> chain, HashSet<string> trackedTextures)
+    private GpuMaterialResource BuildResource(SceneRenderer renderer, string path, HashSet<string> chain, HashSet<string> trackedTextures, List<AssetRef> missing)
     {
-        MaterialAsset asset = MaterialAsset.Load(_files, path);
-        ResolvedMaterial resolved = asset.Resolve(_content.Assets, path);
+        // What the material is made from is noted as it is met, so that a file that is fixed or added later brings back a material that failed.
         chain.Clear();
-        foreach (string item in resolved.Chain)
-        {
-            chain.Add(VfsPath.Normalize(item));
-        }
-
         trackedTextures.Clear();
+        missing.Clear();
+        MaterialAsset asset = MaterialAsset.Load(_files, path);
+        ResolvedMaterial resolved = asset.Resolve(_content.Assets, path, chain, missing);
         var loadedTextures = new Dictionary<string, TextureData>(StringComparer.Ordinal);
         foreach (MaterialTextureSlot slot in MaterialMapper.TextureSlots)
         {
@@ -289,6 +291,7 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
             string? resolvedPath = _content.Assets.Resolve(textureRef.Ref);
             if (resolvedPath is null)
             {
+                missing.Add(textureRef.Ref);
                 Log.Warn("Materials", $"{path}: texture '{slot.Name}' ({textureRef.Ref}) could not be resolved and was skipped.");
                 continue;
             }
@@ -311,6 +314,7 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
         if (shader is not null)
         {
             chain.Add(shader.Path);
+            missing.AddRange(shader.Missing);
             foreach (string problem in shader.Problems)
             {
                 Log.Warn("Materials", $"{path}: {problem}");

@@ -8,6 +8,7 @@ using Weft.Core.Graphics;
 using Weft.Ecs;
 using Weft.Graphics;
 using Weft.Graphics.Tests;
+using Weft.Reflection;
 using Xunit;
 
 namespace Weft.Rendering.Tests;
@@ -38,6 +39,20 @@ public class MaterialRenderingTests(GpuFixture gpu) : GpuTest(gpu)
             string full = Path.Combine(_root, relativePath);
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             File.WriteAllText(full, content);
+        }
+
+        /// <summary>An image of one color with the UID its <c>.wimp</c> gives it.</summary>
+        public void WriteImage(string relativePath, byte r, byte g, byte b, string uid)
+        {
+            const int size = 4;
+            byte[] pixels = new byte[size * size * 4];
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]) = (r, g, b, 255);
+            }
+
+            Write(relativePath + ".wimp", $"<Import uid=\"uid://{uid}\"/>");
+            File.WriteAllBytes(Path.Combine(_root, relativePath), Png.Encode(size, size, pixels));
         }
 
         public void Dispose()
@@ -180,5 +195,149 @@ public class MaterialRenderingTests(GpuFixture gpu) : GpuTest(gpu)
             (byte r1, byte g1, byte b1) = RenderCenterPixel(Device, renderer, renderWorld);
             Assert.True(b1 > 200 && r1 < 50 && g1 < 50, $"Expected blue after parent reload, got ({r1},{g1},{b1})");
         }
+    }
+
+    /// <summary>A material library on a renderer, and a quad that one of its materials is drawn on.</summary>
+    private sealed class Rig : IDisposable
+    {
+        private readonly GraphicsDevice _device;
+        private readonly ModelLibrary _models;
+        private readonly World _world = new();
+        private readonly RenderWorld _view;
+        private readonly Entity _quad;
+
+        public Rig(GraphicsDevice device, TempProject project)
+        {
+            _device = device;
+            Renderer = new SceneRenderer(device, cacheDirectory: GpuFixture.ShaderCacheFolder);
+            _models = new ModelLibrary(project.Files, project.Content);
+            Materials = new MaterialLibrary(project.Files, project.Content);
+            _view = new RenderWorld(_world, _models, materials: Materials) { WaitForModels = true };
+            var caps = new TextureCaps(device.SupportsBc, device.SupportsAstc);
+            _models.Attach(Renderer, caps);
+            Materials.Attach(Renderer, caps);
+            Model = _models.Add(SingleQuadModel());
+            _quad = _world.CreateEntity("Quad");
+            _world.Set(_quad, Transform.Identity);
+        }
+
+        public SceneRenderer Renderer { get; }
+
+        public MaterialLibrary Materials { get; }
+
+        public uint Model { get; }
+
+        public (byte R, byte G, byte B) Draw(uint material)
+        {
+            _world.Set(_quad, new ModelRenderer { Model = Model, Material = material });
+            _world.Progress(0f);
+            return RenderCenterPixel(_device, Renderer, _view);
+        }
+
+        public void Dispose()
+        {
+            _view.Dispose();
+            _world.Dispose();
+            Materials.Dispose();
+            _models.Dispose();
+            Renderer.Dispose();
+        }
+    }
+
+    private static string Unlit(string color) => $"""
+        <Material version="1">
+          <Color name="baseColor" value="{color}"/>
+          <Bool name="unlit" value="true"/>
+        </Material>
+        """;
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("<Material version=")]
+    public void AMaterialWhoseParentWasMissingOrBrokenComesBackWhenTheParentIsFixed(string? before)
+    {
+        using var project = new TempProject();
+        project.Write("materials/child.wmat", """<Material version="1" parent="res://materials/base.wmat"/>""");
+        if (before is not null)
+        {
+            project.Write("materials/base.wmat", before);
+        }
+
+        using var rig = new Rig(Device, project);
+        uint child = rig.Materials.Load("res://materials/child.wmat");
+        rig.Draw(child);
+        Assert.Null(rig.Materials.Find(child));
+
+        project.Write("materials/base.wmat", Unlit("0 1 0 1"));
+        Assert.True(rig.Materials.Reload("res://materials/base.wmat"));
+
+        (byte r, byte g, byte b) = rig.Draw(child);
+        Assert.True(g > 200 && r < 50 && b < 50, $"({r},{g},{b})");
+    }
+
+    [Fact]
+    public void AMaterialGivenAParentThatIsBrokenKeepsWhatItHadAndFollowsTheNewParentToo()
+    {
+        using var project = new TempProject();
+        project.Write("materials/m.wmat", Unlit("1 0 0 1"));
+        project.Write("materials/base.wmat", "<Material");
+        using var rig = new Rig(Device, project);
+        uint id = rig.Materials.Load("res://materials/m.wmat");
+        Assert.True(rig.Draw(id) is { R: > 200, G: < 50 });
+
+        project.Write("materials/m.wmat", """<Material version="1" parent="res://materials/base.wmat"/>""");
+        Assert.False(rig.Materials.Reload("res://materials/m.wmat"));
+        Assert.True(rig.Draw(id) is { R: > 200, G: < 50 });
+
+        project.Write("materials/base.wmat", Unlit("0 1 0 1"));
+        Assert.True(rig.Materials.Reload("res://materials/base.wmat"));
+        Assert.True(rig.Draw(id) is { R: < 50, G: > 200 });
+    }
+
+    [Fact]
+    public void OneBrokenChildDoesNotKeepTheOthersFromBeingReloaded()
+    {
+        using var project = new TempProject();
+        project.Write("materials/base.wmat", Unlit("1 0 0 1"));
+        string child = """<Material version="1" parent="res://materials/base.wmat"/>""";
+        var ids = new uint[3];
+        using var rig = new Rig(Device, project);
+        for (int i = 0; i < ids.Length; i++)
+        {
+            project.Write($"materials/c{i}.wmat", child);
+            ids[i] = rig.Materials.Load($"res://materials/c{i}.wmat");
+            Assert.True(rig.Draw(ids[i]) is { R: > 200, G: < 50 });
+        }
+
+        project.Write("materials/c0.wmat", "<Material");
+        project.Write("materials/base.wmat", Unlit("0 1 0 1"));
+        Assert.True(rig.Materials.Reload("res://materials/base.wmat"));
+
+        Assert.True(rig.Draw(ids[0]) is { R: > 200, G: < 50 });
+        Assert.True(rig.Draw(ids[1]) is { R: < 50, G: > 200 });
+        Assert.True(rig.Draw(ids[2]) is { R: < 50, G: > 200 });
+    }
+
+    /// <summary>A file that was not there when the material was read, named by its path, or by its UID alone (then only the file itself says it is the one).</summary>
+    [Theory]
+    [InlineData("res://textures/green.png")]
+    [InlineData("uid://4k2m9x7q1w3ze")]
+    public void AMaterialWhoseTextureAppearsLaterIsDrawnWithIt(string reference)
+    {
+        using var project = new TempProject();
+        project.Write("materials/m.wmat", $"""
+            <Material version="1">
+              <Bool name="unlit" value="true"/>
+              <Texture name="baseColor" ref="{reference}"/>
+            </Material>
+            """);
+        using var rig = new Rig(Device, project);
+        uint id = rig.Materials.Load("res://materials/m.wmat");
+        Assert.True(rig.Draw(id) is { R: > 200, G: > 200, B: > 200 });
+
+        project.WriteImage("textures/green.png", 0, 255, 0, "4k2m9x7q1w3ze");
+        project.Content.Refresh();
+        Assert.Equal(1, rig.Materials.ReloadByTexture("res://textures/green.png"));
+        Assert.True(rig.Draw(id) is { R: < 50, G: > 200, B: < 50 });
     }
 }

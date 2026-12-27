@@ -331,8 +331,10 @@ public sealed record MaterialAsset
     /// </summary>
     /// <param name="assets">Where the parents are found (by path, or by UID when their file moved).</param>
     /// <param name="path">Where this document is, as a virtual path: what a cycle through it is recognised by.</param>
+    /// <param name="visited">Gets the path of every document of the chain, this one first, also when the method throws: the last one is then the one that could not be read, or the one that names what is wrong.</param>
+    /// <param name="missing">Gets the reference to the parent that does not exist, when that is why the method throws.</param>
     /// <exception cref="ContentException">A parent does not exist or is not a valid material, the chain is longer than <see cref="MaxParentDepth"/> or comes back to a material it already went through, or a child changes the type of a parameter.</exception>
-    public ResolvedMaterial Resolve(AssetDatabase assets, string path)
+    public ResolvedMaterial Resolve(AssetDatabase assets, string path, ICollection<string>? visited = null, ICollection<AssetRef>? missing = null)
     {
         ArgumentNullException.ThrowIfNull(assets);
         ArgumentNullException.ThrowIfNull(path);
@@ -343,6 +345,7 @@ public sealed record MaterialAsset
 
         var chain = new List<(string Path, MaterialAsset Material)> { (own, this) };
         var seen = new HashSet<string>(StringComparer.Ordinal) { own };
+        visited?.Add(own);
         MaterialAsset current = this;
         while (!current.Parent.IsEmpty)
         {
@@ -352,7 +355,12 @@ public sealed record MaterialAsset
                 throw new ContentException($"{own}: more than {MaxParentDepth} parents deep (a chain that long is most likely a loop that got past the check): {string.Join(" -> ", chain.Select(c => c.Path))}.");
             }
 
-            string parentPath = assets.Resolve(current.Parent) ?? throw new ContentException($"{from}: its parent {current.Parent} does not exist.");
+            if (assets.Resolve(current.Parent) is not { } parentPath)
+            {
+                missing?.Add(current.Parent);
+                throw new ContentException($"{from}: its parent {current.Parent} does not exist.");
+            }
+
             if (!seen.Add(parentPath))
             {
                 throw new ContentException($"{own}: the parents go round in a circle: {string.Join(" -> ", chain.Select(c => c.Path))} -> {parentPath}.");
@@ -363,6 +371,7 @@ public sealed record MaterialAsset
                 throw new ContentException($"{from}: its parent {parentPath} is not a {AssetFormats.Material.Extension} file.");
             }
 
+            visited?.Add(parentPath);
             current = Load(assets.Files, parentPath);
             chain.Add((parentPath, current));
         }

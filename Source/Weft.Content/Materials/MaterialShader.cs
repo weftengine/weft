@@ -4,6 +4,7 @@ using System.IO;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Graphs;
+using Weft.Core.Assets;
 
 namespace Weft.Content.Materials;
 
@@ -31,6 +32,9 @@ public sealed record MaterialShader(string Path, string? Source, IReadOnlyList<M
     /// </summary>
     public bool Precompiled { get; init; }
 
+    /// <summary>The references that no file answers to: the shader itself, or textures of its graph. The shader is worth another look when one of them has a file.</summary>
+    public IReadOnlyList<AssetRef> Missing { get; init; } = [];
+
     /// <summary>
     /// The shader of <paramref name="material"/> (<see cref="ResolvedMaterial.Shader"/>, inherited from its parents), or null when it names none. A shader that is named but cannot be used is returned
     /// with <see cref="Source"/> null and the reason in <see cref="Problems"/>; this never throws for a file that is missing, damaged or does not compile.
@@ -51,7 +55,7 @@ public sealed record MaterialShader(string Path, string? Source, IReadOnlyList<M
 
         if (assets.Resolve(material.Shader) is not { } resolved)
         {
-            return Broken(material.Shader.ToString(), $"The shader {material.Shader} cannot be found.");
+            return Broken(material.Shader.ToString(), $"The shader {material.Shader} cannot be found.") with { Missing = [material.Shader] };
         }
 
         string path = VfsPath.Normalize(resolved);
@@ -73,6 +77,7 @@ public sealed record MaterialShader(string Path, string? Source, IReadOnlyList<M
                 }
 
                 var problems = new List<string>();
+                var missing = new List<AssetRef>();
                 var textures = new List<MaterialShaderTexture>();
                 foreach (MaterialGraphTexture node in compiled.Textures)
                 {
@@ -88,11 +93,12 @@ public sealed record MaterialShader(string Path, string? Source, IReadOnlyList<M
                     }
                     else
                     {
+                        missing.Add(node.Texture);
                         problems.Add($"{path}: the texture {node.Texture} of the node '{node.NodeId}' cannot be found.");
                     }
                 }
 
-                return new MaterialShader(path, compiled.SlangSource, textures, [path, .. textures.ConvertAll(t => t.Path)], problems);
+                return new MaterialShader(path, compiled.SlangSource, textures, [path, .. textures.ConvertAll(t => t.Path)], problems) { Missing = missing };
             }
 
             if (AssetFormats.Slang.Matches(path))
