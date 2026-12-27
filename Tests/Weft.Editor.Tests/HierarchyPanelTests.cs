@@ -4,6 +4,7 @@ using Weft.DevTools;
 using Weft.Ecs;
 using Weft.Editor.Editing;
 using Weft.Editor.Panels;
+using Weft.Editor.Input;
 using Weft.Native.CImGui;
 using Weft.Native.Tests;
 using Weft.Reflection;
@@ -105,6 +106,23 @@ public sealed unsafe class HierarchyPanelTests
         Assert.Contains("added", seen);
         Assert.Equal(instance, seen.Contains("unpacked"));
         Assert.Equal(instance, seen.Contains("opened"));
+    }
+
+    [Fact]
+    public void TheShortcutsAreTheGamesWhileItPlaysInTheFocusedViewport()
+    {
+        NativeRequirements.Require(typeof(ImGui).Assembly, "cimgui");
+        using var rig = new ProjectRig();
+        using var panel = new PanelRig(rig);
+        EditorContext context = panel.Context;
+        context.ViewportFocused = true;
+        Assert.Equal(KeyContext.Global, context.GlobalShortcutContext);
+
+        Assert.True(rig.Project.Play(), rig.Project.PlayError);
+        Assert.Equal(KeyContext.Game, context.GlobalShortcutContext);
+        context.ViewportFocused = false;
+        Assert.Equal(KeyContext.Global, context.GlobalShortcutContext);
+        rig.Project.Stop();
     }
 
     // The height at which a click selects the first row.

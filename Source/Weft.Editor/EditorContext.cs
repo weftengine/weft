@@ -86,8 +86,11 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
     /// <summary>Set by the visual shader window each frame: it has the keyboard focus, so the shortcuts it shares with the editor (undo, save) are its own (<see cref="KeyContext.Graph"/>).</summary>
     public bool GraphFocused { get; set; }
 
-    /// <summary>The context the editor's global shortcuts are matched in: <see cref="KeyContext.Graph"/> while a graph window has the focus (it takes the chords it uses), otherwise <see cref="KeyContext.Global"/>.</summary>
-    public KeyContext GlobalShortcutContext => GraphFocused ? KeyContext.Graph : KeyContext.Global;
+    /// <summary>
+    /// The context the editor's global shortcuts are matched in: <see cref="KeyContext.Graph"/> while a graph window has the focus (it takes the chords it uses), <see cref="KeyContext.Game"/> while the game plays and the viewport
+    /// gives it the keyboard, otherwise <see cref="KeyContext.Global"/>.
+    /// </summary>
+    public KeyContext GlobalShortcutContext => GraphFocused ? KeyContext.Graph : Project.IsPlaying && ViewportFocused ? KeyContext.Game : KeyContext.Global;
 
     /// <summary>The selection tool of the gizmo.</summary>
     public GizmoSettings Gizmo { get; init; } = new();

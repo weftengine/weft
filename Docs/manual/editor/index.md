@@ -86,6 +86,7 @@ Every shortcut is a row of one table, the keymap, and can be changed in **Edit >
 
 - **Contexts.** *Anywhere* shortcuts work whichever panel has the keyboard; the others only while that panel is focused. While the right mouse button is held in the viewport the camera flies and the viewport's own keys (W, E, R, F, Escape) are off, so W flies instead of choosing the Move tool.
 - **The graph editor takes the keyboard.** While a visual shader or animation graph window is focused, its own shortcuts win over the *Anywhere* ones they share a chord with: Ctrl+Z undoes the graph and not the scene.
+- **The game takes the keyboard.** While the game plays and the viewport is focused, the keys are the game's: only Play or stop (F5) works. Click another panel for the other shortcuts; **Save** there ends the game first, and saves the scene that was being edited.
 - **Exact modifiers.** A shortcut fires only with exactly its modifiers: Ctrl+Shift+V pastes as a child and does not also paste.
 - **Typing.** While a text field is active, no shortcut fires.
 - **ImGui's own keys.** Ctrl+A (select all), Shift-click ranges, Ctrl-click and Escape in the hierarchy are multi-select, not keymap rows.

@@ -29,6 +29,9 @@ public enum KeyContext
     /// while it is focused, so the graph's undo does not also undo the scene.
     /// </summary>
     Graph,
+
+    /// <summary>The game is playing and has the keyboard (the viewport is focused): its keys are the game's, and only the actions marked <see cref="EditorAction.InGame"/> apply.</summary>
+    Game,
 }
 
 /// <summary>What the keyboard looks like this frame: the key presses the matching reads. ImGui implements it (<see cref="ImGuiKeyState"/>); tests use a fake.</summary>
@@ -50,7 +53,8 @@ public interface IKeyState
 /// <param name="Context">Where it applies.</param>
 /// <param name="Defaults">The chords it is bound to until rebound (any one of them fires it).</param>
 /// <param name="Held">True for a command that acts while its key is held (flying the camera) rather than once per press; extra modifiers (Shift to go faster) do not stop it.</param>
-public sealed record EditorAction(string Id, string Label, KeyContext Context, IReadOnlyList<KeyChord> Defaults, bool Held = false);
+/// <param name="InGame">True for a command that applies while the game has the keyboard too (<see cref="KeyContext.Game"/>).</param>
+public sealed record EditorAction(string Id, string Label, KeyContext Context, IReadOnlyList<KeyChord> Defaults, bool Held = false, bool InGame = false);
 
 /// <summary>Two actions whose chords collide: the same chord, in contexts that can both be active (the same one, or one of them <see cref="KeyContext.Global"/>).</summary>
 /// <param name="A">The first action's id.</param>
@@ -89,7 +93,7 @@ public sealed class Keymap
         new("edit.redo", "Redo", KeyContext.Global, [Chord("Ctrl+Y"), Chord("Ctrl+Shift+Z")]),
         new("file.save", "Save", KeyContext.Global, [Chord("Ctrl+S")]),
         new("file.save_as", "Save as", KeyContext.Global, [Chord("Ctrl+Shift+S")]),
-        new("play.toggle", "Play or stop", KeyContext.Global, [Chord("F5")]),
+        new("play.toggle", "Play or stop", KeyContext.Global, [Chord("F5")], InGame: true),
         new("edit.cut", "Cut", KeyContext.Global, [Chord("Ctrl+X")]),
         new("edit.copy", "Copy", KeyContext.Global, [Chord("Ctrl+C")]),
         new("edit.paste", "Paste", KeyContext.Global, [Chord("Ctrl+V")]),
@@ -247,7 +251,7 @@ public sealed class Keymap
 
     /// <summary>
     /// True on the frame the action's chord went down (the key pressed with exactly its modifiers: Shift+Z is not Z) while <paramref name="focused"/> is the action's context or the action is
-    /// <see cref="KeyContext.Global"/>. Nothing fires while <see cref="IKeyState.KeyboardCaptured"/> is true.
+    /// <see cref="KeyContext.Global"/>. In <see cref="KeyContext.Game"/> only the <see cref="EditorAction.InGame"/> ones fire. Nothing fires while <see cref="IKeyState.KeyboardCaptured"/> is true.
     /// </summary>
     /// <param name="id">The action.</param>
     /// <param name="focused">The context that has the keyboard now: <see cref="KeyContext.Global"/> when no panel in particular does.</param>
@@ -323,6 +327,7 @@ public sealed class Keymap
         KeyContext.Hierarchy => "Hierarchy focused",
         KeyContext.Assets => "Assets focused",
         KeyContext.Graph => "Graph editor focused",
+        KeyContext.Game => "The game has the keyboard",
         _ => context.ToString(),
     };
 
@@ -331,7 +336,7 @@ public sealed class Keymap
         action.Context == KeyContext.Global && focused == KeyContext.Graph && _order.Any(other => other.Context == focused && _bindings[other.Id].Contains(chord));
 
     private static bool Applies(EditorAction action, KeyContext focused, IKeyState keys) =>
-        !keys.KeyboardCaptured && (action.Context == KeyContext.Global || action.Context == focused);
+        !keys.KeyboardCaptured && (focused == KeyContext.Game ? action.InGame : action.Context == KeyContext.Global || action.Context == focused);
 
     /// <summary>The modifier keys that are down now (either Ctrl, either Shift, either Alt).</summary>
     public static KeyMods Modifiers(IKeyState keys)

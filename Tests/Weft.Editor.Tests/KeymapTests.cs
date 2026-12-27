@@ -207,9 +207,24 @@ public sealed class KeymapTests
 
         // A global action fires whichever panel is focused (the graph editor takes the chords it uses for itself: see TheGraphEditorsShortcutsAreRowsOfTheTable...).
         var save = new FakeKeys().Press("Ctrl+S");
-        foreach (KeyContext focused in Enum.GetValues<KeyContext>().Where(c => c != KeyContext.Graph))
+        foreach (KeyContext focused in Enum.GetValues<KeyContext>().Where(c => c is not (KeyContext.Graph or KeyContext.Game)))
         {
             Assert.True(keymap.Pressed("file.save", focused, save), focused.ToString());
+        }
+    }
+
+    [Fact]
+    public void WhileTheGameHasTheKeyboardOnlyPlayOrStopApplies()
+    {
+        var keymap = new Keymap();
+        foreach (EditorAction action in keymap.Actions)
+        {
+            foreach (KeyChord chord in keymap.Bindings(action.Id))
+            {
+                FakeKeys pressed = new FakeKeys().Press(chord.ToString(false));                                     // Ctrl to crouch and S to walk back is not Save, which ends the game
+                Assert.Equal(action.Id == "play.toggle", keymap.Pressed(action.Id, KeyContext.Game, pressed));
+                Assert.Equal(action.Id == "play.toggle", keymap.IsHeld(action.Id, KeyContext.Game, pressed));
+            }
         }
     }
 
