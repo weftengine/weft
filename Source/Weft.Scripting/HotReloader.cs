@@ -68,7 +68,7 @@ public sealed class HotReloader : IDisposable
 
     /// <summary>
     /// Raised with the paths of assets that changed (and were imported again, if the project is imported), for the host to load them again. A file in a package is reported under both of its names
-    /// (<c>res://packages/core/car.glb</c> and <c>mod://core/car.glb</c>).
+    /// (<c>res://packages/core/car.glb</c> and <c>mod://core/car.glb</c>), and import settings that changed (<c>car.glb.wimp</c>) as the asset they belong to.
     /// </summary>
     public event Action<IReadOnlyList<string>>? AssetsChanged;
 
@@ -143,9 +143,10 @@ public sealed class HotReloader : IDisposable
             {
                 // The importer writes sidecars too (the UID, version, source hash, sub-assets, after every import): that is not a change of the settings. A sidecar whose asset is still
                 // up to date by its import key (which leaves out what the importer maintains) changed in nothing the import depends on; one that was edited by hand is stale.
-                if (path.StartsWith("res://", StringComparison.Ordinal) && !IsUpToDate(path[..^ImportSidecar.Suffix.Length], ref index))
+                string asset = path[..^ImportSidecar.Suffix.Length];
+                if (path.StartsWith("res://", StringComparison.Ordinal) && !IsUpToDate(asset, ref index))
                 {
-                    assets.Add(path);
+                    assets.Add(asset); // what has to be loaded again is the asset, not its settings
                 }
             }
             else if (s_assetExtensions.Contains(extension))
@@ -188,8 +189,8 @@ public sealed class HotReloader : IDisposable
         if (assets.Count > 0)
         {
             // A file of a package has two addresses and what loaded it may have used either: the import is of the res:// one, and what is told to load it again is told both.
-            List<string> imported = assets;
-            assets = [.. assets.SelectMany(a => (IEnumerable<string>)[a, .. _files.ViewsOf(a)])];
+            List<string> imported = [.. assets.Distinct()];
+            assets = [.. imported.SelectMany(a => (IEnumerable<string>)[a, .. _files.ViewsOf(a)])];
             if (DeferImport?.Invoke(imported, () => AssetsChanged?.Invoke(assets)) != true)
             {
                 ImportChanged(imported, failures);

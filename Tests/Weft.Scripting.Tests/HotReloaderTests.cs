@@ -321,7 +321,7 @@ public class HotReloaderTests
         File.WriteAllText(sidecar, written.Replace("<Import ", "<Import srgb=\"false\" ", StringComparison.Ordinal));
         ReloadReport report = Next(reloader);
 
-        Assert.Equal(["res://ground.png.wimp"], report.Assets);
+        Assert.Equal(["res://ground.png"], report.Assets); // what is to be loaded again
         Assert.NotEqual(before, File.ReadAllBytes(Path.Combine(project.Root, "imported", "ground.png.wtex")));
         Thread.Sleep(300);
         Assert.False(reloader.Poll().Any);
@@ -383,7 +383,7 @@ public class HotReloaderTests
         // A person sets a loop in the settings: imported again.
         File.WriteAllText(sidecar, File.ReadAllText(sidecar).Replace("<Import ", "<Import loopStart=\"100\" ", StringComparison.Ordinal));
         report = Next(reloader);
-        Assert.Equal(["res://hit.wav.wimp"], report.Assets);
+        Assert.Equal(["res://hit.wav"], report.Assets);
         Assert.Equal(100, Weft.Content.Audio.WsndFile.Read(File.ReadAllBytes(artifact)).Info.LoopStart);
         Thread.Sleep(300);
         Assert.False(reloader.Poll().Any);
