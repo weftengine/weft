@@ -198,7 +198,7 @@ internal static class Commands
         {
             return Fail(new IOException($"The Luau debugger could not listen on port {port}: {e.Message} (another game or the editor may use it: choose another with --debug-port)", e), logFile);
         }
-        catch (Exception e) when (e is Weft.Graphics.GraphicsException or ShaderCompileException or ContentException or PlatformException or IOException or FormatException)
+        catch (Exception e) when (e is Weft.Graphics.GraphicsException or ShaderCompileException or ContentException or PlatformException or IOException or UnauthorizedAccessException or FormatException)
         {
             return Fail(e, logFile);
         }

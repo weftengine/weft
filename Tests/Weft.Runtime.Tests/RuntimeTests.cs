@@ -1486,6 +1486,15 @@ public class CommandTests
         Assert.False(Directory.Exists(output));
     }
 
+    // A folder read as a file, as a user folder the player may not write to, is "access denied", which is not an IOException.
+    [Fact]
+    public void AFileThatCannotBeReadIsAMessageAndAnExitCode()
+    {
+        using var scratch = new Scratch();
+        Game(scratch, "core", "", user: false);
+        Assert.Equal(2, Commands.Run(Options("--game", System.IO.Path.Combine(scratch.Root, "game"), "--user", System.IO.Path.Combine(scratch.Root, "user"), "--headless", "--scene", scratch.Root)));
+    }
+
     [Fact]
     public void ALaunchWithoutAGameXmlOrWithABrokenOneIsAnError()
     {
