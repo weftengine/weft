@@ -383,6 +383,39 @@ public partial class ParticleRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     [Fact]
+    public void InstancesThatDoNotFitCostNothingUntilRoomIsMade()
+    {
+        using var rig = new Rig(Device);
+        EffectAsset effect = Fx(Still(capacity: 64), Still(capacity: 64), Still(capacity: 64));
+        RenderSettings settings = Budget(200);
+
+        long Frame()
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            rig.Render(Front(), settings);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+
+        rig.Source.Play(Burst(effect, 1, key: 1) with { Position = new Double3(0, 0, 2) });
+        rig.Render(Front(), settings, frames: 3);
+        long alone = Frame();
+        for (ulong key = 2; key < 802; key++)
+        {
+            rig.Source.Play(new Spec(key, effect) { Spawns = [1, 1, 1] });
+        }
+
+        rig.Render(Front(), settings, frames: 3);
+        Assert.Equal(800, rig.Stats.ParticlesDropped);
+        long crowded = Frame();
+        Assert.True(crowded - alone < 800 * 200, $"{crowded - alone} bytes more for 800 instances that do not fit"); // the test's own source makes about 130 bytes of each
+
+        rig.Source.Steps.Remove(1);      // the one in the pool ends: another takes its place
+        rig.Render(Front(), settings);
+        Assert.Equal(799, rig.Stats.ParticlesDropped);
+        Assert.Equal(3, rig.Read().Length);
+    }
+
+    [Fact]
     public void ChangingTheBudgetStartsEveryInstanceAgainInTheNewPool()
     {
         using var rig = new Rig(Device);

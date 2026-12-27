@@ -116,6 +116,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
     private int _budget;
     private long _frame;
     private int _alive;
+    private int _givenBack; // counts what the instances gave back to the pool and to the table: one that did not fit is tried again only after that
 
     /// <summary>Makes the state for a renderer whose frames are <paramref name="framesInFlight"/> deep; nothing is put on the GPU until there is something to play.</summary>
     public ParticleRenderer(GraphicsDevice device, int framesInFlight)
@@ -201,6 +202,9 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         public Double3 Previous { get; set; }
 
         public long LastSeen { get; set; }
+
+        /// <summary>The count of what was given back (<see cref="_givenBack"/>) when the instance did not fit, or -1.</summary>
+        public int DidNotFit { get; set; } = -1;
 
         /// <summary>The ranges were given in this frame: they start empty.</summary>
         public bool Fresh { get; set; }
@@ -571,10 +575,20 @@ internal sealed unsafe class ParticleRenderer : IDisposable
     // Takes the instance's baked emitters and a range for each emitter. False when they do not fit: nothing is kept but the baked emitters, and the next frame tries again.
     private bool Place(Instance instance, in ParticleStep step, Frame frame, TextureStreamer? streamer, TextureQuality quality, SceneGather gather)
     {
+        if (instance.DidNotFit == _givenBack)
+        {
+            return false;
+        }
+
+        instance.DidNotFit = _givenBack;
         instance.Bake ??= AcquireBake(instance.Effect, frame, streamer, quality, gather);
         if (instance.Bake is null)
         {
-            WarnDropped(instance.Effect, $"its {instance.Effect.Emitters.Count} emitters do not fit in the table of {MaxEmitterRecords} baked emitters");
+            if (_warnedDropped.Add(instance.Effect))
+            {
+                Log.Warn("Particles", $"An effect instance is not drawn: its {instance.Effect.Emitters.Count} emitters do not fit in the table of {MaxEmitterRecords} baked emitters.");
+            }
+
             return false;
         }
 
@@ -602,24 +616,21 @@ internal sealed unsafe class ParticleRenderer : IDisposable
                 _freeRanges.Push(ranges[i].Number);
             }
 
-            WarnDropped(instance.Effect, $"its emitters need {TotalCapacity(emitters)} particles and the pool of {_budget} has {_allocator.LargestFree} in one run (and {MaxRanges - _freeRanges.Count} of {MaxRanges} ranges are taken)");
+            if (_warnedDropped.Add(instance.Effect))
+            {
+                Log.Warn("Particles", $"An effect instance is not drawn: its emitters need {TotalCapacity(emitters)} particles and the pool of {_budget} has {_allocator.LargestFree} in one run (and {MaxRanges - _freeRanges.Count} of {MaxRanges} ranges are taken). Raise RenderSettings.ParticleBudget or lower the capacity of its emitters.");
+            }
+
             return false;
         }
 
+        instance.DidNotFit = -1;
         instance.Ranges = ranges;
         instance.Anchor = step.Position;
         instance.Previous = step.Position;
         instance.Fresh = true;
         _warnedDropped.Remove(instance.Effect);
         return true;
-    }
-
-    private void WarnDropped(EffectAsset effect, string why)
-    {
-        if (_warnedDropped.Add(effect))
-        {
-            Log.Warn("Particles", $"An effect instance is not drawn: {why}. Raise RenderSettings.ParticleBudget or lower the capacity of its emitters.");
-        }
     }
 
     private static int TotalCapacity(IReadOnlyList<EmitterDesc> emitters)
@@ -636,6 +647,8 @@ internal sealed unsafe class ParticleRenderer : IDisposable
     // The instance gives back its ranges and its hold on the baked emitters; it is kept (it starts again at its next step).
     private void Teardown(Instance instance, Frame frame)
     {
+        instance.DidNotFit = -1;
+        _givenBack += instance.Ranges is not null || instance.Bake is not null ? 1 : 0;
         if (instance.Ranges is { } ranges)
         {
             foreach (RangeInfo range in ranges)
@@ -702,6 +715,8 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         {
             return;
         }
+
+        _givenBack++;
 
         // A pool of another size: what is in the old one is let go of (the frames that read it finish first), and every instance begins again in the new one.
         foreach (Instance instance in _instances.Values)
