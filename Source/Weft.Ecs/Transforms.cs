@@ -99,6 +99,7 @@ public sealed unsafe partial class World
                         worlds[i] = WorldTransform.From(locals[i].ToTrs().InWorldOf(parentTrs));
                     }
                 }
-            });
+            },
+            afterChanges: true); // a new Transform is there at once, and a new parent is not: composed with the old one, the entity would be in a wrong place for a frame
     }
 }

@@ -156,6 +156,34 @@ public unsafe class TransformTests
     }
 
     [Fact]
+    public void WhatASystemMakesAndMovesIsInItsPlaceInTheSameFrame()
+    {
+        using var world = new World();
+        Entity left = world.CreateEntity();
+        Entity right = world.CreateEntity();
+        world.Set(left, Transform.Identity with { Position = new Double3(-10, 0, 0) });
+        world.Set(right, Transform.Identity with { Position = new Double3(10, 0, 0) });
+        Entity ball = world.CreateEntity();
+        world.SetParent(ball, left);
+        world.Set(ball, Transform.Identity);
+        Entity made = default;
+        _ = world.AddSystem("Pass", [new QueryTerm(world.Component<Transform>())], Phase.OnUpdate, (in TableView _) =>
+        {
+            if (made.IsNull)
+            {
+                world.SetParent(ball, right);
+                world.Set(ball, Transform.Identity with { Position = new Double3(0, 1, 0) });
+                made = world.CreateEntity();
+                world.SetParent(made, right);
+                world.Set(made, Transform.Identity with { Position = new Double3(0, 2, 0) });
+            }
+        });
+        world.Progress(0.016f);
+        Assert.Equal(new Double3(10, 1, 0), world.Get<WorldTransform>(ball).Position);
+        Assert.Equal(new Double3(10, 2, 0), world.Get<WorldTransform>(made).Position);
+    }
+
+    [Fact]
     public void TheComponentsAreDescribedForFlecsAndKeepTheirFullPrecision()
     {
         using World world = NewWorld();

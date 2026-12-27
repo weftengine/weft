@@ -231,4 +231,42 @@ public sealed class AnimationJointTests : IDisposable
         Assert.Equal(_animation.Joint("Hand"), _animation.Joint("Hand"));
         Assert.Equal(0u, _animation.Joint(""));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // as a script does: from a system, where changes are made when it ends
+    public void AThingThatIsLetGoIsInTheRightPlaceInTheSameFrame(bool inSystem)
+    {
+        Entity hero = Character("");
+        Entity sword = Held(hero, "Hand");
+        Frame(0f);
+        var there = new Vector3(3, 4, 5);
+        bool drop = true;
+        void LetGo()
+        {
+            if (drop)
+            {
+                drop = false;
+                _world.Remove<Attachment>(sword);
+                _world.SetParent(sword, default);
+                _world.Set(sword, Transform.Identity with { Position = new Double3(3, 4, 5) });
+            }
+        }
+
+        if (inSystem)
+        {
+            _ = _world.AddSystem("Drop", [new QueryTerm(_world.Component<ModelRenderer>())], Phase.OnUpdate, (in TableView _) => LetGo());
+        }
+        else
+        {
+            LetGo();
+        }
+
+        Frame(0f);
+        Assert.False(drop);
+        Near(there, _world.Get<WorldTransform>(sword).Position);
+        Assert.False(_world.Has<ParentAnchor>(sword));
+        Frame(0f);
+        Near(there, _world.Get<WorldTransform>(sword).Position);
+    }
 }

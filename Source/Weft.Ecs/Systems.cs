@@ -73,7 +73,11 @@ public sealed unsafe partial class World
     /// it throws is held until the frame is done (see <see cref="Progress"/>). Destroy the returned entity to remove the system.
     /// The name is for messages and the profiler: two systems, or a system and a component, may have the same one.
     /// </summary>
-    public Entity AddSystem(string name, ReadOnlySpan<QueryTerm> terms, Phase phase, TableAction action)
+    public Entity AddSystem(string name, ReadOnlySpan<QueryTerm> terms, Phase phase, TableAction action) => AddSystem(name, terms, phase, action, afterChanges: false);
+
+    // afterChanges: what the systems before it have added, removed and moved to other parents is done before it runs. Flecs only sees to that by itself for the components that the terms of those systems write, and a script's system
+    // changes others.
+    private Entity AddSystem(string name, ReadOnlySpan<QueryTerm> terms, Phase phase, TableAction action, bool afterChanges)
     {
         ArgumentNullException.ThrowIfNull(action);
         GCHandle handle = GCHandle.Alloc(new CallbackData(this, action, Profiler.Site("System " + name)));
@@ -81,6 +85,7 @@ public sealed unsafe partial class World
         {
             Phase = PhaseId(phase),
             Callback = &SystemCallback,
+            Immediate = afterChanges,
             Ctx = (void*)GCHandle.ToIntPtr(handle),
             CtxFree = &FreeContext,
         };
