@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Weft.Content;
+using Weft.Content.FileSystem;
 using Weft.Core.Logging;
 using Weft.Reflection;
 using Weft.Scripting;
@@ -98,6 +99,53 @@ public sealed class UiScriptTests
         Assert.Equal("1", document.ById("b")!.InnerRml);
         rig.Run("print(ui:open_data_model('m', { n = 2 }) ~= nil)");
         Assert.Equal(["true"], rig.Output);
+    }
+
+    /// <summary>Files that cannot be read, in a way that is not one of the usual ones.</summary>
+    private sealed class BrokenSource : IFileSource
+    {
+        public string Description => "broken";
+
+        public FileKind Kind(string path) => FileKind.File;
+
+        public byte[] ReadAllBytes(string path) => throw new System.IO.InvalidDataException("the data is damaged");
+
+        public System.IO.Stream OpenRead(string path) => throw new System.IO.InvalidDataException("the data is damaged");
+
+        public void List(string directory, List<(string Name, FileKind Kind)> into)
+        {
+        }
+    }
+
+    private sealed class NoEnvironments : IScriptEnvironments
+    {
+        public object BaseOwner => this;
+
+        public ScriptEnvironment Create() => throw new ValueException("not enough memory");
+
+        public bool CanRead(object owner, string path) => true;
+    }
+
+    [Fact]
+    public void AModelThatIsClosedLeavesNothingBehind()
+    {
+        using var rig = new ScriptedRig();
+        const string OpenAndClose = """
+            local model = ui:open_data_model("m", { list = { 1, 2, 3 }, go = function() end })
+            local d = ui:load_document_text("<rml><body data-model='m'><p data-for='n : list'>{{n}}</p></body></rml>")
+            d:show()
+            ui:update(0.016)
+            model:close()
+            d:close()
+            ui:update(0.016)
+            """;
+        for (int i = 0; i < 20; i++)
+        {
+            rig.Run(OpenAndClose);
+        }
+
+        Assert.Equal((0, 0), rig.Ui.DataModelEntries);
+        Assert.Empty(rig.Problems);
     }
 
     [Fact]

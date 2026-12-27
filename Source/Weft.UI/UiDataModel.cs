@@ -86,11 +86,12 @@ public sealed partial class UiDataModel : EngineObject
 public sealed unsafe partial class UiSystem
 {
     // What RmlUi's data variables are: refs to places in a model's table, handed out by Intern and read back by the callbacks below.
-    private readonly List<(UiDataModel Model, DataPathSegment[] Path)?> _dataNodes = [null];
+    private readonly Dictionary<ulong, (UiDataModel Model, DataPathSegment[] Path)> _dataNodes = [];
     private readonly Dictionary<(ulong Parent, string? Name, int Index), ulong> _dataNodeIds = [];
     private readonly Dictionary<string, UiDataModel> _models = [];
-    private readonly Dictionary<ulong, ScriptFunction> _dataEvents = [];
-    private ulong _nextDataEvent;
+    private readonly Dictionary<ulong, (UiDataModel Model, ScriptFunction Function)> _dataEvents = [];
+    private ulong _lastDataNode;
+    private ulong _lastDataEvent;
     private byte* _textBuffer;
     private int _textCapacity;
 
@@ -131,8 +132,8 @@ public sealed unsafe partial class UiSystem
 
                             break;
                         case ScriptDataKind.Function:
-                            ulong token = ++_nextDataEvent;
-                            _dataEvents[token] = fields.FunctionAt(path)!;
+                            ulong token = ++_lastDataEvent;
+                            _dataEvents[token] = (model, fields.FunctionAt(path)!);
                             Rml.DataModelBindEvent(Context, n, k, token);
                             break;
                     }
@@ -148,8 +149,8 @@ public sealed unsafe partial class UiSystem
     {
         if (root)
         {
-            _dataNodes.Add((model, []));
-            return (ulong)(_dataNodes.Count - 1);
+            _dataNodes[++_lastDataNode] = (model, []);
+            return _lastDataNode;
         }
 
         (ulong, string?, int) key = (parent, segment.Name, segment.Index);
@@ -158,12 +159,9 @@ public sealed unsafe partial class UiSystem
             return known;
         }
 
-        (UiDataModel Model, DataPathSegment[] Path) from = _dataNodes[(int)parent]!.Value;
-        DataPathSegment[] path = [.. from.Path, segment];
-        _dataNodes.Add((model, path));
-        ulong id = (ulong)(_dataNodes.Count - 1);
-        _dataNodeIds[key] = id;
-        return id;
+        _dataNodes[++_lastDataNode] = (model, [.. _dataNodes[parent].Path, segment]);
+        _dataNodeIds[key] = _lastDataNode;
+        return _lastDataNode;
     }
 
     internal void DirtyModel(UiDataModel model, string? name)
@@ -197,22 +195,33 @@ public sealed unsafe partial class UiSystem
         }
 
         _models.Remove(model.ModelName);
-        for (int i = 1; i < _dataNodes.Count; i++)
+        foreach ((ulong id, (UiDataModel of, _)) in _dataNodes)
         {
-            if (_dataNodes[i] is { } node && ReferenceEquals(node.Model, model))
+            if (ReferenceEquals(of, model))
             {
-                _dataNodes[i] = null;
+                _dataNodes.Remove(id);
             }
         }
 
-        foreach ((ulong Parent, string? Name, int Index) key in new List<(ulong, string?, int)>(_dataNodeIds.Keys))
+        foreach (((ulong Parent, string? Name, int Index) key, ulong id) in _dataNodeIds)
         {
-            if (_dataNodes[(int)_dataNodeIds[key]] is null)
+            if (!_dataNodes.ContainsKey(id))
             {
                 _dataNodeIds.Remove(key);
             }
         }
+
+        foreach ((ulong token, (UiDataModel of, _)) in _dataEvents)
+        {
+            if (ReferenceEquals(of, model))
+            {
+                _dataEvents.Remove(token);
+            }
+        }
     }
+
+    /// <summary>What the models that are open keep: their variables and functions, for tests.</summary>
+    internal (int Nodes, int Functions) DataModelEntries => (_dataNodes.Count + _dataNodeIds.Count, _dataEvents.Count);
 
     private void CloseModels()
     {
@@ -221,7 +230,6 @@ public sealed unsafe partial class UiSystem
             model.Close();
         }
 
-        _dataEvents.Clear();
         if (_textBuffer != null)
         {
             System.Runtime.InteropServices.NativeMemory.Free(_textBuffer);
@@ -232,7 +240,7 @@ public sealed unsafe partial class UiSystem
     // ---- Callbacks: RmlUi asks for the value, size or child of a variable ----
 
     private (UiDataModel Model, DataPathSegment[] Path)? NodeOf(ulong reference) =>
-        reference > 0 && reference < (ulong)_dataNodes.Count ? _dataNodes[(int)reference] : null;
+        _dataNodes.TryGetValue(reference, out (UiDataModel Model, DataPathSegment[] Path) node) ? node : null;
 
     private int GetData(ulong reference, ArVariant* result)
     {
@@ -350,7 +358,7 @@ public sealed unsafe partial class UiSystem
 
     private void DispatchDataEvent(ulong token, ArEvent* native, ArVariant* arguments, int count)
     {
-        if (!_dataEvents.TryGetValue(token, out ScriptFunction? function))
+        if (!_dataEvents.TryGetValue(token, out (UiDataModel Model, ScriptFunction Function) handler))
         {
             return;
         }
@@ -373,7 +381,7 @@ public sealed unsafe partial class UiSystem
                 };
             }
 
-            function.Call(values, []);
+            handler.Function.Call(values, []);
         }
         catch (Exception failure) when (failure is not OutOfMemoryException)
         {
