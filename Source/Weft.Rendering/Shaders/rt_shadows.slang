@@ -26,7 +26,9 @@ float2 rtNoise2(uint2 pixel, uint sampleNumber, uint salt)
 {
     float2 p = float2(pixel);
     float2 start = float2(rtGradientNoise(p + float(salt) * 5.588238), rtGradientNoise(p.yx + 17.0 + float(salt) * 3.1415927));
-    return frac(start + float(sampleNumber) * float2(0.7548776662, 0.5698402910));
+    // The steps of the sequence are whole numbers of 2^-32, which wrap by themselves: a float product would have nothing left after the point once a session has run for hours.
+    uint2 step = sampleNumber * uint2(3242174889u, 2447445414u);
+    return frac(start + float2(step >> 8) * (1.0 / 16777216.0));
 }
 
 // Two unit vectors that make a right-handed frame with `n` (Duff et al.'s branchless construction).

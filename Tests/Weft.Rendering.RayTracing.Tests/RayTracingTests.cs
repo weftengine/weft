@@ -623,6 +623,56 @@ public unsafe class RayTracingTests(GpuFixture gpu) : GpuTest(gpu)
         }
     }
 
+    /// <summary>The number of the sample only grows: the noise of the rays is as fine after days as in the first second, and its samples stay spread evenly.</summary>
+    [Theory]
+    [InlineData(0u)]
+    [InlineData(20_000_000u)]
+    [InlineData(4_294_967_000u)]
+    public void TheNoiseOfTheRaysDoesNotWearOut(uint first)
+    {
+        RequireRayQuery();
+        const int Count = 256;
+        using var rt = new Rt(Device);
+        CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { Backend = Device.ShaderBackend, SearchPaths = [s_shaderFolder] }).CompileSource("noise", """
+            #include "rt_shadows.slang"
+            struct Push { float2* results; uint first; };
+            [[vk::push_constant]] ConstantBuffer<Push> push PUSH_SLOT;
+
+            [shader("compute")]
+            [numthreads(64, 1, 1)]
+            void noise(uint3 id : SV_DispatchThreadID)
+            {
+                push.results[id.x] = rtNoise2(uint2(17, 5), push.first + id.x, 0u);
+            }
+            """);
+        using Pipeline pipeline = Device.CreateComputePipeline(shader.Code("noise"), "Ray noise");
+        GpuBuffer results = rt.Own(Device.CreateBuffer(Count * 8, BufferUsage.Storage, MemoryKind.DeviceLocal, "Ray noise"));
+        Device.Immediate.Submit(recorder =>
+        {
+            recorder.BindPipeline(pipeline);
+            recorder.PushConstants(new NoisePush { Results = results.Address, First = first });
+            recorder.Dispatch(Count / 64);
+        });
+        Vector2[] noise = MemoryMarshal.Cast<byte, Vector2>(Device.ReadBuffer(results, 0, Count * 8)).ToArray();
+
+        Assert.All(noise, n => Assert.True(n is { X: >= 0f and < 1f, Y: >= 0f and < 1f }, $"{n}"));
+        Assert.True(noise.Distinct().Count() > Count - 4, $"{noise.Distinct().Count()} different samples");
+        int[] cells = new int[16];
+        foreach (Vector2 n in noise)
+        {
+            cells[((int)(n.Y * 4) * 4) + (int)(n.X * 4)]++;
+        }
+
+        Assert.All(cells, c => Assert.InRange(c, 10, 22)); // 16 each when they are spread evenly
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NoisePush
+    {
+        public ulong Results;
+        public uint First;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct CandidatePush
     {
