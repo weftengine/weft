@@ -4,6 +4,7 @@ using Weft.Content;
 using Weft.Content.Animation;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
+using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Graphics;
 using Weft.Graphics.Tests;
@@ -84,7 +85,11 @@ public class SkinningTests(GpuFixture gpu) : GpuTest(gpu)
         };
 
         Frame frame = loop.BeginFrame()!;
-        if (source is RenderScene scene)
+        if (source is Crowd)
+        {
+            renderer.RenderSource(frame, source, camera, RenderTarget.Offscreen(target), settings, null);
+        }
+        else if (source is RenderScene scene)
         {
             renderer.Render(frame, scene, camera, RenderTarget.Offscreen(target), settings);
         }
@@ -115,6 +120,33 @@ public class SkinningTests(GpuFixture gpu) : GpuTest(gpu)
         scene.JointMatrices = new Matrix4x4[] { Matrix4x4.Identity, Matrix4x4.CreateTranslation(5f, 0f, 0f) };
         (byte r1, byte g1, byte b1) = RenderCenterPixel(Device, renderer, scene);
         Assert.True(b1 > 180 && r1 < 50, $"Expected blue sky after skinning translation, got ({r1},{g1},{b1})");
+    }
+
+    // Every placement stands in the middle; the joint matrices of all but the last move it out of the picture.
+    private sealed class Crowd(GpuModel model, int count, int joints) : IRenderSource
+    {
+        public void Gather(SceneGather into, Double3 camera)
+        {
+            var away = new Matrix4x4[joints];
+            Array.Fill(away, Matrix4x4.CreateTranslation(50f, 0f, 0f));
+            var here = new Matrix4x4[joints];
+            Array.Fill(here, Matrix4x4.Identity);
+            for (int i = 0; i < count; i++)
+            {
+                into.Placements.Add(new Placement(model, Double3.Zero, Quaternion.Identity, Vector3.One, JointMatrices: i == count - 1 ? here : away, Key: (ulong)i + 1));
+            }
+        }
+    }
+
+    [Fact]
+    public void ACrowdWithMoreJointsThanTheFramesUploadMemoryHoldsIsDrawn()
+    {
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
+        using RenderScene scene = renderer.CreateScene(SkinnedQuadModel());
+
+        // 300 characters of 256 joints: 4.7 MiB of matrices, and the memory of a frame is 4 MiB to begin with.
+        (byte r, _, byte b) = RenderCenterPixel(Device, renderer, new Crowd(scene.Model, 300, 256));
+        Assert.True(r > 180 && b < 50, $"Expected the last of the crowd in the middle, got R={r} B={b}");
     }
 
     [Fact]
