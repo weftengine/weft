@@ -23,7 +23,7 @@ A single persistent pool stores all active particles (`RenderSettings.ParticleBu
 
 ## Frame execution and passes
 
-`ParticleRenderer.Prepare` writes a `160 B` job per active emitter instance to the frame upload arena. World-space emitters store particles relative to a `Double3` **anchor** set on start/restart; the job uploads `anchor - camera` (subtracted in `double`), keeping precision at 1,000+ km from origin. Local-space emitters store positions in emitter space and transform both quads and gravity by entity rotation.
+`ParticleRenderer.Prepare` writes a `160 B` job per active emitter instance to the frame upload arena. World-space emitters store particles relative to a `Double3` **anchor** set on start/restart, and moved to the emitter when that is more than 2 km away (the job carries the shift, which the simulation adds to the particles alive); the job uploads `anchor - camera` (subtracted in `double`), keeping precision at 1,000+ km from origin. Local-space emitters store positions in emitter space and transform both quads and gravity by entity rotation.
 
 If no instance has non-zero `dt` or spawns, simulation passes are skipped and existing particles are drawn in place. Otherwise, simulation passes run between the depth prepass and the forward pass (so collision reads final depth):
 

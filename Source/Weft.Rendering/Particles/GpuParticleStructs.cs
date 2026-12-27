@@ -122,13 +122,13 @@ public struct GpuParticleJob
     /// <summary>x: the number of the first simulation thread of this job; y: the range's offset in the pool; zw: unused.</summary>
     public UInt4 First;
 
-    /// <summary>xyz: the emitter's velocity in metres per second (the part <c>inheritVelocity</c> says goes to a new particle); w: unused.</summary>
+    /// <summary>xyz: the emitter's velocity in metres per second (the part <c>inheritVelocity</c> says goes to a new particle); w: the x of the shift of the particles alive (see <see cref="Noise"/>).</summary>
     public Vector4 Velocity;
 
-    /// <summary>xyz: where the emitter was at the start of the frame, relative to the anchor: new particles are spread along the way from there to <see cref="EmitterPosition"/>; w: unused.</summary>
+    /// <summary>xyz: where the emitter was at the start of the frame, relative to the anchor: new particles are spread along the way from there to <see cref="EmitterPosition"/>; w: the y of the shift.</summary>
     public Vector4 Previous;
 
-    /// <summary>xyz: where the anchor is in the curl noise's cells, modulo the noise's period (a world space emitter; zero for a local one); w: unused.</summary>
+    /// <summary>xyz: where the anchor is in the curl noise's cells, modulo the noise's period (a world space emitter; zero for a local one); w: the z of the shift: what is added to the positions of the particles alive, because the anchor moved in this frame.</summary>
     public Vector4 Noise;
 }
 

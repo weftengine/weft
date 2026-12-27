@@ -831,6 +831,27 @@ public partial class ParticleRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     [Fact]
+    public void AnEmitterThatTravelsFarTakesItsAnchorWithItAndItsParticlesStayWhereTheyAre()
+    {
+        using var rig = new Rig(Device);
+        EffectAsset effect = Fx(Still(lifetime: 100f));
+        rig.Source.Play(new Spec(1, effect) { Started = true, Dt = 0.1f, Spawns = [1] });
+        rig.Render(Front());
+        foreach (double x in new[] { 3000, 6000.5, 1_000_000.25 })
+        {
+            rig.Source.Play(new Spec(1, effect) { Dt = 0.1f, Spawns = [1], Position = new Double3(x, 0, 0) });
+            rig.Render(Front());
+        }
+
+        rig.Source.Play(new Spec(1, effect) { Dt = 0.1f, Spawns = [1], Position = new Double3(1_000_000.375, 0, 0) });
+        rig.Render(Front());
+
+        // Each was born half way between two places of the emitter; they are relative to where the emitter was in the frame before the last.
+        float[] expected = [-1_000_000.25f, -998_500.25f, -995_500f, -496_999.875f, 0.0625f];
+        Assert.Equal(expected, Single(rig).Particles.Select(p => p.Position.X).Order());
+    }
+
+    [Fact]
     public void AnEmitterAMillionMetersFromTheOriginDrawsTheSamePictureAsOneAtTheOrigin()
     {
         EmitterDesc emitter = Glow(size: 0.4f) with

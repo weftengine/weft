@@ -27,9 +27,9 @@ struct ParticleJob
     uint4 range;              // x: the range's number in `ranges`; y: the emitter's record in `emitters`; z: the range's capacity; w: JOB_* bits
     uint4 spawn;              // x: how many particles to spawn; y: the number of the first (what their random numbers come from); z: the seed; w: the first spawn thread of this job
     uint4 first;              // x: the first simulation thread of this job; y: the range's offset in the pool; zw: unused
-    float4 velocity;          // xyz: the emitter's velocity in metres per second (what a particle inherits); w: unused
-    float4 previous;          // xyz: where the emitter was at the start of the frame, relative to the anchor (new particles are spread along the way from there to emitterPosition); w: unused
-    float4 noise;             // xyz: where the anchor is in the noise's cells, modulo the noise's period (a world space emitter; zero for a local one); w: unused
+    float4 velocity;          // xyz: the emitter's velocity in metres per second (what a particle inherits); w: the x of the shift
+    float4 previous;          // xyz: where the emitter was at the start of the frame, relative to the anchor (new particles are spread along the way from there to emitterPosition); w: the y of the shift
+    float4 noise;             // xyz: where the anchor is in the noise's cells, modulo the noise's period (a world space emitter; zero for a local one); w: the z of the shift: what is added to the positions of the particles alive, because the anchor moved in this frame
 };
 
 // A baked emitter (GpuEmitter mirrors it, 1728 bytes): twelve rows of its numbers, then the curves of its size and speed over life and the colour gradient, 64 samples of each.

@@ -181,6 +181,7 @@ void particlesSimulate(uint3 id : SV_DispatchThreadID)
     uint slot = push.lists[current * push.budget + offset + listIndex];
     Particle p = push.pool[offset + slot];
     float dt = push.jobs[job].origin.w;
+    p.positionAge.xyz += float3(push.jobs[job].velocity.w, push.jobs[job].previous.w, push.jobs[job].noise.w);   // the anchor moved (only in a frame that advances)
     bool dies = p.positionAge.w + dt >= p.velocityLifetime.w;
 
     if (!dies && dt > 0.0)

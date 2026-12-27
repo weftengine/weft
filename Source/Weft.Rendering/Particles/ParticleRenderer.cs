@@ -100,6 +100,9 @@ internal sealed unsafe class ParticleRenderer : IDisposable
     /// <summary>How long, in milliseconds, the bake of an effect that no instance plays is kept: an effect that is played again and again (an impact, a muzzle flash) does not read and upload its textures each time.</summary>
     internal long IdleBakeMilliseconds { get; set; } = 10_000;
 
+    /// <summary>How far, in metres, an emitter in world space goes from its anchor before the anchor is moved to it: the particles are relative to the anchor in floats, which at this distance are a tenth of a millimetre apart.</summary>
+    private const double AnchorReach = 2000;
+
     private readonly GraphicsDevice _device;
     private readonly Dictionary<ulong, Instance> _instances = [];
     private readonly Dictionary<EffectAsset, Bake> _bakes = new(ReferenceEqualityComparer.Instance);
@@ -387,9 +390,16 @@ internal sealed unsafe class ParticleRenderer : IDisposable
                 instance.Previous = step.Position;
             }
 
+            float dt = float.IsFinite(step.Dt) && step.Dt > 0f ? step.Dt : 0f;
+            Vector3 shift = Vector3.Zero;
+            if (dt > 0f && DistanceSquared(step.Position, instance.Anchor) > AnchorReach * AnchorReach)
+            {
+                shift = (Vector3)(instance.Anchor - step.Position);
+                instance.Anchor = step.Position;
+            }
+
             IReadOnlyList<EmitterDesc> emitters = instance.Effect.Emitters;
             ReadOnlySpan<int> spawns = step.SpawnCount == emitters.Count ? step.SpawnsIn(gather.ParticleSpawns) : default;
-            float dt = float.IsFinite(step.Dt) && step.Dt > 0f ? step.Dt : 0f;
             Quaternion rotation = step.Rotation.LengthSquared() > 1e-12f && float.IsFinite(step.Rotation.LengthSquared()) ? Quaternion.Normalize(step.Rotation) : Quaternion.Identity;
             Vector3 scale = float.IsFinite(step.Scale.X + step.Scale.Y + step.Scale.Z) ? step.Scale : Vector3.One;
             for (int e = 0; e < ranges.Length; e++)
@@ -409,6 +419,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
                 Vector3 origin = local ? (Vector3)(step.Position - camera) : (Vector3)(instance.Anchor - camera);
                 Vector3 relative = local ? Vector3.Zero : (Vector3)(step.Position - instance.Anchor);
                 Vector3 previous = local ? Vector3.Zero : (Vector3)(instance.Previous - instance.Anchor);
+                Vector3 moved = local ? Vector3.Zero : shift;
                 Vector3 velocity = local || !float.IsFinite(step.Velocity.X + step.Velocity.Y + step.Velocity.Z) ? Vector3.Zero : step.Velocity;
                 jobs[job] = new GpuParticleJob
                 {
@@ -419,9 +430,9 @@ internal sealed unsafe class ParticleRenderer : IDisposable
                     Range = new UInt4((uint)range.Number, (uint)instance.Bake!.Records[e], (uint)range.Capacity, flags),
                     Spawn = new UInt4((uint)count, range.Spawned, SeedMix(step.Seed, emitter.Seed, e), spawnThreads),
                     First = new UInt4(slotThreads, (uint)range.Offset, 0, 0),
-                    Velocity = new Vector4(velocity, 0f),
-                    Previous = new Vector4(previous, 0f),
-                    Noise = new Vector4(local || emitter.Noise == 0f ? Vector3.Zero : NoiseCells(instance.Anchor, emitter.NoiseFrequency), 0f),
+                    Velocity = new Vector4(velocity, moved.X),
+                    Previous = new Vector4(previous, moved.Y),
+                    Noise = new Vector4(local || emitter.Noise == 0f ? Vector3.Zero : NoiseCells(instance.Anchor, emitter.NoiseFrequency), moved.Z),
                 };
                 if (!local && emitter.Collision == ParticleCollisionKind.Depth)
                 {
