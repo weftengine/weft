@@ -186,7 +186,8 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             state.LastTick = _tick;
         }
 
-        if (renderer.Model == 0 || _models.AnimationDataOf(renderer.Model) is not { } animData || animData.Skins.Count == 0 || animData.Skins[0].Joints.Length == 0)
+        // The model comes in from a worker: the entity is drawn, and starts to move, when it is there.
+        if (renderer.Model == 0 || _models.IsReadingAnimationOf(renderer.Model) || _models.AnimationDataOf(renderer.Model) is not { } animData || animData.Skins.Count == 0 || animData.Skins[0].Joints.Length == 0)
         {
             return;
         }

@@ -353,6 +353,35 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     [Fact]
+    public void AnAnimatedModelIsReadByTheWorkerAloneAndPlaysWhenItIsThere()
+    {
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
+        using var stage = new Stage();
+        stage.Models.Attach(renderer, new TextureCaps(Device.SupportsBc, Device.SupportsAstc));
+        using var release = new ManualResetEventSlim();
+        int reads = 0;
+        stage.Models.WorkerHook = _ =>
+        {
+            Interlocked.Increment(ref reads);
+            Assert.True(release.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        };
+        Entity actor = stage.Spawn();
+        stage.World.Set(actor, new Animator { Clip = 1, Speed = 1f, Loop = true, Playing = true });
+        for (int i = 0; i < 3; i++)
+        {
+            stage.Animation.Update(0.25f);
+            Assert.True(stage.Animation.GetSkinMatrices(actor).IsEmpty);   // nothing was read on this thread
+        }
+
+        release.Set();
+        Assert.True(stage.Models.WaitForLoads(TimeSpan.FromSeconds(30)));
+        stage.Models.BeginFrame(null);
+        stage.Animation.Update(0.25f);
+        Assert.Equal(0.5f, stage.At(actor, 0).X, 3);
+        Assert.Equal(1, reads);
+    }
+
+    [Fact]
     public void AnimatedEntitiesMakeNoGarbage()
     {
         using var stage = new Stage();

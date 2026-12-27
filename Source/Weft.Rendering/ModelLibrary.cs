@@ -871,6 +871,26 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         return entry.Animation;
     }
 
+    /// <summary>
+    /// Whether the skins and clips of model <paramref name="id"/> are being read by a worker, which is asked for them when nobody has: what plays the model every frame waits for them instead of reading the file on its own
+    /// thread. False when <see cref="AnimationDataOf"/> has them at hand, or when only it can read them (no GPU is attached, the model does not load).
+    /// </summary>
+    internal bool IsReadingAnimationOf(uint id)
+    {
+        if (_renderer is null || !_models.TryGetValue(id, out Entry? entry) || entry.Path is null || entry.Model is not null || entry.Animation is not null || entry.Decoded is not null || entry.State is ModelState.Failed)
+        {
+            return false;
+        }
+
+        if (entry.Job is null)
+        {
+            entry.LastUsedFrame = _frame;
+            RequestLoad(entry);
+        }
+
+        return true;
+    }
+
     /// <summary>The path the model <paramref name="id"/> was loaded from, or null for an id the library does not know: what a scene saves instead of the number.</summary>
     public string? PathOf(uint id) => _models.TryGetValue(id, out Entry? entry) ? entry.Path : null;
 
