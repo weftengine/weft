@@ -269,6 +269,16 @@ public unsafe class RecorderTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.Equal((true, false), Draw(s_twoTriangles, 9, useCountBuffer: true, maxDrawCount: 1));     // capped by the maximum
     }
 
+    [Theory]
+    [InlineData(ImageState.ShaderRead)]
+    [InlineData(ImageState.DepthRead)]
+    public void AnImageThatIsSampledIsReadyForVertexShadersToo(ImageState state)
+    {
+        const Weft.Native.Vulkan.VkPipelineStageFlagBits2 Sampling = Weft.Native.Vulkan.VkPipelineStageFlagBits2.VertexShader
+            | Weft.Native.Vulkan.VkPipelineStageFlagBits2.FragmentShader | Weft.Native.Vulkan.VkPipelineStageFlagBits2.ComputeShader;
+        Assert.Equal(Sampling, Weft.Graphics.Vulkan.VulkanStates.Describe(state).Stages & Sampling);
+    }
+
     [Fact]
     public void WithoutDrawIndirectCountTheCallSaysSo()
     {

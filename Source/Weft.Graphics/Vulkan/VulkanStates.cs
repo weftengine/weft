@@ -10,7 +10,10 @@ public static class VulkanStates
         ImageState.Undefined => (VkPipelineStageFlagBits2.None, VkAccessFlagBits2.None, VkImageLayout.Undefined),
         ImageState.TransferSource => (VkPipelineStageFlagBits2.AllTransfer, VkAccessFlagBits2.TransferRead, VkImageLayout.TransferSrcOptimal),
         ImageState.TransferDestination => (VkPipelineStageFlagBits2.AllTransfer, VkAccessFlagBits2.TransferWrite, VkImageLayout.TransferDstOptimal),
-        ImageState.ShaderRead => (VkPipelineStageFlagBits2.FragmentShader | VkPipelineStageFlagBits2.ComputeShader, VkAccessFlagBits2.ShaderSampledRead, VkImageLayout.ShaderReadOnlyOptimal),
+        ImageState.ShaderRead => (
+            VkPipelineStageFlagBits2.VertexShader | VkPipelineStageFlagBits2.FragmentShader | VkPipelineStageFlagBits2.ComputeShader, // the vertices of terrain read its heights, those of particles the shadow maps
+            VkAccessFlagBits2.ShaderSampledRead,
+            VkImageLayout.ShaderReadOnlyOptimal),
         ImageState.StorageReadWrite => (
             VkPipelineStageFlagBits2.FragmentShader | VkPipelineStageFlagBits2.ComputeShader,
             VkAccessFlagBits2.ShaderStorageRead | VkAccessFlagBits2.ShaderStorageWrite,
@@ -24,7 +27,7 @@ public static class VulkanStates
             VkAccessFlagBits2.DepthStencilAttachmentRead | VkAccessFlagBits2.DepthStencilAttachmentWrite,
             VkImageLayout.DepthAttachmentOptimal),
         ImageState.DepthRead => (
-            VkPipelineStageFlagBits2.EarlyFragmentTests | VkPipelineStageFlagBits2.LateFragmentTests | VkPipelineStageFlagBits2.FragmentShader | VkPipelineStageFlagBits2.ComputeShader,
+            VkPipelineStageFlagBits2.EarlyFragmentTests | VkPipelineStageFlagBits2.LateFragmentTests | VkPipelineStageFlagBits2.VertexShader | VkPipelineStageFlagBits2.FragmentShader | VkPipelineStageFlagBits2.ComputeShader,
             VkAccessFlagBits2.DepthStencilAttachmentRead | VkAccessFlagBits2.ShaderSampledRead,
             VkImageLayout.DepthReadOnlyOptimal),
         ImageState.Present => (VkPipelineStageFlagBits2.None, VkAccessFlagBits2.None, VkImageLayout.PresentSrcKhr),

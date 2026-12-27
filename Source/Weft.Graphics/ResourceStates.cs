@@ -6,7 +6,7 @@ public enum ImageState
     Undefined,
     TransferSource,
     TransferDestination,
-    /// <summary>Sampled in fragment or compute shaders.</summary>
+    /// <summary>Sampled in shaders, of any stage.</summary>
     ShaderRead,
     /// <summary>Written and read by compute (and fragment) shaders as a storage image.</summary>
     StorageReadWrite,
