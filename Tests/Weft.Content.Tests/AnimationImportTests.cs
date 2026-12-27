@@ -21,7 +21,7 @@ public class AnimationImportTests
         { "name": "ChildJoint", "translation": [0, 1, 0] }
         """;
 
-    internal static byte[] BuildSkinnedMorphAnimatedGlb(string nodes = PlainNodes, string roots = "0, 1", string joints = "1, 2", Matrix4x4[]? inverseBinds = null)
+    internal static byte[] BuildSkinnedMorphAnimatedGlb(string nodes = PlainNodes, string roots = "0, 1", string joints = "1, 2", Matrix4x4[]? inverseBinds = null, Func<string, string>? edit = null)
     {
         // Build binary buffer:
         // 0: positions (3 * vec3 = 36 bytes)
@@ -132,6 +132,7 @@ public class AnimationImportTests
               ]
             }
             """.Replace("NODE_LIST", nodes, StringComparison.Ordinal).Replace("ROOT_LIST", roots, StringComparison.Ordinal).Replace("JOINT_LIST", joints, StringComparison.Ordinal);
+        json = edit?.Invoke(json) ?? json;
 
         byte[] jsonBytes = Encoding.UTF8.GetBytes(json);
         int jsonPad = (4 - (jsonBytes.Length % 4)) % 4;
@@ -301,7 +302,39 @@ public class AnimationImportTests
             Log.RemoveSink(log);
         }
 
-        Assert.Contains("'Rig'", Assert.Single(log.About), StringComparison.Ordinal);
+        Assert.Contains("'Rig'", Assert.Single(log.About, m => m.Contains("animation", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.Contains("morph targets", Assert.Single(log.About, m => m.Contains("'SkinnedTri'", StringComparison.Ordinal)), StringComparison.Ordinal); // and that its blend shape is not drawn
+    }
+
+
+    // The mesh of the file with a second skin: node 3 draws it too.
+    private static ModelData TwoSkins(string joints, bool inverseBinds, Matrix4x4[] binds)
+    {
+        string second = $$""", { "name": "Clothes", "joints": [{{joints}}]{{(inverseBinds ? ", \"inverseBindMatrices\": 6" : "")}} }""";
+        byte[] glb = BuildSkinnedMorphAnimatedGlb(PlainNodes + """, { "name": "Clothes", "mesh": 0, "skin": 1 }, { "name": "More", "mesh": 0, "skin": 0 }""", "0, 1, 3, 4", inverseBinds: binds,
+            edit: json => json.Replace("\"inverseBindMatrices\": 6 }", "\"inverseBindMatrices\": 6 }" + second, StringComparison.Ordinal));
+        ModelData model = GltfLoader.Load(glb, "", new ContentOptions(), "rig");
+        Assert.Equal(2, model.Meshes.Count);                                              // the two nodes with one skin share it
+        Assert.Equal(new[] { (0, 0), (1, 0), (0, 0) }, model.Instances.Select(i => (i.Mesh, i.SkinIndex)));
+        return Weft.Content.Models.WmdlFile.Read(Weft.Content.Models.WmdlFile.Write(model, new()), "rig.wmdl").ToModelData([]);
+    }
+
+    // Where the pose at 1.5 s of the clip puts the corners of a mesh.
+    private static Vector3[] Posed(ModelData model, int mesh)
+    {
+        SkinData skin = Assert.Single(model.Skins);
+        Matrix4x4 World(int joint)
+        {
+            SkeletonJoint j = skin.Joints[joint];
+            float[]? Last(AnimationTargetPath path) => model.Animations[0].Channels.FirstOrDefault(c => c.TargetIndex == joint && c.Path == path)?.Values;
+            Vector3 at = Last(AnimationTargetPath.Translation) is { } t ? new Vector3(t[^3], t[^2], t[^1]) : j.RestTranslation;
+            Quaternion turn = Last(AnimationTargetPath.Rotation) is { } r ? new Quaternion(r[^4], r[^3], r[^2], r[^1]) : j.RestRotation;
+            return Matrix4x4.CreateFromQuaternion(turn) * Matrix4x4.CreateTranslation(at) * j.ParentTransform * (j.ParentIndex >= 0 ? World(j.ParentIndex) : Matrix4x4.Identity);
+        }
+
+        Matrix4x4[] matrices = [.. skin.Joints.Select((j, i) => j.InverseBindMatrix * World(i))];
+        MeshData data = model.Meshes[mesh];
+        return [.. data.Vertices.Zip(data.SkinVertices!, (v, s) => (v.Position, At: (Vector3.Transform(v.Position, matrices[s.J0]) * s.Weights.X) + (Vector3.Transform(v.Position, matrices[s.J1]) * s.Weights.Y))).OrderBy(v => v.Position.X).ThenBy(v => v.Position.Y).Select(v => v.At)];
     }
 
     [Fact]

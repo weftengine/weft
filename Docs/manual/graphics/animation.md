@@ -1,12 +1,12 @@
 # Animation
 
-Weft imports skeletal skins, morph targets (blend shapes), and keyframed animation clips from glTF (`.gltf` / `.glb`), stores standalone clips in `.wanim` assets, and evaluates GPU compute skinning before shadow, depth, and forward passes (static meshes incur zero skinning cost).
+Weft imports skeletal skins and keyframed animation clips from glTF (`.gltf` / `.glb`), stores standalone clips in `.wanim` assets, and evaluates GPU compute skinning before shadow, depth, and forward passes (static meshes incur zero skinning cost).
 
 ## Importing from glTF
 
 - **Skins:** Joint hierarchies, inverse bind matrices, rest poses, and 4-influence vertex weights (`JOINTS_0`, `WEIGHTS_0`). Nodes above or between the joints that are not joints themselves (a scaled and turned `Armature`) are kept as fixed transforms; a clip that moves such a node logs a warning and that movement is left out.
-- **Morph targets:** Per-primitive `POSITION` and `NORMAL` deltas with default weights.
-- **Clips:** Translation, rotation, scale, and morph-weight channels with `Linear`, `Step`, and `CubicSpline` interpolation. Standalone clips use the compressed `.wanim` binary format.
+- **Morph targets (blend shapes, as for a face) are not drawn.** The mesh keeps its base shape, a clip moves its joints only, and the import logs a warning.
+- **Clips:** Translation, rotation, and scale channels with `Linear`, `Step`, and `CubicSpline` interpolation. Standalone clips use the compressed `.wanim` binary format.
 
 ## Playing clips from Luau
 

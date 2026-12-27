@@ -154,6 +154,7 @@ public static class GltfLoader
         private Gltf.Data* _data;
         private int _defaultMaterial = -1;
         private long _vertexTotal;
+        private bool _saidMorphTargets;
 
         public Builder(ContentOptions options, string baseDirectory, string name)
         {
@@ -565,6 +566,12 @@ public static class GltfLoader
 
             SkinVertex[]? skinVertices = ReadSkinVertices(joints0, weights0, count);
             List<MorphTargetData>? morphTargets = ReadMorphTargets(primitive, count);
+            if (morphTargets is not null && !_saidMorphTargets)
+            {
+                _saidMorphTargets = true;
+                Log.Warn(LogCategory, $"'{_name}': mesh '{Clean(meshName)}' has morph targets (blend shapes, as for a face), which are not drawn: the mesh keeps its base shape.");
+            }
+
             float[]? defaultMorphWeights = null;
             if (morphTargets is not null && mesh->WeightsCount > 0 && mesh->Weights != null)
             {
