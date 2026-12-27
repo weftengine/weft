@@ -61,7 +61,19 @@ public sealed class EffectAsset
     public required IReadOnlyList<EmitterDesc> Emitters { get; init; }
 
     /// <summary>The longest a particle of any emitter lives, in seconds.</summary>
-    public float LongestLifetime => Emitters.Max(e => e.LongestLifetime);
+    public float LongestLifetime
+    {
+        get
+        {
+            float longest = 0f; // asked for each instance in each frame: no enumerator, no closure
+            for (int i = 0; i < Emitters.Count; i++)
+            {
+                longest = MathF.Max(longest, Emitters[i].LongestLifetime);
+            }
+
+            return longest;
+        }
+    }
 
     /// <summary>The textures the emitters name, each once, in order: what a pack has to hold for the effect and what reloads it when one changes.</summary>
     public IReadOnlyList<AssetRef> TextureRefs => [.. Emitters.Select(e => e.Texture).Where(r => !r.IsEmpty).Distinct()];

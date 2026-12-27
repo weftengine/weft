@@ -13,7 +13,7 @@ namespace Weft.Rendering;
 /// <summary>What the particles of one range hold, read back from the GPU for tests: the range's counters and the particles alive in it, in the order of the current list.</summary>
 internal sealed record ParticleRangeSnapshot(ulong Key, int Emitter, GpuParticleRange Range, GpuParticle[] Particles);
 
-/// <summary>What one frame does for the particles, made by <see cref="ParticleRenderer.Prepare"/> and played by the renderer's passes.</summary>
+/// <summary>What one frame does for the particles, made by <see cref="ParticleRenderer.Prepare"/> and played by the renderer's passes. There is one for each frame slot, used again and again.</summary>
 internal sealed class ParticleFramePlan
 {
     /// <summary>The jobs of the frame, one for each range, in the order they are drawn: far to near.</summary>
@@ -44,10 +44,10 @@ internal sealed class ParticleFramePlan
     public GpuBuffer? Staging { get; set; }
 
     /// <summary>The numbers of the ranges the frame plays, for counting the particles that are alive when the frame has finished.</summary>
-    public int[] RangeNumbers { get; set; } = [];
+    public List<int> RangeNumbers { get; } = [];
 
     /// <summary>For each of <see cref="RangeNumbers"/> the key of the instance the range belongs to (<see cref="ParticleStep.Key"/>).</summary>
-    public ulong[] RangeKeys { get; set; } = [];
+    public List<ulong> RangeKeys { get; } = [];
 
     /// <summary>The highest range number plus one: how much of the range counters the readback copies.</summary>
     public int RangeSpan { get; set; }
@@ -75,6 +75,19 @@ internal sealed class ParticleFramePlan
 
     /// <summary>The largest sorted range's size made a power of two: the sort's dispatches are made for it.</summary>
     public int SortLargest { get; set; }
+
+    /// <summary>Forgets the frame before.</summary>
+    public void Clear()
+    {
+        Draws.Clear();
+        Uploads.Clear();
+        RangeNumbers.Clear();
+        RangeKeys.Clear();
+        (JobCount, JobsAddress, SlotThreads, SpawnThreads, RangeSpan) = (0, 0, 0, 0, 0);
+        (AnyReset, AnyWork, AnyCollision, AnyLit) = (false, false, false, false);
+        (SortJobCount, SortJobsAddress, SortBlocks, SortPairs, SortEntries, SortLargest) = (0, 0, 0, 0, 0, 0);
+        Staging = null;
+    }
 }
 
 /// <summary>
@@ -112,11 +125,12 @@ internal sealed unsafe class ParticleRenderer : IDisposable
     private readonly List<(int Record, GpuEmitter Data)> _pendingRecords = [];
     private readonly GpuBuffer?[] _staging;
     private readonly GpuBuffer?[] _readback;
-    private readonly int[][] _readbackRanges;
-    private readonly ulong[][] _readbackKeys;
+    private readonly ParticleFramePlan[] _plans;
+    private readonly bool[] _recorded; // by slot: its plan was recorded, and its counts are in the slot's readback when the frame is done
     private readonly Dictionary<ulong, int> _aliveByInstance = [];
     private readonly TextureCaps _caps;
-    private readonly List<(Instance Instance, ParticleStep Step)> _live = [];
+    private readonly List<(Instance Instance, ParticleStep Step, double DistanceSquared)> _live = [];
+    private readonly List<(int Job, int Padded)> _sorts = [];
     private readonly List<Instance> _ended = [];
     private readonly List<Bake> _idle = [];
     private ParticleRangeAllocator _allocator;
@@ -132,12 +146,11 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         _caps = new TextureCaps(device.SupportsBc, device.SupportsAstc);
         _staging = new GpuBuffer?[framesInFlight];
         _readback = new GpuBuffer?[framesInFlight];
-        _readbackRanges = new int[framesInFlight][];
-        _readbackKeys = new ulong[framesInFlight][];
+        _recorded = new bool[framesInFlight];
+        _plans = new ParticleFramePlan[framesInFlight];
         for (int i = 0; i < framesInFlight; i++)
         {
-            _readbackRanges[i] = [];
-            _readbackKeys[i] = [];
+            _plans[i] = new ParticleFramePlan();
         }
 
         _allocator = new ParticleRangeAllocator(1);
@@ -313,7 +326,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
 
             instance.Effect = step.Effect;
             instance.LastSeen = _frame;
-            _live.Add((instance, step));
+            _live.Add((instance, step, DistanceSquared(step.Position, camera)));
         }
 
         // An instance that is not in the list any more is over.
@@ -332,21 +345,20 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         }
 
         // Far to near, a tie by the entity: the same order every frame.
-        _live.Sort((a, b) =>
+        _live.Sort(static (a, b) =>
         {
-            double da = DistanceSquared(a.Step.Position, camera);
-            double db = DistanceSquared(b.Step.Position, camera);
-            int byDistance = db.CompareTo(da);
+            int byDistance = b.DistanceSquared.CompareTo(a.DistanceSquared);
             return byDistance != 0 ? byDistance : a.Step.Key.CompareTo(b.Step.Key);
         });
 
-        var plan = new ParticleFramePlan();
+        ParticleFramePlan plan = _plans[slot];
+        plan.Clear();
         int dropped = 0;
         int placed = 0;
         int totalJobs = 0;
         for (int i = _live.Count - 1; i >= 0; i--) // near to far: when the pool is short it is the farthest that are left out
         {
-            (Instance instance, ParticleStep step) = _live[i];
+            (Instance instance, ParticleStep step, _) = _live[i];
             if (instance.Ranges is null && !Place(instance, step, frame, streamer, quality, gather))
             {
                 dropped++;
@@ -367,15 +379,13 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         // The jobs.
         FrameAllocation memory = frame.Allocate(totalJobs * sizeof(GpuParticleJob), 16);
         var jobs = (GpuParticleJob*)memory.Memory;
-        var numbers = new int[totalJobs];
-        var keys = new ulong[totalJobs];
         int job = 0;
         uint slotThreads = 0;
         uint spawnThreads = 0;
         bool anyReset = false;
         bool anyWork = false;
-        var sorts = new List<(int Job, int Padded)>();
-        foreach ((Instance instance, ParticleStep step) in _live)
+        _sorts.Clear();
+        foreach ((Instance instance, ParticleStep step, _) in _live)
         {
             if (instance.Ranges is not { } ranges)
             {
@@ -443,12 +453,13 @@ internal sealed unsafe class ParticleRenderer : IDisposable
                 if (emitter.Sort == ParticleSort.Depth && range.Capacity > 1)
                 {
                     int padded = ParticleSorting.PaddedSize(range.Capacity);
-                    sorts.Add((job, padded));
+                    _sorts.Add((job, padded));
                     plan.SortLargest = Math.Max(plan.SortLargest, padded);
                 }
 
-                numbers[job] = range.Number;
-                keys[job] = instance.Key;
+                plan.RangeNumbers.Add(range.Number);
+                plan.RangeKeys.Add(instance.Key);
+                plan.RangeSpan = Math.Max(plan.RangeSpan, range.Number + 1);
                 plan.Draws.Add((range.Number, emitter.Blend));
                 range.Spawned += (uint)count;
                 slotThreads += (uint)range.Capacity;
@@ -461,21 +472,13 @@ internal sealed unsafe class ParticleRenderer : IDisposable
             instance.Previous = step.Position;
         }
 
-        WriteSortJobs(frame, plan, sorts);
+        WriteSortJobs(frame, plan, _sorts);
         plan.JobCount = job;
         plan.JobsAddress = memory.Address;
         plan.SlotThreads = slotThreads;
         plan.SpawnThreads = spawnThreads;
         plan.AnyReset = anyReset;
         plan.AnyWork = anyWork;
-        plan.RangeNumbers = numbers;
-        plan.RangeKeys = keys;
-        plan.RangeSpan = 0;
-        foreach (int number in numbers)
-        {
-            plan.RangeSpan = Math.Max(plan.RangeSpan, number + 1);
-        }
-
         StageRecords(frame, plan);
         RequestTextures(streamer);
         return plan;
@@ -529,11 +532,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
     }
 
     /// <summary>The frame has been recorded: what it counts of the particles is read back when its slot is used again.</summary>
-    public void SetReadback(int slot, ParticleFramePlan plan)
-    {
-        _readbackRanges[slot] = plan.RangeNumbers;
-        _readbackKeys[slot] = plan.RangeKeys;
-    }
+    public void SetReadback(int slot) => _recorded[slot] = true;
 
     /// <summary>The readback buffer of a frame slot, made when it is first needed and large enough for the ranges' counters.</summary>
     public GpuBuffer ReadbackFor(int slot)
@@ -544,25 +543,18 @@ internal sealed unsafe class ParticleRenderer : IDisposable
     // The frame that used this slot before has finished: the alive counts it copied are summed.
     private void CompleteReadback(int slot)
     {
-        int[] numbers = _readbackRanges[slot];
-        ulong[] keys = _readbackKeys[slot];
-        _readbackRanges[slot] = [];
-        _readbackKeys[slot] = [];
-        if (numbers.Length == 0 || _readback[slot] is not { } buffer)
+        if (!_recorded[slot] || _readback[slot] is not { } buffer)
         {
             return;
         }
 
-        int span = 0;
-        foreach (int number in numbers)
-        {
-            span = Math.Max(span, number + 1);
-        }
-
-        ReadOnlySpan<GpuParticleRange> ranges = MemoryMarshal.Cast<byte, GpuParticleRange>(buffer.Read(0, span * sizeof(GpuParticleRange)));
+        _recorded[slot] = false;
+        List<int> numbers = _plans[slot].RangeNumbers;
+        List<ulong> keys = _plans[slot].RangeKeys;
+        ReadOnlySpan<GpuParticleRange> ranges = MemoryMarshal.Cast<byte, GpuParticleRange>(buffer.Read(0, _plans[slot].RangeSpan * sizeof(GpuParticleRange)));
         long alive = 0;
         _aliveByInstance.Clear();
-        for (int i = 0; i < numbers.Length; i++)
+        for (int i = 0; i < numbers.Count; i++)
         {
             int count = (int)Math.Min(ranges[numbers[i]].Alive, int.MaxValue);
             alive += count;
@@ -706,10 +698,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         ReleaseIdleBakes(frame, 0);
         _warnedDropped.Clear();
         _alive = 0;
-        for (int i = 0; i < _readbackRanges.Length; i++)
-        {
-            _readbackRanges[i] = [];
-        }
+        Array.Clear(_recorded);
     }
 
     // ---- The pool -------------------------------------------------------------------------------------------------------------------

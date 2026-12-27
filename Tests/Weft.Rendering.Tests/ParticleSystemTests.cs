@@ -793,4 +793,27 @@ public sealed class ParticleSystemTests : IDisposable
         Assert.Equal([0], SpawnsOf(Step(late, 50)));                        // it begins there
         Assert.Equal([8], SpawnsOf(Step(late, 52)));
     }
+
+    [Fact]
+    public void AnUpdateOfEffectsThatPlayMakesNoGarbage()
+    {
+        uint effect = Effect("steady", "<Emitter><Spawn rate=\"10\"><Burst time=\"0.5\" count=\"3\" cycles=\"0\" interval=\"0.5\"/></Spawn></Emitter><Emitter><Spawn rate=\"3\"/></Emitter>");
+        for (int i = 0; i < 100; i++)
+        {
+            Spawn(effect);
+        }
+
+        for (int i = 0; i < 10; i++)
+        {
+            Update(Quarter);
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10; i++)
+        {
+            _system.Update(Quarter);
+        }
+
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 100); // for 1000 steps
+    }
 }

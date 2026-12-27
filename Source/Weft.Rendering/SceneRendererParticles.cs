@@ -201,7 +201,7 @@ public sealed unsafe partial class SceneRenderer
             pass.Execute(context => context.Recorder.CopyBuffer(context.Buffer(ranges), readback, (ulong)span * (ulong)sizeof(GpuParticleRange)));
         });
 
-        particles.SetReadback(slot, plan);
+        particles.SetReadback(slot);
         return handles;
     }
 

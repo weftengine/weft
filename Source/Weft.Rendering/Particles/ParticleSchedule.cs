@@ -75,8 +75,9 @@ internal static class ParticleSchedule
         double windowEnd = (double)emitter.Delay + emitter.Duration;
         double seconds = Math.Max(0, Math.Min(hi, windowEnd) - Math.Max(lo, windowStart));
         long particles = 0;
-        foreach (BurstDesc burst in emitter.Bursts)
+        for (int i = 0; i < emitter.Bursts.Count; i++)
         {
+            BurstDesc burst = emitter.Bursts[i];
             if (burst.Time >= emitter.Duration || burst.Count <= 0)
             {
                 continue; // it would go off after the emitter stopped

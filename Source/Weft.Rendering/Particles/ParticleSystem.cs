@@ -350,15 +350,13 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
     // Done: no emitter will spawn again, and the last particle to spawn has died.
     private static bool IsFinished(Instance instance)
     {
-        bool spawning = false;
-        foreach (EmitterDesc emitter in instance.Effect.Emitters)
+        IReadOnlyList<EmitterDesc> emitters = instance.Effect.Emitters;
+        for (int i = 0; i < emitters.Count && !instance.Stopped; i++)
         {
-            spawning |= !instance.Stopped && !ParticleSchedule.IsOver(emitter, instance.Age);
-        }
-
-        if (spawning)
-        {
-            return false;
+            if (!ParticleSchedule.IsOver(emitters[i], instance.Age))
+            {
+                return false;
+            }
         }
 
         return instance.Age - instance.LastSpawnAge >= instance.Effect.LongestLifetime;
