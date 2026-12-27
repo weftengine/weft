@@ -26,6 +26,25 @@ public class AssetUidTests
         public ImportResult? Import(ImportContext context) => new(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(context.Bytes).ToUpperInvariant() + context.Settings.Srgb), ".up");
     }
 
+    // Somebody saves the settings of the asset while it is being imported.
+    private sealed class EditedMeanwhile(Action edit) : IAssetImporter
+    {
+        private readonly DatImporter _inner = new();
+
+        public string Name => _inner.Name;
+
+        public IReadOnlyList<string> Extensions => _inner.Extensions;
+
+        public string Fingerprint => _inner.Fingerprint;
+
+        public ImportResult? Import(ImportContext context)
+        {
+            ImportResult? result = _inner.Import(context);
+            edit();
+            return result;
+        }
+    }
+
     private sealed class Project : IDisposable
     {
         private readonly TempFolder _folder = new();
@@ -162,6 +181,23 @@ public class AssetUidTests
         Assert.Equal(["a.dat"], second.UpToDate);
         Assert.Equal(key, project.KeyOf("a.dat"));
         Assert.Equal(AssetStatus.UpToDate, new AssetImporter(project.Files, [new DatImporter()]).StatusOf("a.dat"));
+    }
+
+    [Fact]
+    public void SettingsSavedWhileTheAssetIsImportedMakeItOutOfDate()
+    {
+        using var project = new Project();
+        project.Write("a.dat", "text");
+        project.Write("a.dat.wimp", "<Import srgb=\"false\"/>");
+
+        var importer = new AssetImporter(project.Files, [new EditedMeanwhile(() => project.Write("a.dat.wimp", "<Import srgb=\"true\"/>"))]);
+        Assert.Equal(["a.dat"], importer.Run().Imported);
+
+        var plain = new AssetImporter(project.Files, [new DatImporter()]);
+        Assert.Equal(AssetStatus.Stale, plain.StatusOf("a.dat"));
+        Assert.Equal(["a.dat"], plain.Run().Imported);
+        Assert.Equal("TEXTTrue", project.Files.ReadAllText("res://imported/a.dat.up"));
+        Assert.Equal(AssetStatus.UpToDate, plain.StatusOf("a.dat"));
     }
 
     [Fact]

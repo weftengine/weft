@@ -439,7 +439,8 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
             // have changed its shape around it (a root that had no content has some now).
             string sidecarBefore = !authored && files.FileExists(settingsPath) ? ReadText(settingsPath) : "";
             string sidecar = authored ? "" : SidecarText(source, sidecarBefore, sourceBytes, uids, context.NewSubAssets, context.RequestedSubAssets);
-            string key = KeyOf(importer, source, WithoutByteOrderMark(sidecar), sourceBytes, dependencies, context.ReadHashes);
+            bool edited = !authored && ImportSettings.KeyText(WithoutByteOrderMark(sidecarBefore)) != ImportSettings.KeyText(settingsText); // while the asset was imported: the artifact is of the settings that were read, and out of date
+            string key = KeyOf(importer, source, edited ? settingsText : WithoutByteOrderMark(sidecar), sourceBytes, dependencies, context.ReadHashes);
             if (result.StampHeaders)
             {
                 StampHeaders(result, ImportSidecar.ReadUid(sidecar), Convert.FromHexString(key));
