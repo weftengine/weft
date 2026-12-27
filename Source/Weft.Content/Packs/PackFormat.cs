@@ -52,6 +52,9 @@ internal static unsafe class PackFormat
     public const int SealOverhead = 12 + 16;
     public const int MinimumCompressedSize = 64;
 
+    /// <summary>The most a zstd frame can grow: its smallest block (an RLE block of 128 KiB) takes four bytes.</summary>
+    public const long ZstdMaxExpansion = 32768;
+
     private static readonly byte[] s_indexContext = "weft pack index"u8.ToArray();
 
     public static uint MagicFor(PackKey? key)
@@ -123,13 +126,14 @@ internal static unsafe class PackFormat
         }
     }
 
-    /// <summary>Decompresses a frame that must hold exactly <paramref name="rawLength"/> bytes.</summary>
+    /// <summary>Decompresses a frame that must hold exactly <paramref name="rawLength"/> bytes. A length that no frame of this size can hold is refused before anything is allocated.</summary>
+    /// <exception cref="CryptographicException">The frame is damaged, or does not hold that many bytes.</exception>
     public static byte[] Decompress(ReadOnlySpan<byte> compressed, long rawLength)
     {
         fixed (byte* source = compressed)
         {
             ulong declared = ZstdApi.GetFrameContentSize(source, (nuint)compressed.Length);
-            if (declared != (ulong)rawLength || rawLength > int.MaxValue)
+            if (declared != (ulong)rawLength || rawLength < 0 || rawLength > Array.MaxLength || rawLength / ZstdMaxExpansion > compressed.Length)
             {
                 throw new CryptographicException("The compressed data does not hold what the index says.");
             }

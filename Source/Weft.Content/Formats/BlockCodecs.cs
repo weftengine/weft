@@ -26,9 +26,6 @@ public enum BlockCodec : byte
 /// <summary>The codecs of the blocks of a <see cref="BinaryAsset"/>: what a block may claim, and the encoding and decoding.</summary>
 internal static unsafe class BlockCodecs
 {
-    /// <summary>The most a zstd frame can grow: its smallest block (an RLE block of 128 KiB) takes four bytes.</summary>
-    private const long ZstdMaxExpansion = 32768;
-
     /// <summary>The encoder this engine writes with: meshoptimizer's vertex codec version 1 at its default level, so that the bytes do not depend on what else in the process set.</summary>
     private const int VertexVersion = 1;
 
@@ -56,7 +53,7 @@ internal static unsafe class BlockCodecs
             case BlockCodec.None:
                 return stride != 0 ? "has an element size but no codec" : stored != raw ? "is not compressed but its stored size is not its raw size" : null;
             case BlockCodec.Zstd:
-                return stride != 0 ? "has an element size but no mesh codec" : raw / ZstdMaxExpansion > stored ? "is stored in fewer bytes than zstd can make" : null;
+                return stride != 0 ? "has an element size but no mesh codec" : raw / PackFormat.ZstdMaxExpansion > stored ? "is stored in fewer bytes than zstd can make" : null;
             case BlockCodec.MeshoptVertex:
                 if (stride is < 4 or > 256 || stride % 4 != 0)
                 {

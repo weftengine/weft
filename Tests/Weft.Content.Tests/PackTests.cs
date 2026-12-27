@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -264,6 +265,61 @@ public class PackTests
     }
 
     private const int PackFormatHeader = 80;
+
+    // The start of a zstd frame that says it holds `content` bytes, and nothing after it.
+    private static byte[] FrameThatClaims(long content)
+    {
+        byte[] frame = new byte[14];
+        BinaryPrimitives.WriteUInt32LittleEndian(frame, 0xFD2FB528);
+        frame[4] = 0xE0; // one segment, and a content size of 8 bytes
+        BinaryPrimitives.WriteInt64LittleEndian(frame.AsSpan(5), content);
+        return frame;
+    }
+
+    // A pack whose index is `index` and says it is `raw` bytes when decompressed; `data` are the bytes of its entries.
+    private static byte[] PackOf(byte[] data, byte[] index, long raw)
+    {
+        byte[] header = new byte[PackFormatHeader];
+        "WPAK"u8.CopyTo(header);
+        BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(4), PackFormat.Version);
+        BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(16), PackFormatHeader + data.Length);
+        BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(24), index.Length);
+        BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(32), raw);
+        return [.. header, .. data, .. index];
+    }
+
+    [Theory]
+    [InlineData(int.MaxValue)]
+    [InlineData(1_500_000_000)]
+    [InlineData(-1)]
+    public void ASmallPackThatClaimsToHoldGigabytesIsRefusedWithoutTheMemory(long claimed)
+    {
+        using var folder = new TempFolder();
+        string path = Path.Combine(folder.Root, "small.wpak");
+        byte[] frame = FrameThatClaims(claimed);
+        File.WriteAllBytes(path, PackOf([], frame, claimed));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<IOException>(() => PackSource.Open(path));
+
+        byte[] index = PackIndex.Write([new PackEntry("a", EntryFlags.Compressed, PackFormatHeader, frame.Length, Math.Max(claimed, 0), new byte[16])]);
+        File.WriteAllBytes(path, PackOf(frame, PackFormat.Compress(index, 3), index.Length));
+        using (var pack = PackSource.Open(path))
+        {
+            Assert.Contains("'a' is damaged", Assert.Throws<IOException>(() => pack.ReadAllBytes("a")).Message, StringComparison.Ordinal);
+        }
+
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 5_000_000);
+    }
+
+    [Fact]
+    public void AFileOfOneByteOverAndOverComesBack()
+    {
+        using var folder = new TempFolder();
+        string path = Write(folder, "zeros.wpak", new PackWriterOptions { CompressionLevel = 19 }, ("zeros.bin", new byte[64 * 1024 * 1024]));
+        Assert.True(new FileInfo(path).Length < 64 * 1024);
+        using var pack = PackSource.Open(path);
+        Assert.Equal(64 * 1024 * 1024, pack.ReadAllBytes("zeros.bin").Length);
+    }
 
     [Fact]
     public void ACutOffOrForeignFileIsNotAPack()
