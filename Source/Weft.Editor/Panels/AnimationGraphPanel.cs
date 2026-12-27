@@ -60,7 +60,7 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
                 Ui.Text(FieldLabels.Humanize(prop.Name));
                 string value = prop.Value;
                 ImGui.SetNextItemWidth(-1f);
-                if (Gui.InputText($"##{node.Id}_{prop.Name}", ref value, capacity: 4096))
+                if (Gui.InputText($"##{node.Id}_{prop.Name}", ref value))
                 {
                     model.SetProperty(node.Id, GraphProperty.Text(prop.Name, value), merge: true);
                 }

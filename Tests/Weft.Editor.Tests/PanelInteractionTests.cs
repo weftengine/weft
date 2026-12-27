@@ -1,0 +1,105 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Weft.Content.Materials;
+using Weft.Core.Assets;
+using Weft.Core.Logging;
+using Weft.DevTools;
+using Weft.Editor.Editing;
+using Weft.Editor.Graphs;
+using Weft.Editor.Panels;
+using Weft.Native.CImGui;
+using Weft.Native.ImNodes;
+using Weft.Native.Tests;
+using Weft.Reflection;
+using Weft.UI;
+using Xunit;
+
+namespace Weft.Editor.Tests;
+
+/// <summary>Panels drawn headless and used with a mouse and a keyboard the test moves: what depends on the state ImGui keeps from one frame to the next.</summary>
+[Collection("editor")]
+public sealed unsafe class PanelInteractionTests : IDisposable
+{
+    private readonly ImGuiHost _host;
+    private readonly ProjectRig _rig = new();
+    private readonly EditorContext _context;
+    private readonly EditorLog _log = new() { EchoToConsole = false };
+
+    public PanelInteractionTests()
+    {
+        NativeRequirements.Require(typeof(ImGui).Assembly, "cimgui");
+        _host = new ImGuiHost();
+        _context = new EditorContext(_rig.Project, new EditorCamera(), _log, _host) { Clipboard = new MemoryClipboard() };
+    }
+
+    public void Dispose()
+    {
+        _rig.Dispose();
+        _host.Dispose();
+    }
+
+    private void Frame(Action draw)
+    {
+        _host.BeginFrame(800, 600, 1f, 1f / 60f);
+        ImGui.SetNextWindowPos(new ImVec2(), ImGuiCond.Always, new ImVec2());
+        ImGui.SetNextWindowSize(new ImVec2 { X = 500, Y = 400 }, ImGuiCond.Always);
+        draw();
+        _host.EndFrame();
+    }
+
+    private void Click(Action draw, float x, float y)
+    {
+        ImGui.ImGuiIOAddMousePosEvent(_host.IO, x, y);
+        Frame(draw);
+        Button(true, draw);
+        Button(false, draw);
+    }
+
+    private void Button(bool down, Action draw)
+    {
+        ImGui.ImGuiIOAddMouseButtonEvent(_host.IO, 0, down);
+        Frame(draw);
+        Frame(draw);
+    }
+
+    private void Type(string text, Action draw)
+    {
+        fixed (byte* bytes = Weft.Interop.Utf8.ToZeroTerminated(text))
+        {
+            ImGui.ImGuiIOAddInputCharactersUTF8(_host.IO, bytes);
+        }
+
+        Frame(draw);
+        Frame(draw);
+    }
+
+    private void Press(ImGuiKey key, Action draw)
+    {
+        ImGui.ImGuiIOAddKeyEvent(_host.IO, key, true);
+        Frame(draw);
+        ImGui.ImGuiIOAddKeyEvent(_host.IO, key, false);
+        Frame(draw);
+    }
+
+    [Fact]
+    public void ALongTextIsEditedWholeInATextField()
+    {
+        string path = "/home/someone/" + string.Concat(Enumerable.Repeat("a folder with a long name/", 20)) + "é.png";
+        string value = path;
+        void Draw()
+        {
+            _ = Ui.Begin("Window");
+            _ = Gui.InputText("Path", ref value, ImGuiInputTextFlags.EnterReturnsTrue);
+            Ui.End();
+        }
+
+        Frame(Draw);
+        Click(Draw, 40, 30);
+        Assert.Equal(path, value);          // being edited is enough for the value to be taken from the field
+        Press(ImGuiKey.ImGuiKeyEnd, Draw);
+        Type("x", Draw);
+        Assert.Equal(path + "x", value);
+    }
+}

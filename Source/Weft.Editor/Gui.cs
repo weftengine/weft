@@ -89,11 +89,13 @@ public static unsafe class Gui
 
     public static void TreePop() => ImGui.TreePop();
 
-    /// <summary>A text field that edits <paramref name="value"/> (up to <paramref name="capacity"/> bytes of UTF-8). True when it changed.</summary>
-    public static bool InputText(string label, ref string value, ImGuiInputTextFlags flags = ImGuiInputTextFlags.None, int capacity = 512, string? hint = null)
+    /// <summary>A text field that edits <paramref name="value"/>, however long it is. True when it changed.</summary>
+    public static bool InputText(string label, ref string value, ImGuiInputTextFlags flags = ImGuiInputTextFlags.None, string? hint = null)
     {
+        // Room for the text and for what is typed or pasted into it in this frame.
+        int capacity = Encoding.UTF8.GetByteCount(value) + 4096;
         byte[] buffer = new byte[capacity];
-        Encoding.UTF8.GetBytes(value, 0, Math.Min(value.Length, capacity / 4), buffer, 0);
+        Encoding.UTF8.GetBytes(value, 0, value.Length, buffer, 0);
         bool changed;
         fixed (byte* text = Utf8.ToZeroTerminated(label))
         fixed (byte* data = buffer)

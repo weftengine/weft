@@ -1449,7 +1449,7 @@ public static unsafe class EditorApp
                 Ui.Text("Port");
                 Gui.SameLine();
                 ImGui.SetNextItemWidth(Gui.Scaled(70f));
-                if (Gui.InputText("##debug_port", ref _portText, ImGuiInputTextFlags.CharsDecimal, 32) && int.TryParse(_portText, out int port) && port is >= 1 and <= 65535)
+                if (Gui.InputText("##debug_port", ref _portText, ImGuiInputTextFlags.CharsDecimal) && int.TryParse(_portText, out int port) && port is >= 1 and <= 65535)
                 {
                     debugging.Port = port;
                 }
