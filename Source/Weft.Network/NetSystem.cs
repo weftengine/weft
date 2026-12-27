@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -38,7 +39,7 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
     private AnHost* _host;
     private uint _listenSocket;
     private bool _initialized;
-    private INetConnectionHandler? _incoming;
+    private INetConnectionHandler? _listenOwner; // the part of the engine that listens; null for the game itself
 
     /// <summary>Starts the library. If it cannot be started the system is inactive, <see cref="Status"/> says why, and the reason is logged once.</summary>
     public NetSystem(NetOptions? options = null)
@@ -138,17 +139,26 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
 
     /// <summary>
     /// Listens on a UDP port, for IPv4 and IPv6 (0: any free port). Returns the port, or 0 if it could not be opened (it is in use, or the system is inactive). One port at a time: listening again
-    /// closes the first (its connections stay).
+    /// closes the first, which ends the connections that came in through it (see <see cref="StopListening()"/>). 0 also while the game hosts a replication session, which has the port.
     /// </summary>
     [Method]
-    public int Listen(int port = 0)
+    public int Listen(int port = 0) => Listen(port, null);
+
+    /// <summary>Listens like <see cref="Listen(int)"/> for an owner inside the engine: the connections that come in are its, and the signals of this system do not see them. Null: for the game itself.</summary>
+    internal int Listen(int port, INetConnectionHandler? owner)
     {
         if (!IsActive || port < 0 || port > ushort.MaxValue)
         {
             return 0;
         }
 
-        StopListening();
+        if (_listenSocket != 0 && _listenOwner != owner && _listenOwner is not { NeedsPort: false })
+        {
+            Log.Warn("Network", _listenOwner is null ? "The game listens on a port already (net:listen): stop that first." : "The replication session has the port: leave it first.");
+            return 0;
+        }
+
+        CloseListenSocket();
         ushort bound = 0;
         uint socket = 0;
         if (port != 0)
@@ -171,6 +181,7 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
         }
 
         _listenSocket = socket;
+        _listenOwner = owner;
         ListeningPort = bound;
         return bound;
     }
@@ -191,27 +202,36 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
         }
     }
 
-    /// <summary>Listens like <see cref="Listen"/> for an owner inside the engine: the connections that come in are its, and the signals of this system do not see them.</summary>
-    internal int Listen(int port, INetConnectionHandler handler)
-    {
-        int bound = Listen(port);
-        _incoming = bound == 0 ? null : handler;
-        return bound;
-    }
-
     /// <summary>
-    /// Stops accepting new connections. GameNetworkingSockets ends the connections that came in through a listen socket (without telling the other side, which finds out by its timeout) when the socket is closed:
-    /// close those first, and let a moment go before this when the other side should hear why.
+    /// Stops accepting new connections. GameNetworkingSockets ends the connections that came in through a listen socket when the socket is closed: they get <see cref="Disconnected"/> here, and the other side,
+    /// which is not told, finds out by its timeout. Close those first, and let a moment go before this when the other side should hear why. Does nothing to the port of a replication session.
     /// </summary>
     [Method]
-    public void StopListening()
+    public void StopListening() => StopListening(null);
+
+    /// <summary>Stops listening when it is <paramref name="owner"/> that listens.</summary>
+    internal void StopListening(INetConnectionHandler? owner)
     {
-        if (_listenSocket != 0 && _host != null)
+        if (_listenOwner == owner)
         {
-            NetApi.CloseListen(_host, _listenSocket);
-            _listenSocket = 0;
-            ListeningPort = 0;
-            _incoming = null;
+            CloseListenSocket();
+        }
+    }
+
+    private void CloseListenSocket()
+    {
+        if (_listenSocket == 0 || _host == null)
+        {
+            return;
+        }
+
+        NetApi.CloseListen(_host, _listenSocket);
+        _listenSocket = 0;
+        _listenOwner = null;
+        ListeningPort = 0;
+        foreach (NetConnection connection in _connections.Values.Where(static c => c.IsIncoming).ToArray())
+        {
+            Ended(connection, "The port was closed.", 0);
         }
     }
 
@@ -380,7 +400,7 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
             {
                 string address = Utf8.FromPointer(e.Address) ?? "";
                 connection = Track(e.Connection, address, incoming: true);
-                connection.Handler = _incoming;
+                connection.Handler = _listenOwner;
                 if (connection.Handler is { } owner)
                 {
                     owner.ConnectionRequested(connection, address);
@@ -442,28 +462,33 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
             case AnEventType.Disconnected:
                 if (connection is not null)
                 {
-                    connection.State = NetState.Closed;
-                    if (connection.Handler is { } owner)
-                    {
-                        owner.Disconnected(connection, Utf8.FromPointer(e.Debug) ?? "", e.Reason);
-                    }
-                    else
-                    {
-                        Disconnected.Emit(connection, Utf8.FromPointer(e.Debug) ?? "", e.Reason);
-                    }
-
-                    Forget(connection);
+                    Ended(connection, Utf8.FromPointer(e.Debug) ?? "", e.Reason);
                 }
 
                 break;
         }
     }
 
+    private void Ended(NetConnection connection, string reason, int code)
+    {
+        Forget(connection);
+        if (connection.Handler is { } owner)
+        {
+            owner.Disconnected(connection, reason, code);
+        }
+        else
+        {
+            Disconnected.Emit(connection, reason, code);
+        }
+    }
+
     private void Forget(NetConnection connection)
     {
         connection.State = NetState.Closed;
-        _connections.Remove(connection.Id);
-        _closed.Add(connection);
+        if (_connections.Remove(connection.Id))
+        {
+            _closed.Add(connection);
+        }
     }
 
     internal void Closed(NetConnection connection)

@@ -189,6 +189,28 @@ public sealed class NetTests : IDisposable
         Assert.Equal(NetState.Closed, client.State);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClosingThePortEndsTheConnectionsThatCameInThroughIt(bool byListeningAgain)
+    {
+        (_, NetConnection server) = Connect();
+        NetConnection? ended = null;
+        _server.Disconnected.Connect((c, _, _) => ended = c);
+
+        if (byListeningAgain)
+        {
+            Assert.NotEqual(0, _server.Listen());
+        }
+        else
+        {
+            _server.StopListening();
+        }
+
+        Assert.Same(server, ended);
+        Assert.Equal(NetState.Closed, server.State);
+    }
+
     [Fact]
     public void ANoOneListeningIsATimeoutOrAReset()
     {

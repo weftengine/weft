@@ -275,7 +275,7 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
         if (_listenUntil != 0 && System.Diagnostics.Stopwatch.GetTimestamp() >= _listenUntil)
         {
             _listenUntil = 0;
-            _net.StopListening();
+            _net.StopListening(this);
         }
 
         while (_events.Count > 0)
@@ -331,6 +331,8 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
 
     // ---- The connections' events ---------------------------------------------------------------------------------------------------
 
+    bool INetConnectionHandler.NeedsPort => _mode == Mode.Server;
+
     void INetConnectionHandler.ConnectionRequested(NetConnection connection, string address)
     {
         if (_mode != Mode.Server)
@@ -370,7 +372,7 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
         if (_listenUntil != 0)
         {
             _listenUntil = 0;
-            _net.StopListening();
+            _net.StopListening(this);
         }
 
         UninstallServer();

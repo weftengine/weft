@@ -23,6 +23,9 @@ public enum NetState : byte
 /// <summary>An owner of connections inside the engine, which takes the events of its connections in place of the signals of <see cref="NetSystem"/>: they are for the game's own use of <c>net</c>.</summary>
 internal interface INetConnectionHandler
 {
+    /// <summary>Whether the port it listens on is still in use: one that only waits for its last messages to get out gives it up to who asks.</summary>
+    bool NeedsPort { get; }
+
     /// <summary>A connection was requested on the port that is being listened on; <see cref="NetConnection.Refuse"/> turns it down.</summary>
     void ConnectionRequested(NetConnection connection, string address);
 

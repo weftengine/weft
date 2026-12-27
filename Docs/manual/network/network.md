@@ -38,8 +38,8 @@ local client = net:connect("127.0.0.1:" .. port)
 
 | Method / Property / Signal | Description |
 | --- | --- |
-| `net:listen(port)` | Listens on a UDP port (`0` = ephemeral port `>= 49152`). Returns port, or `0` if busy. One listen port at a time. |
-| `net:stop_listening()` | Stops listening and drops accepted connections immediately. |
+| `net:listen(port)` | Listens on a UDP port (`0` = ephemeral port `>= 49152`). Returns port, or `0` if busy. One listen port at a time: listening again closes the first, as `stop_listening` does. `0` also while a [replication](replication.md) session hosts, which has the port. |
+| `net:stop_listening()` | Stops listening and drops accepted connections immediately (`disconnected` fires for each; the other side finds out by its timeout). Leaves the port of a replication session alone. |
 | `net.listening_port`, `net.is_active` | Active listen port and library availability flag. |
 | `net:connect(address)` | Connects to `ip:port` or `"[::1]:port"` (hostnames resolve synchronously). Returns a `NetConnection` or `nil`. Times out after 10 s. |
 | `net:simulate(lag_ms, loss)` | Adds outbound latency (ms) and packet drop fraction (`0`–`1`) process-wide (`0, 0` disables). |

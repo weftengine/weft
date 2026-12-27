@@ -312,6 +312,43 @@ public sealed class ReplicationTests : IDisposable
     }
 
     [Fact]
+    public void ThePortOfASessionIsNotClosedByTheGamesOwnUseOfTheNetwork()
+    {
+        Program server = Make();
+        Program client = Make();
+        Connect(server, client);
+        int port = server.Net.ListeningPort;
+
+        server.Net.StopListening();
+        Assert.Equal(0, server.Net.Listen());
+
+        Assert.Equal(port, server.Net.ListeningPort);
+        Entity entity = server.Spawn(Double3.Zero);
+        Pump(() => !client.Find(server.NetIdOf(entity)).IsNull, With(server, client));
+    }
+
+    [Fact]
+    public void ASessionDoesNotTakeOrCloseThePortTheGameListensOn()
+    {
+        Program server = Make();
+        Assert.NotEqual(0, server.Replication.Host());
+        server.Replication.Leave();
+
+        // The session's port stays open for three seconds, for its goodbyes: the game may have one of its own meanwhile, and that one is not closed when they are over.
+        int port = server.Net.Listen();
+        Assert.NotEqual(0, port);
+        Assert.Equal(0, server.Replication.Host());
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (clock.Elapsed.TotalSeconds < 3.5)
+        {
+            server.Step(1f / 60);
+            System.Threading.Thread.Sleep(20);
+        }
+
+        Assert.Equal(port, server.Net.ListeningPort);
+    }
+
+    [Fact]
     public void AClientOfAnotherGameVersionIsRefusedWithTheVersions()
     {
         Program server = Make(gameVersion: "1.2.0");

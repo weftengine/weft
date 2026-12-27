@@ -24,7 +24,7 @@ replication:join("192.168.1.20:27020")
 
 | Property / Call | Description |
 | --- | --- |
-| `replication:host(port)` | Starts hosting (`0` = free port). Returns bound port, or `0` on failure. |
+| `replication:host(port)` | Starts hosting (`0` = free port). Returns bound port, or `0` on failure (also while the game itself listens with `net:listen`). |
 | `replication:join(address)` | Connects to `host:port`. Returns `false` if address is invalid. |
 | `replication:leave()` | Ends the session (clients destroy replicated entities; server keeps its world). |
 | `is_server`, `is_client`, `local_number` | Role flags and peer number (`0` = server; clients = `1, 2, ...`). |
