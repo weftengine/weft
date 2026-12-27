@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
+using System.Threading;
 using Weft.Reflection;
 
 namespace Weft.Editor.Editing;
@@ -65,10 +67,7 @@ public static unsafe class FieldCodec
             case FieldKind.Vector3: return [((float*)at)[0], ((float*)at)[1], ((float*)at)[2]];
             case FieldKind.Double3: return [((double*)at)[0], ((double*)at)[1], ((double*)at)[2]];
             case FieldKind.Entity: return [*(ulong*)at];
-            case FieldKind.Quaternion:
-                var q = new Quaternion(((float*)at)[0], ((float*)at)[1], ((float*)at)[2], ((float*)at)[3]);
-                (float pitch, float yaw, float roll) = ToEuler(q);
-                return [pitch * Degrees, yaw * Degrees, roll * Degrees];
+            case FieldKind.Quaternion: return AnglesOf(new Quaternion(((float*)at)[0], ((float*)at)[1], ((float*)at)[2], ((float*)at)[3]));
             default:
                 throw new ArgumentOutOfRangeException(nameof(kind));
         }
@@ -109,7 +108,7 @@ public static unsafe class FieldCodec
                 break;
             case FieldKind.Entity: *(ulong*)at = (ulong)Clamp(v, 0, ulong.MaxValue); break;
             case FieldKind.Quaternion:
-                Quaternion q = FromEuler((float)(values[0] / Degrees), (float)(values[1] / Degrees), (float)(values[2] / Degrees));
+                Quaternion q = FromAngles(values);
                 ((float*)at)[0] = q.X;
                 ((float*)at)[1] = q.Y;
                 ((float*)at)[2] = q.Z;
@@ -123,6 +122,50 @@ public static unsafe class FieldCodec
     private const double Degrees = 180.0 / Math.PI;
 
     private static double Clamp(double value, double min, double max) => double.IsNaN(value) ? 0 : Math.Round(Math.Clamp(value, min, max));
+
+    // The angles that rotations were made from by an edit. A rotation has more than one set of angles (a pitch past 90 degrees is also a smaller one with yaw and roll turned around), and the one that is worked out from
+    // it is not always the one that was typed or dragged to: the next frame of a drag would go on from other numbers. The latest ones, for as many entities as are edited at once; the oldest go first.
+    private const int MaxRemembered = 4096;
+    private static readonly Lock s_lock = new();
+    private static readonly Dictionary<Quaternion, (double Pitch, double Yaw, double Roll)> s_angles = [];
+    private static readonly Queue<Quaternion> s_order = new();
+
+    /// <summary>The pitch, yaw and roll of <paramref name="q"/> in degrees: the ones <see cref="FromAngles"/> made it from, when it did, and otherwise the ones <see cref="ToEuler"/> works out.</summary>
+    public static double[] AnglesOf(Quaternion q)
+    {
+        lock (s_lock)
+        {
+            if (s_angles.TryGetValue(q, out (double Pitch, double Yaw, double Roll) known))
+            {
+                return [known.Pitch, known.Yaw, known.Roll];
+            }
+        }
+
+        (float pitch, float yaw, float roll) = ToEuler(q);
+        return [pitch * Degrees, yaw * Degrees, roll * Degrees];
+    }
+
+    /// <summary>The rotation of a pitch, yaw and roll in degrees; <see cref="AnglesOf"/> gives the same three back for it, however far past a turn they are.</summary>
+    public static Quaternion FromAngles(ReadOnlySpan<double> degrees)
+    {
+        Quaternion q = FromEuler((float)(degrees[0] / Degrees), (float)(degrees[1] / Degrees), (float)(degrees[2] / Degrees));
+        lock (s_lock)
+        {
+            if (!s_angles.ContainsKey(q))
+            {
+                if (s_order.Count >= MaxRemembered)
+                {
+                    s_angles.Remove(s_order.Dequeue());
+                }
+
+                s_order.Enqueue(q);
+            }
+
+            s_angles[q] = (degrees[0], degrees[1], degrees[2]);
+        }
+
+        return q;
+    }
 
     /// <summary>A rotation from pitch (about X), yaw (about Y) and roll (about Z) in radians: yaw first, then pitch, then roll, as <see cref="Quaternion.CreateFromYawPitchRoll"/> does.</summary>
     public static Quaternion FromEuler(float pitch, float yaw, float roll) => Quaternion.CreateFromYawPitchRoll(yaw, pitch, roll);

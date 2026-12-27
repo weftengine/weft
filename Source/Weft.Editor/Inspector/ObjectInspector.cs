@@ -387,12 +387,10 @@ public sealed class ObjectInspector
                 return moved;
 
             case ValueKind.Quaternion:
-                (float pitch, float yaw, float roll) = FieldCodec.ToEuler(value.ToQuaternion());
-                const double Degrees = 180.0 / Math.PI;
-                Span<double> angles = [pitch * Degrees, yaw * Degrees, roll * Degrees];
+                double[] angles = FieldCodec.AnglesOf(value.ToQuaternion());
                 bool turned = ui.Drag(label, angles, meta is { Step: > 0 } ? meta.Step : 0.5, double.NaN, double.NaN, "%.1f deg", false);
                 gesture.Note(ui);
-                edited = Value.Quat(FieldCodec.FromEuler((float)(angles[0] / Degrees), (float)(angles[1] / Degrees), (float)(angles[2] / Degrees)));
+                edited = Value.Quat(FieldCodec.FromAngles(angles));
                 return turned;
 
             case ValueKind.Enum:

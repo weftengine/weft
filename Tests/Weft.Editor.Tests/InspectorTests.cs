@@ -521,6 +521,36 @@ public sealed class InspectorTests
     }
 
     [Fact]
+    public void APitchCanBeDraggedPast90DegreesAndYawAndRollStay()
+    {
+        using var rig = new InspectorRig();
+        Entity entity = rig.MakeLight("a", 1, 1);
+        Entity id = rig.World.Component<Transform>();
+        ComponentInfo info = rig.World.GetComponentInfo(id)!;
+        rig.World.Set(entity, Transform.Identity);
+        rig.Select([entity]);
+        double[] angles = [80, 30, 20];
+        for (int frame = 0; frame < 60; frame++)
+        {
+            rig.Ui.DragTo["Rotation"] = [.. angles];
+            rig.DrawKeeping(entity, info: info, id: id);
+            rig.Ui.NextFrame();
+            rig.DrawKeeping(entity, info: info, id: id);
+            angles = [.. rig.Ui.Single("drag", "Rotation").Numbers!];         // what the next frame of the drag goes on from
+            rig.Ui.NextFrame();
+            Assert.Equal([80 + (0.5 * frame), 30, 20], angles);
+            angles[0] += 0.5;
+        }
+
+        Quaternion rotation = rig.World.Get<Transform>(entity).Rotation;
+        Assert.True(Math.Abs(Quaternion.Dot(rotation, Quaternion.CreateFromYawPitchRoll(30 * MathF.PI / 180, 109.5f * MathF.PI / 180, 20 * MathF.PI / 180))) > 0.99999f);
+
+        rig.World.Set(entity, Transform.Identity with { Rotation = Quaternion.CreateFromYawPitchRoll(0.5f, 0.25f, 0) });       // turned by something else: its own angles
+        rig.DrawKeeping(entity, info: info, id: id);
+        Assert.Equal(0.25 * 180 / Math.PI, rig.Ui.Single("drag", "Rotation").Numbers![0], 3);
+    }
+
+    [Fact]
     public void PickingAMemberOfAMixedEnumSetsItOnEveryEntity()
     {
         using var rig = new InspectorRig();
