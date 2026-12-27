@@ -41,6 +41,6 @@ Set `WEFT_PACK_KEY` to a 64-character hex string (32 bytes) to encrypt packs; om
 - **Development vs exported builds:** Development tools (`--game`, editor, `--pack`, `--export`) read `WEFT_PACK_KEY` from the environment. `--export` masks and embeds the key directly into the exported executable, which reads the embedded key first (ignoring environment overrides).
 
 !!! warning "Obfuscation, not copy protection"
-    Because a shipped executable must open its own packs, the embedded key can be extracted by a determined user from the binary or process memory. Encryption deters casual unpacking and detects tampered packs; use a unique key per game and do not treat it as DRM.
+    Because a shipped executable must open its own packs, the embedded key can be extracted by a determined user from the binary or process memory. Encryption deters casual unpacking, and a file that was changed inside an encrypted pack is an error when it is read. It does not keep other content out: a game with a key also mounts plain packs, so one that is added to `data/` overrides yours. Use a unique key per game and do not treat it as DRM.
 
 **From C\#:** [Packs from C\#](../../engine/hosting/content.md#packs).
