@@ -32,10 +32,10 @@ function runtimeArguments(config) {
 }
 
 /**
- * Starts the game of a launch configuration and resolves with the game and the port its debugger listens on, once the game has said so in its log. The log is what is waited for, and not a connection to the port:
- * the debugger serves one client at a time, and a probe that connects would take the place of the real one.
+ * Starts the game of a launch configuration and resolves with the port its debugger listens on, once the game has said so in its log. The log is what is waited for, and not a connection to the port:
+ * the debugger serves one client at a time, and a probe that connects would take the place of the real one. onStarted gets the process at once: the session can end while the game still starts.
  */
-function startGame(config, output) {
+function startGame(config, output, onStarted) {
     const settings = vscode.workspace.getConfiguration("weft");
     const program = config.runtime || settings.get("runtimePath") || "Weft.Runtime";
     const args = runtimeArguments(config);
@@ -43,6 +43,7 @@ function startGame(config, output) {
 
     return new Promise((resolve, reject) => {
         const child = childProcess.spawn(program, args, { cwd: config.cwd || config.game, stdio: ["ignore", "pipe", "pipe"] });
+        onStarted(child);
         let settled = false;
         let pending = "";
         const finish = (action, value) => {
@@ -63,7 +64,7 @@ function startGame(config, output) {
             pending = (pending + text).slice(-2000);
             const listening = /Luau debugger listening on 127\.0\.0\.1:(\d+)/.exec(pending);
             if (listening) {
-                finish(resolve, { child, port: Number(listening[1]) });
+                finish(resolve, Number(listening[1]));
             }
         };
         child.stdout.on("data", read);
@@ -109,8 +110,7 @@ class WeftDebugAdapterFactory {
         const config = session.configuration;
         if (config.request === "launch") {
             config.game = path.resolve(config.game);
-            const { child, port } = await startGame(config, this.output);
-            games.set(session.id, child);
+            const port = await startGame(config, this.output, (child) => games.set(session.id, child));
             return new vscode.DebugAdapterServer(port, "127.0.0.1");
         }
         return new vscode.DebugAdapterServer(config.port, config.host || "127.0.0.1");
