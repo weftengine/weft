@@ -85,6 +85,21 @@ public class RuntimeFolderTests
     }
 
     [Fact]
+    public void ARuntimeWithoutCompiledShadersIsRefused()
+    {
+        // What a bare `dotnet publish` makes: the sources are there, and a game could not draw anything with it.
+        using var scratch = new Scratch();
+        var target = new ExportTarget("linux", "x64");
+        string folder = FakeRuntime.Make(scratch, target);
+        Assert.Equal(folder, RuntimeFolder.Resolve(folder, target));
+
+        File.Delete(Path.Combine(folder, "Shaders", "imported", "x.spv"));
+        Assert.Contains("no compiled shaders", Assert.Throws<ExportException>(() => RuntimeFolder.Resolve(folder, target)).Message, StringComparison.Ordinal);
+        Directory.Delete(Path.Combine(folder, "Shaders", "imported"));
+        Assert.Contains("no compiled shaders", Assert.Throws<ExportException>(() => RuntimeFolder.Resolve(folder, target)).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AFolderWithoutTheProgramOrNoFolderIsRefused()
     {
         using var scratch = new Scratch();

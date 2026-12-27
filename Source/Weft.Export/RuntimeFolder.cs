@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.IO;
+using System.Linq;
 using Weft.Content.Assets;
 using Weft.Content.Packages;
 
@@ -18,7 +19,7 @@ public static class RuntimeFolder
     /// <summary>
     /// The runtime folder to export <paramref name="target"/> from: <paramref name="given"/> (<c>--runtime</c>); else the one that <see cref="Find()"/> finds. Checked to be published for <paramref name="target"/>.
     /// </summary>
-    /// <exception cref="ExportException">There is no runtime folder, or it is for another platform.</exception>
+    /// <exception cref="ExportException">There is no runtime folder, it is for another platform, or it has no compiled shaders.</exception>
     public static string Resolve(string? given, ExportTarget target)
     {
         string? folder = given is not null ? Path.GetFullPath(given) : Find();
@@ -46,6 +47,13 @@ public static class RuntimeFolder
         if (found != target)
         {
             throw new ExportException($"{folder} holds a {found.Rid} runtime; --target {target.Rid} needs one published for {target.Rid} (the runtime folder of the engine's release weft-<version>-{target.Rid}, or ./build.sh aot on that operating system), passed with --runtime <dir>.");
+        }
+
+        // A game has no shader compiler: without these it starts and cannot draw anything.
+        string shaders = Path.Combine(folder, "Shaders", "imported");
+        if (!Directory.Exists(shaders) || !Directory.EnumerateFiles(shaders, "*", SearchOption.AllDirectories).Any())
+        {
+            throw new ExportException($"{folder} has no compiled shaders (Shaders/imported): publish the runtime with ./build.sh aot, which compiles them, not with dotnet publish alone.");
         }
 
         return folder;

@@ -7,7 +7,7 @@
 #   ./build.sh test-shipped [--render [device]]   test the runtime that aot published and a game exported with it (Tests/shipped-game.sh), as CI does
 #   ./build.sh dist       make the archive of a release for this platform (the editor with .NET beside it, the runtime that aot published, the licenses) in Bin/dist
 #   ./build.sh test-dist  test that archive, unpacked and without .NET (Tests/release-archive.sh), as CI does
-#   ./build.sh aot-viewer publish the Viewer sample (Samples/Viewer) the same way: a sample, run by hand, never by CI
+#   ./build.sh aot-viewer publish the Viewer sample (Samples/Viewer) the same way (after ./build.sh aot, whose runtime compiles its shaders): a sample, run by hand, never by CI
 #   ./build.sh bench [filter]  run the BenchmarkDotNet measurements in Samples/Benchmarks (Release; e.g. `bench '*Culling*'`): a sample, run by hand
 #   ./build.sh docs [serve|check]   build the API reference (DocFX for C#, the runtime for Luau), then Docs/ with mkdocs --strict into Bin/site; `check` only checks the headings
 #   ./build.sh pack <folder> <out.wpak> [...]   pack a folder with Weft.Runtime --pack (this wrapper loads .env, so WEFT_PACK_KEY applies)
@@ -24,14 +24,8 @@ case "${1:-build}" in
   build) dotnet build Weft.slnx -c Debug ;;
   test)  dotnet test --solution Weft.slnx -c Debug ;;
   native) cmake -S Native -B Bin/native-build -G Ninja && cmake --build Bin/native-build ;;
-  aot)   dotnet publish Source/Weft.Runtime -c Release -p:PublishAot=true -o Bin/publish/runtime
-         # A shipped program loads compiled shaders and never needs the Slang compiler: cook them with the runtime we just built.
-         Bin/publish/runtime/Weft.Runtime --import Bin/publish/runtime/Shaders ;;
   test-shipped) shift; Tests/shipped-game.sh ${1+"$@"} ;;
   test-dist) Tests/release-archive.sh ;;
-  aot-viewer) dotnet publish Samples/Viewer -c Release -p:PublishAot=true -o Bin/publish/viewer
-         # Cooked by the published runtime (build it first with ./build.sh aot).
-         Bin/publish/runtime/Weft.Runtime --import Bin/publish/viewer/Shaders ;;
   bench) shift; filter="*"; if [ $# -gt 0 ]; then filter="$1"; shift; fi
          dotnet run --project Samples/Benchmarks -c Release -- --filter "$filter" --artifacts Bin/benchmarks "$@" ;;
   pack)  shift; dotnet run --project Source/Weft.Runtime -c Release -- --pack "$@" ;;

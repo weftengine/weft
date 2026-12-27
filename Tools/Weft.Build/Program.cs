@@ -10,6 +10,8 @@ switch (args.Length > 0 ? args[0] : "")
         return BindingsCommand.Run(root, args[1..]);
     case "sdk":
         return Weft.Build.SdkCommand.Run(root, args[1..]);
+    case "aot" or "aot-viewer":
+        return Weft.Build.AotCommand.Run(root, args[0] == "aot-viewer", args[1..]);
     case "docs":
         return Weft.Build.DocsCommand.Run(root, args[1..]);
     case "dist":
@@ -17,7 +19,7 @@ switch (args.Length > 0 ? args[0] : "")
     case "version":
         return Weft.Build.VersionCommand.Run(root, args[1..]);
     default:
-        Console.Error.WriteLine($"Unknown command: {string.Join(' ', args)}\nCommands: bindings [library…], sdk steam <archive>, docs [serve|check], dist, version [check | due]");
+        Console.Error.WriteLine($"Unknown command: {string.Join(' ', args)}\nCommands: bindings [library…], sdk steam <archive>, docs [serve|check], aot, aot-viewer, dist, version [check | due]");
         return 1;
 }
 

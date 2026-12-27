@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO;
 using System.IO.Compression;
@@ -58,7 +57,7 @@ public static class DistCommand
         string folder = Path.Combine(dist, name);
         string editor = Path.Combine(folder, "editor");
         Directory.CreateDirectory(folder);
-        Dotnet(root, "publish", "Source/Weft.Editor", "-c", "Release", "-r", rid, "--self-contained", "-o", editor);
+        Tool.Run(root, "dotnet", "publish", "Source/Weft.Editor", "-c", "Release", "-r", rid, "--self-contained", "-o", editor);
 
         // The same shaders, compiled: the editor starts without compiling them.
         Copy(Path.Combine(runtime, "Shaders"), Path.Combine(editor, "Shaders"), static _ => true);
@@ -151,16 +150,6 @@ public static class DistCommand
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 File.Copy(file, target, overwrite: true);
             }
-        }
-    }
-
-    private static void Dotnet(string root, params string[] arguments)
-    {
-        using Process process = Process.Start(new ProcessStartInfo("dotnet", arguments) { WorkingDirectory = root }) ?? throw new IOException("Could not start dotnet");
-        process.WaitForExit();
-        if (process.ExitCode != 0)
-        {
-            throw new IOException($"dotnet {string.Join(' ', arguments)} failed");
         }
     }
 }
