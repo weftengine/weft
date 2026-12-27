@@ -106,6 +106,15 @@ public sealed class AnimationPose
         }
     }
 
+    /// <summary>The same for joint <paramref name="joint"/> and those above it alone: the other matrices are left as they are.</summary>
+    internal void ComputeWorldMatrices(SkinData skin, Span<Matrix4x4> worldMatrices, int joint)
+    {
+        int n = skin.Joints.Length;
+        Span<byte> state = n <= 256 ? stackalloc byte[n] : new byte[n];
+        state.Clear();
+        ComputeWorldMatrix(joint, skin, worldMatrices, state);
+    }
+
     /// <summary>Copies the joint transforms and the morph weights of <paramref name="other"/> (the same skin) into this pose.</summary>
     public void CopyFrom(AnimationPose other)
     {

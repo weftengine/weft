@@ -42,7 +42,8 @@ public static class IkSolver
 
     /// <summary>
     /// Solves two-bone analytical IK for <paramref name="rootIndex"/> -> <paramref name="midIndex"/> -> <paramref name="tipIndex"/>
-    /// toward <paramref name="targetPosition"/> with pole hint <paramref name="polePosition"/>.
+    /// toward <paramref name="targetPosition"/> with pole hint <paramref name="polePosition"/>. The middle joint is below the root and the tip below the middle; joints between them (the twist bones of a rig) keep their local
+    /// transforms and go with the bone they are in. False, and the pose as it was, when the joints are not such a chain or the bones have no length.
     /// </summary>
     public static bool SolveTwoBone(
         AnimationPose pose,
@@ -63,7 +64,7 @@ public static class IkSolver
             return false;
         }
 
-        if (skin.Joints[midIndex].ParentIndex != rootIndex || skin.Joints[tipIndex].ParentIndex != midIndex)
+        if (!IsChain(skin, rootIndex, midIndex, tipIndex))
         {
             return false;
         }
@@ -80,7 +81,7 @@ public static class IkSolver
         }
 
         Span<Matrix4x4> world = n <= 256 ? stackalloc Matrix4x4[n] : new Matrix4x4[n];
-        pose.ComputeWorldMatrices(skin, world);
+        pose.ComputeWorldMatrices(skin, world, tipIndex);
 
         Vector3 a = world[rootIndex].Translation;
         Vector3 b = world[midIndex].Translation;
@@ -133,7 +134,7 @@ public static class IkSolver
         Quaternion qMidDelta = FromToRotation(curMidToTip, desiredC - desiredB);
         Quaternion qMidWorldAfterRoot = AnimationPose.NormalizeSafe(qRootDelta * qMidWorld);
         Quaternion qMidWorldNew = AnimationPose.NormalizeSafe(qMidDelta * qMidWorldAfterRoot);
-        Quaternion qMidParentNew = qRootWorldNew * ExtractRotation(skin.Joints[midIndex].ParentTransform);
+        Quaternion qMidParentNew = qRootDelta * ExtractRotation(skin.ParentWorld(midIndex, world));
         Quaternion qMidLocalNew = AnimationPose.NormalizeSafe(Quaternion.Inverse(qMidParentNew) * qMidWorldNew);
 
         pose.Rotations[rootIndex] = SlerpShortest(pose.Rotations[rootIndex], qRootLocalNew, w);
@@ -175,7 +176,7 @@ public static class IkSolver
         }
 
         Span<Matrix4x4> world = n <= 256 ? stackalloc Matrix4x4[n] : new Matrix4x4[n];
-        pose.ComputeWorldMatrices(skin, world);
+        pose.ComputeWorldMatrices(skin, world, jointIndex);
 
         Vector3 pos = world[jointIndex].Translation;
         Vector3 toTarget = targetPosition - pos;
@@ -205,6 +206,9 @@ public static class IkSolver
         pose.Rotations[jointIndex] = SlerpShortest(pose.Rotations[jointIndex], qLocalNew, w);
         return true;
     }
+
+    /// <summary>Whether <see cref="SolveTwoBone"/> can bend these joints: each is below the one before it.</summary>
+    internal static bool IsChain(SkinData skin, int root, int mid, int tip) => root != mid && mid != tip && skin.IsInSubtree(mid, root) && skin.IsInSubtree(tip, mid);
 
     private static Vector3 ProjectOrthogonal(Vector3 v, Vector3 unitNormal) => v - (unitNormal * Vector3.Dot(v, unitNormal));
 

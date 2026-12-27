@@ -233,4 +233,19 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
         }
     }
 
+    [Fact]
+    public void AnArmWithATwistBoneReachesItsTarget()
+    {
+        using var stage = new Stage();
+        Entity actor = stage.Spawn();
+        var target = new Vector3(0.6f, 2f, 0.3f);
+        Assert.False(stage.Animation.SetTwoBoneIk(actor, "Upper", "Hand", "Lower", target, Vector3.UnitY));   // not one below the other
+        Assert.False(stage.Animation.SetTwoBoneIk(actor, "Upper", "Upper", "Hand", target, Vector3.UnitY));
+        Assert.True(stage.Animation.SetTwoBoneIk(actor, "Upper", "Lower", "Hand", target, new Vector3(0, 5, 0)));
+        stage.Animation.Update(0f);
+        Assert.True(Vector3.Distance(target, stage.At(actor, 4)) < 1e-3f, $"the hand is at {stage.At(actor, 4)}");
+        Assert.Equal(1f, Vector3.Distance(stage.At(actor, 1), stage.At(actor, 2)), 3);
+        Assert.Equal(0.5f, Vector3.Distance(stage.At(actor, 2), stage.At(actor, 3)), 3);
+    }
+
 }
