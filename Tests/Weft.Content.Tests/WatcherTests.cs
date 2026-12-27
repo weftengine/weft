@@ -66,6 +66,33 @@ public class WatcherTests
     }
 
     [Fact]
+    public void FilesWrittenWhileTheSystemLostTrackAreLookedFor()
+    {
+        using var folder = new TempFolder();
+        folder.Write("old.txt", "x");
+        File.SetLastWriteTimeUtc(Path.Combine(folder.Root, "old.txt"), DateTime.UtcNow.AddDays(-1));
+        var files = new VirtualFileSystem();
+        files.Mount("res://", new DirectorySource(folder.Root));
+        using var watcher = new VfsWatcher(files, TimeSpan.Zero);
+        Thread.Sleep(50); // a file system may round a time down
+        folder.Write("deep/new.txt", "y");
+        folder.Write(".git/index", "y");
+        Collect(watcher, all => all.Contains("res://deep/new.txt"));
+        Thread.Sleep(200);
+        watcher.TakeChanges();
+
+        watcher.Lost(folder.Root, "res://", new InternalBufferOverflowException("too many changes"));
+        Assert.Equal(["res://deep/new.txt"], watcher.TakeChanges());
+
+        // Once: the next time only what was written after this one.
+        Thread.Sleep(50);
+        watcher.Lost(folder.Root, "res://", new InternalBufferOverflowException("too many changes"));
+        Assert.Empty(watcher.TakeChanges());
+        watcher.Lost(folder.Root, "res://", new IOException("no watches left"));
+        Assert.Empty(watcher.TakeChanges());
+    }
+
+    [Fact]
     public void HiddenFilesAndTemporaryFilesAreIgnored()
     {
         using var folder = new TempFolder();

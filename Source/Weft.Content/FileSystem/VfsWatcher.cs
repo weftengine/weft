@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using Weft.Core.Logging;
 
 namespace Weft.Content.FileSystem;
 
@@ -19,6 +21,9 @@ public sealed class VfsWatcher : IDisposable
     private readonly ConcurrentDictionary<string, long> _pending = new(StringComparer.Ordinal);
     private readonly Mount[] _mounts;
     private readonly TimeSpan _debounce;
+    private readonly Lock _lostLock = new();
+    private readonly HashSet<string> _said = [];
+    private DateTime _lookedAt = DateTime.UtcNow;
 
     public VfsWatcher(VirtualFileSystem files, TimeSpan? debounce = null)
     {
@@ -46,7 +51,18 @@ public sealed class VfsWatcher : IDisposable
                 Note(source.Root, mount.Prefix, e.OldFullPath);
                 NoteCreated(source.Root, mount.Prefix, e.FullPath);
             };
-            watcher.EnableRaisingEvents = true;
+            watcher.Error += (_, e) => Lost(source.Root, mount.Prefix, e.GetException());
+            try
+            {
+                watcher.EnableRaisingEvents = true;
+            }
+            catch (IOException e)
+            {
+                watcher.Dispose();
+                Lost(source.Root, mount.Prefix, e);
+                continue;
+            }
+
             _watchers.Add(watcher);
         }
     }
@@ -87,6 +103,44 @@ public sealed class VfsWatcher : IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             // The folder went away again: its removal is a change of its own.
+        }
+    }
+
+    /// <summary>
+    /// The operating system did not tell all of what changed under <paramref name="root"/>. More at once than its list holds (another branch checked out, a folder of exports): the files written since the last time are looked
+    /// for, and are changes. A folder it does not watch (the limit of the system): nothing can be done but to say so.
+    /// </summary>
+    internal void Lost(string root, string prefix, Exception error)
+    {
+        lock (_lostLock)
+        {
+            if (error is not InternalBufferOverflowException)
+            {
+                if (_said.Add(error.Message))
+                {
+                    Log.Warn("HotReload", $"Changes of some files under {prefix} are not noticed, and are not reloaded while the program runs: {error.Message}");
+                }
+
+                return;
+            }
+
+            Log.Warn("HotReload", $"More files under {prefix} changed at once than the system keeps track of. The ones that were written are reloaded; one that was only deleted or moved may not be noticed.");
+            DateTime since = _lookedAt;
+            _lookedAt = DateTime.UtcNow;
+            try
+            {
+                foreach (FileInfo file in new DirectoryInfo(root).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
+                {
+                    if (file.LastWriteTimeUtc >= since)
+                    {
+                        Note(root, prefix, file.FullName);
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Log.Warn("HotReload", $"{prefix} could not be looked through: {e.Message}");
+            }
         }
     }
 
