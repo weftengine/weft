@@ -103,6 +103,43 @@ public sealed unsafe class PanelInteractionTests : IDisposable
         Assert.Equal(path + "x", value);
     }
 
+    [Theory]
+    [InlineData("5", 1.0, 5.0)]
+    [InlineData("0.75", 0.75, 0.75)]
+    [InlineData("nan", 0.5, 0.5)]
+    [InlineData("inf", 1.0, 0.5)]
+    public void ANumberTypedIntoAFieldIsKeptInItsRange(string typed, double from0To1, double noRange)
+    {
+        double[] slider = [0.5];
+        double[] vector = [0.5, 0.5, 0.5];
+        float single = 0.5f;
+        void Draw()
+        {
+            _ = Ui.Begin("Window");
+            _ = Gui.DragDoubles("slider", slider, 0.1, 0, 1);
+            _ = Gui.DragDoubles("vector", vector, 0.1, double.NaN, double.NaN);
+            _ = Gui.DragFloat("single", ref single, 0.1f, 0, 1);
+            Ui.End();
+        }
+
+        Frame(Draw);
+        for (int i = 0; i < 3; i++)
+        {
+            float y = 30 + (i * 23);
+            ImGui.ImGuiIOAddKeyEvent(_host.IO, ImGuiKey.ImGuiModCtrl, true);
+            Click(Draw, 30, y);
+            ImGui.ImGuiIOAddKeyEvent(_host.IO, ImGuiKey.ImGuiModCtrl, false);
+            Frame(Draw);
+            Assert.True(_host.IO->WantTextInput);
+            Type(typed, Draw);
+            Press(ImGuiKey.ImGuiKeyEnter, Draw);
+        }
+
+        Assert.Equal([from0To1], slider);
+        Assert.Equal([noRange, 0.5, 0.5], vector);
+        Assert.Equal((float)from0To1, single);
+    }
+
     [Fact]
     public void TheInspectorShowsTheNameTheEntityHasNotTheOneThatWasTypedAndLeft()
     {

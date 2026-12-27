@@ -59,8 +59,8 @@ public static class FieldKinds
 }
 
 /// <summary>What an inspector needs to know about a property or a component field besides its type: a range for a slider, a step for a drag field, a heading, hidden, read-only. All optional.</summary>
-/// <param name="Min">The smallest value of a slider or drag field (NaN: no limit).</param>
-/// <param name="Max">The largest value of a slider (NaN: no limit).</param>
+/// <param name="Min">The smallest value a slider or drag field gives, typed or dragged (NaN: no limit). A script or a file can still set another.</param>
+/// <param name="Max">The largest value a slider or drag field gives, typed or dragged (NaN: no limit).</param>
 /// <param name="Step">How much one step of a drag field changes the value (NaN: the inspector's choice).</param>
 /// <param name="Category">The heading the field is grouped under, or null.</param>
 /// <param name="Hidden">An inspector does not show it.</param>

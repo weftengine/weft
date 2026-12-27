@@ -114,19 +114,34 @@ public static unsafe class Gui
         return changed;
     }
 
+    /// <summary>Edits a number with a drag field. A number that is typed is kept in the range too, and one that is not finite after that (<c>nan</c>, or <c>inf</c> with no limit) changes nothing.</summary>
     public static bool DragFloat(string label, ref float value, float speed, float min, float max, string format = "%.3f")
     {
+        float before = value;
         fixed (byte* text = Utf8.ToZeroTerminated(label))
         fixed (byte* fmt = Utf8.ToZeroTerminated(format))
         fixed (float* v = &value)
         {
-            return ImGui.DragFloat(text, v, speed, min, max, fmt, ImGuiSliderFlags.None);
+            if (!ImGui.DragFloat(text, v, speed, min, max, fmt, ImGuiSliderFlags.ClampOnInput))
+            {
+                return false;
+            }
         }
+
+        if (float.IsFinite(value))
+        {
+            return true;
+        }
+
+        value = before;
+        return false;
     }
 
-    /// <summary>Edits <paramref name="values"/> (1 to 4 numbers) with drag fields as doubles. <paramref name="min"/> and <paramref name="max"/> both NaN: no limits; both given: a slider.</summary>
+    /// <summary>Edits <paramref name="values"/> (1 to 4 numbers) with drag fields as doubles. <paramref name="min"/> and <paramref name="max"/> both NaN: no limits; both given: a slider. A number that is typed is kept in the limits too, and one that is not finite after that (<c>nan</c>, or <c>inf</c> with no limit) changes nothing.</summary>
     public static bool DragDoubles(string label, Span<double> values, double speed, double min, double max, string format = "%.3f")
     {
+        double[] before = values.ToArray();
+        bool changed;
         bool slider = !double.IsNaN(min) && !double.IsNaN(max) && values.Length == 1;
         fixed (byte* text = Utf8.ToZeroTerminated(label))
         fixed (byte* fmt = Utf8.ToZeroTerminated(format))
@@ -136,11 +151,22 @@ public static unsafe class Gui
             double hi = double.IsNaN(max) ? double.MaxValue : max;
             void* pMin = double.IsNaN(min) && double.IsNaN(max) ? null : &lo;
             void* pMax = double.IsNaN(min) && double.IsNaN(max) ? null : &hi;
-            ImGuiSliderFlags dragFlags = values.Length is 3 or 4 ? ImGuiSliderFlags.ColorMarkers : ImGuiSliderFlags.None;
-            return slider
-                ? ImGui.SliderScalar(text, ImGuiDataType.Double, v, &lo, &hi, fmt, ImGuiSliderFlags.None)
+            ImGuiSliderFlags dragFlags = ImGuiSliderFlags.ClampOnInput | (values.Length is 3 or 4 ? ImGuiSliderFlags.ColorMarkers : ImGuiSliderFlags.None);
+            changed = slider
+                ? ImGui.SliderScalar(text, ImGuiDataType.Double, v, &lo, &hi, fmt, ImGuiSliderFlags.ClampOnInput)
                 : ImGui.DragScalarN(text, ImGuiDataType.Double, v, values.Length, (float)speed, pMin, pMax, fmt, dragFlags);
         }
+
+        foreach (double value in values)
+        {
+            if (changed && !double.IsFinite(value))
+            {
+                before.CopyTo(values);
+                return false;
+            }
+        }
+
+        return changed;
     }
 
     public static bool Checkbox(string label, ref bool value) => Ui.Checkbox(label, ref value);
