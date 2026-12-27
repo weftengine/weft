@@ -147,9 +147,8 @@ public static class NavigationFit
             // The position in the parent's space that puts the entity at the centre (the volume ignores the entity's own turn and scale).
             Trs now = world.ComputeWorldTransform(target);
             Trs there = new(centre, now.Rotation, now.Scale);
-            Entity parent = world.GetParent(target);
             Transform own = world.TryGet(target, out Transform transform) ? transform : Transform.Identity;
-            Trs local = parent.IsNull ? there : there.InLocalOf(world.ComputeWorldTransform(parent), own.ToTrs());
+            Trs local = world.GetParent(target).IsNull ? there : there.InLocalOf(world.ComputeParentSpace(target), own.ToTrs());
             own.Position = local.Position;
             if (FieldEditCommands.SetBytes(project.WorldRef, [target], transformId, 0, MemoryMarshal.AsBytes(new ReadOnlySpan<Transform>(in own)), "Fit navigation volume") is { } move)
             {

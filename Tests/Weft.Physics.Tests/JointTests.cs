@@ -456,4 +456,28 @@ public sealed class JointTests : PhysicsFixture
         Assert.True(withJoints.LineCount + withJoints.TriangleCount > 0);
         Assert.Equal(0, without.LineCount + without.TriangleCount);
     }
+
+    [Fact]
+    public void AJointAndABodyOnAnAnchoredChildAreWhereItHangs()
+    {
+        // The mount is a metre above the body's middle, by its anchor: the ball hangs from there.
+        Entity rail = Frame(new Double3(0, 6, 0), new Vector3(0.1f, 0.1f, 0.1f));
+        Entity cart = Body(new Double3(0, 5, 0), new Vector3(0.5f), 5);
+        Entity mount = Spawn(Double3.Zero, parent: cart);
+        Ecs.Set(mount, ParentAnchor.From(new Trs(new Double3(0, 1, 0), Quaternion.Identity, Vector3.One)));
+        Ecs.Set(mount, new Joint { Kind = JointKind.Point, Connected = rail, ManualConnectedAnchor = true });
+        Run(1);
+        Assert.InRange((WorldOf(mount).Position - new Double3(0, 6, 0)).Length(), 0, 0.02);
+        Assert.InRange((WorldOf(cart).Position - new Double3(0, 5, 0)).Length(), 0, 0.02); // held at its top, it does not move
+
+        // A body falls in the world, whatever place of its parent it hangs from.
+        Entity holder = Spawn(new Double3(10, 0, 0));
+        Entity ball = Spawn(new Double3(0, 10, 0), parent: holder);
+        Ecs.Set(ball, ParentAnchor.From(new Trs(new Double3(0, 0, 3), Quaternion.CreateFromAxisAngle(Vector3.UnitY, 1), new Vector3(2))));
+        Physics.AddBody(ball, new BodyDesc { Shape = PhysicsShape.Sphere(0.5f) });
+        Run(0.5);
+        Double3 at = WorldOf(ball).Position;
+        Assert.InRange(Math.Abs(at.X - 10) + Math.Abs(at.Z - 3), 0, 1e-3);
+        Assert.InRange(at.Y, 18, 19.5); // it began at 20
+    }
 }

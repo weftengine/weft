@@ -62,4 +62,25 @@ public struct WorldTransform
     public static WorldTransform From(in Trs value) => new() { Position = value.Position, Rotation = value.Rotation, Scale = value.Scale };
 }
 
+/// <summary>
+/// The place in its parent's space that an entity hangs from, instead of the parent's origin: its <see cref="Transform"/> is relative to this. The engine writes it, each frame, for what is attached to a joint of an animated
+/// model; it is not saved in scenes. Without one, and with a zeroed one, an entity hangs from the origin.
+/// </summary>
+[Component(Local = true)]
+public struct ParentAnchor
+{
+    [Property(ReadOnly = true)]
+    public Double3 Position;
+
+    [Property(ReadOnly = true)]
+    public Quaternion Rotation;
+
+    [Property(ReadOnly = true)]
+    public Vector3 Scale;
+
+    public readonly Trs ToTrs() => Rotation == default ? Trs.Identity : new Trs(Position, Rotation, Scale);
+
+    public static ParentAnchor From(in Trs value) => new() { Position = value.Position, Rotation = value.Rotation, Scale = value.Scale };
+}
+
 #pragma warning restore CA1051

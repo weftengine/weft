@@ -156,6 +156,9 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
     /// <summary>The clips that the models play from other files.</summary>
     public Animation.AnimationLibrary Animations { get; }
 
+    /// <summary>The names of joints and sockets that components hold as numbers.</summary>
+    public Animation.JointNames Joints { get; } = new();
+
     /// <summary>True once models can be put on the GPU.</summary>
     public bool IsAttached => _renderer is not null;
 

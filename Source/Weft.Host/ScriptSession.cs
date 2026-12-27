@@ -16,6 +16,7 @@ using Weft.Content.Import;
 using Weft.Content.Localization;
 using Weft.Content.Packages;
 using Weft.Content.Packs;
+using Weft.Core.Assets;
 using Weft.Core.Logging;
 using Weft.DevTools;
 using Weft.Rendering.Shaders;
@@ -100,6 +101,7 @@ public sealed partial class ScriptSession : IDisposable
         world.Assets = assets;
         world.RegisterAssetType("model", id => models.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? models.Load(path) : 0);
         world.RegisterAssetType("animation", id => models.Animations.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? models.Animations.Load(path) : 0);
+        world.RegisterAssetType("joint", id => models.Joints.NameOf(id) is { } name && AssetRef.TryParse("#" + name, out AssetRef named) ? named : null, reference => reference.HasPath && reference.Path[0] == '#' ? models.Joints.IdOf(reference.Path[1..]) : 0);
         world.RegisterAssetType("material", id => materials.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? materials.Load(path) : 0);
         world.RegisterAssetType("environment", id => environments.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? environments.Load(path) : 0);
         world.RegisterAssetType("effect", id => effects.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? effects.Load(path) : 0);

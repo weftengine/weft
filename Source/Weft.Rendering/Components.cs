@@ -115,6 +115,21 @@ public struct MaterialSlots
 }
 
 /// <summary>
+/// Hangs an entity from a joint or a socket of its parent's model, as a sword from a hand: its <see cref="Ecs.Transform"/> is then relative to that joint, and it follows the animation in the same frame, with everything below it. The
+/// parent has the <see cref="ModelRenderer"/>. With no joint, or one that the model does not have (which is logged), the entity hangs from the parent as any other child.
+/// </summary>
+[Component]
+public struct Attachment
+{
+    /// <summary>
+    /// The joint or the socket, by the id of its name in <see cref="ModelLibrary.Joints"/> (scripts get one from <c>animation:joint</c>); a scene has the name after a <c>#</c>: <c>&lt;Attachment Joint="#RightHand"/&gt;</c>. A socket goes
+    /// before a joint of the same name.
+    /// </summary>
+    [Property(Category = "Attachment", Asset = "joint")]
+    public uint Joint;
+}
+
+/// <summary>
 /// Plays skeletal animations on an entity that also has a <see cref="ModelRenderer"/>.
 /// <see cref="AnimationSystem"/> advances <see cref="Time"/> each frame, evaluates the active clip, and uploads skinning matrices to the GPU.
 /// </summary>

@@ -13,7 +13,7 @@ namespace Weft.Rendering.Animation;
 public sealed partial class AnimationSystem
 {
     /// <summary>A joint or a socket of a model: the joint (-1 for the model itself) and what is between it and the place, in metres and along the axes of the joint.</summary>
-    private readonly record struct JointPoint(int Joint, Vector3 Position, Quaternion Rotation);
+    internal readonly record struct JointPoint(int Joint, Vector3 Position, Quaternion Rotation);
 
     /// <summary>
     /// Whether the model of <paramref name="entity"/> has a socket or a joint named <paramref name="name"/> (<see cref="JointPose"/>). False for an entity without a model.
@@ -40,6 +40,12 @@ public sealed partial class AnimationSystem
     }
 
     /// <summary>
+    /// The id of the name of a joint or a socket, which <see cref="Attachment.Joint"/> takes: an entity with that component hangs from that joint of its parent's model. 0 for an empty name.
+    /// </summary>
+    [Method]
+    public uint Joint(string name) => _models.Joints.IdOf(name);
+
+    /// <summary>
     /// As <see cref="JointPose"/>, with a scale: that of the entity, times what the animation has made of the joint's size since the rest pose. False when the entity has no model, or the model no such socket or joint.
     /// </summary>
     public bool TryGetJoint(Entity entity, string name, out Trs place)
@@ -50,7 +56,7 @@ public sealed partial class AnimationSystem
             return false;
         }
 
-        place = PlaceOf(entity, skin, point).InWorldOf(_world.ComputeWorldTransform(entity));
+        place = PlaceOf(skin, PoseOf(entity, skin), point).InWorldOf(_world.ComputeWorldTransform(entity));
         return true;
     }
 
@@ -74,7 +80,7 @@ public sealed partial class AnimationSystem
     }
 
     // A socket on a joint that the model does not have is no place: the import has said so.
-    private static bool TryFindPoint(SkinData? skin, IReadOnlyList<ImportSocket> sockets, string name, out JointPoint point)
+    internal static bool TryFindPoint(SkinData? skin, IReadOnlyList<ImportSocket> sockets, string name, out JointPoint point)
     {
         for (int i = 0; i < sockets.Count; i++)
         {
@@ -92,8 +98,12 @@ public sealed partial class AnimationSystem
         return joint >= 0;
     }
 
-    // In the space of the entity: the pose it was drawn with last, or the rest pose of a model that nothing animates.
-    private Trs PlaceOf(Entity entity, SkinData? skin, in JointPoint point)
+    /// <summary>The joints of <paramref name="entity"/> in the space of its model, in the pose it was drawn with last; empty when nothing animates it.</summary>
+    internal ReadOnlySpan<Matrix4x4> PoseOf(Entity entity, SkinData? skin) =>
+        _states.TryGetValue(entity.Id, out EntityAnimState? state) && state.IsPosed && ReferenceEquals(state.Skin, skin) ? state.WorldScratch : default;
+
+    /// <summary>Where a point is in the space of its model, in the pose <paramref name="pose"/>, or in the rest pose when that is empty.</summary>
+    internal static Trs PlaceOf(SkinData? skin, ReadOnlySpan<Matrix4x4> pose, in JointPoint point)
     {
         if (point.Joint < 0 || skin is null)
         {
@@ -101,8 +111,7 @@ public sealed partial class AnimationSystem
         }
 
         ReadOnlySpan<Matrix4x4> rest = skin.RestMatrices;
-        ReadOnlySpan<Matrix4x4> pose = _states.TryGetValue(entity.Id, out EntityAnimState? state) && state.IsPosed && ReferenceEquals(state.Skin, skin) ? state.WorldScratch : rest;
-        JointPlace now = JointPlace.Of(pose[point.Joint]);
+        JointPlace now = JointPlace.Of(pose.IsEmpty ? rest[point.Joint] : pose[point.Joint]);
         Vector3 before = JointPlace.Of(rest[point.Joint]).Scale;
         Vector3 scale = now.Scale / before;
         scale = new Vector3(float.IsFinite(scale.X) ? scale.X : 1f, float.IsFinite(scale.Y) ? scale.Y : 1f, float.IsFinite(scale.Z) ? scale.Z : 1f);

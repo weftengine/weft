@@ -138,4 +138,97 @@ public sealed class AnimationJointTests : IDisposable
             Assert.Equal(flat, place.Scale);
         }
     }
+
+    private Entity Held(Entity by, string joint, Double3 at = default)
+    {
+        Entity held = _world.CreateEntity();
+        _world.SetParent(held, by);
+        _world.Set(held, Transform.At(at));
+        _world.Set(held, new Attachment { Joint = _animation.Joint(joint) });
+        return held;
+    }
+
+    private void Frame(float seconds)
+    {
+        _world.Progress(seconds);
+        _animation.Update(seconds);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0.01f)]
+    public void WhatIsHeldIsInTheHandInTheSameFrameWithWhatIsOnIt(float? armature)
+    {
+        Entity hero = Character("<Socket name=\"palm\" node=\"Hand\" position=\"0 0.5 0\"/>", armature);
+        _world.Set(hero, Transform.At(new Double3(1e7, 0, 0)));
+        Entity sword = Held(hero, "palm", new Double3(0, 0, 0.5));
+        Entity gem = _world.CreateEntity();
+        _world.SetParent(gem, sword);
+        _world.Set(gem, Transform.At(new Double3(1, 0, 0)));
+
+        Assert.True(_animation.Play(hero, "Swing", loop: false));
+        for (int i = 1; i <= 4; i++)
+        {
+            // The character runs and swings: after each frame the sword is where the hand is, not where it was.
+            _world.Set(hero, Transform.At(new Double3(1e7 + i, 0, 0)));
+            Frame(0.25f);
+            Assert.True(_animation.TryGetJoint(hero, "palm", out Trs palm));
+            Assert.Equal(palm.TransformPoint(new Vector3(0, 0, 0.5f)), _world.Get<WorldTransform>(sword).Position);
+            Near(palm.Rotation, _world.Get<WorldTransform>(sword).Rotation);
+            Assert.True((palm.TransformPoint(new Vector3(1, 0, 0.5f)) - _world.Get<WorldTransform>(gem).Position).Length() < 1e-4);
+        }
+
+        Near(new Vector3(-0.5f, 2, 0.5f), _world.Get<WorldTransform>(sword).Position - new Double3(1e7 + 4, 0, 0)); // the hips have turned a quarter
+        Assert.Equal(new Double3(0, 0, 0.5), _world.Get<Transform>(sword).Position); // its own transform is the grip, which nothing changes
+    }
+
+    [Fact]
+    public void ARiderIsOnTheMountWithWhatItHolds()
+    {
+        Entity mount = Character("");
+        Entity rider = _world.CreateEntity(); // held first, by id: no order between them is needed
+        Entity lance = Held(rider, "Hand");
+        _world.Set(rider, new ModelRenderer { Model = _world.Get<ModelRenderer>(mount).Model });
+        _world.SetParent(rider, mount);
+        _world.Set(rider, Transform.Identity);
+        _world.Set(rider, new Attachment { Joint = _animation.Joint("Hand") });
+        Assert.True(_animation.Play(mount, "Swing", loop: false));
+        Frame(1f);
+        Near(new Vector3(0, 2, 0), _world.Get<WorldTransform>(rider).Position);
+        Near(new Vector3(-1, 3, 0), _world.Get<WorldTransform>(lance).Position); // its hand is at (1, 1), in the space of a hand that is turned a quarter
+    }
+
+    [Fact]
+    public void AHeldThingFollowsWhatItsComponentSaysAndIsLeftWhereItIs()
+    {
+        Entity hero = Character("");
+        Entity sword = Held(hero, "Hand");
+        Frame(0f);
+        Near(new Vector3(1, 1, 0), _world.Get<WorldTransform>(sword).Position); // nothing plays: the rest pose
+
+        _world.Set(sword, new Attachment { Joint = _animation.Joint("Hips") });
+        Frame(0f);
+        Near(new Vector3(0, 1, 0), _world.Get<WorldTransform>(sword).Position);
+
+        _world.Set(sword, new Attachment { Joint = _animation.Joint("Tail") }); // the model has none: from the model itself
+        Frame(0f);
+        Near(Vector3.Zero, _world.Get<WorldTransform>(sword).Position);
+
+        _world.Set(sword, new Attachment { Joint = _animation.Joint("Hand") });
+        Frame(0f);
+        _world.Reparent(sword, null, keepWorldTransform: true); // thrown
+        Frame(0f);
+        Near(new Vector3(1, 1, 0), _world.Get<WorldTransform>(sword).Position);
+
+        _world.Reparent(sword, hero);
+        _world.Set(sword, Transform.Identity);
+        Frame(0f);
+        Near(new Vector3(1, 1, 0), _world.Get<WorldTransform>(sword).Position); // and caught
+        _world.Remove<Attachment>(sword);
+        Frame(0f);
+        Near(Vector3.Zero, _world.Get<WorldTransform>(sword).Position);
+        Assert.False(_world.Has<ParentAnchor>(sword));
+        Assert.Equal(_animation.Joint("Hand"), _animation.Joint("Hand"));
+        Assert.Equal(0u, _animation.Joint(""));
+    }
 }

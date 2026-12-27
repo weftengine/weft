@@ -21,6 +21,7 @@ using Weft.Host;
 using Weft.Host.Editing;
 using Weft.Reflection;
 using Weft.Rendering;
+using Weft.Rendering.Animation;
 using Weft.Scripting;
 using Weft.Content.Assets;
 
@@ -1437,10 +1438,26 @@ public sealed class EditorProject : IDisposable
         }
         else if (!IsPlaying)
         {
-            // Editing: the transform system keeps WorldTransform up to date for picking and the gizmo, and nothing else runs.
+            // Editing: the transform system keeps WorldTransform up to date for picking and the gizmo, what is attached to a joint is put on it, and nothing else runs.
             World.Progress(0f);
+            PlaceAttachments();
             EffectPreview.Update(deltaSeconds);   // after the transforms: the system reads where the emitters are
         }
+    }
+
+    private (World World, AttachmentSystem System)? _attachments;
+
+    // Nothing is animated while editing: the joints are where they are at rest, which is how the viewport draws the models.
+    private void PlaceAttachments()
+    {
+        World world = World;
+        if (_attachments is not { } current || !ReferenceEquals(current.World, world))
+        {
+            _attachments?.System.Dispose();
+            _attachments = current = (world, new AttachmentSystem(world, Session.Models));
+        }
+
+        current.System.Update();
     }
 
     private bool _behavioursStale;

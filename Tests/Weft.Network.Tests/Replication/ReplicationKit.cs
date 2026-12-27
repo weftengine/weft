@@ -24,6 +24,7 @@ internal sealed class Program : IDisposable
         NativeRequirements.Require(typeof(Weft.Native.Flecs.Ecs).Assembly, "flecs");
         World = new World { Files = files, Assets = assets };
         World.RegisterAssetType("thing", handle => handle == 0 ? null : new AssetRef($"res://things/{handle}.bin", new AssetUid(1000 + handle)), reference => (uint)(reference.Uid.Value - 1000));
+        World.RegisterAssetType("name", handle => handle == 0 ? null : new AssetRef($"#Hand|{handle}", AssetUid.None), reference => reference.HasPath ? uint.Parse(reference.Path.AsSpan("#Hand|".Length), System.Globalization.CultureInfo.InvariantCulture) : 0);
         World.RegisterAssetType("part", handle => handle == 0 ? null : new AssetRef($"res://walk.glb#Clip|{handle}", new AssetUid(7)), reference => reference.HasPath ? uint.Parse(reference.Path.AsSpan(reference.Path.LastIndexOf('|') + 1), CultureInfo.InvariantCulture) : 0);
         Net = new NetSystem();
         Replication = new ReplicationSystem(World, Net, new ReplicationOptions { GameVersion = gameVersion, TickRate = tickRate, InterpolationDelay = delay, Bandwidth = bandwidth, MaxClients = maxClients });

@@ -995,7 +995,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             return;
         }
 
-        Trs placed = new Trs(position, rotation, Vector3.One).InLocalOf(_ecs.ComputeWorldTransform(parent), local.ToTrs());
+        Trs placed = new Trs(position, rotation, Vector3.One).InLocalOf(_ecs.ComputeParentSpace(entity), local.ToTrs());
         local.Position = placed.Position;
         local.Rotation = placed.Rotation;
     }

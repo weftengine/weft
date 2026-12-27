@@ -456,6 +456,12 @@ public sealed unsafe partial class World : EngineObject, IDisposable
             StampOrder(entity);
         }
 
+        // So does the place it hung from in the parent it leaves.
+        if (Has<ParentAnchor>(entity))
+        {
+            Remove<ParentAnchor>(entity);
+        }
+
         if (current.Id != 0)
         {
             Flecs.RemoveId(Native, entity.Id, Flecs.MakePair(Flecs.ChildOf, current.Id));

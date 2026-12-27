@@ -41,7 +41,7 @@ public sealed unsafe partial class World
     private readonly Dictionary<string, (Func<uint, AssetRef?> ToRef, Func<AssetRef, uint> FromRef)> _assetTypes = new(StringComparer.Ordinal);
     private readonly object _origin = new();   // what a snapshot says about the world it came from (see WorldSnapshot)
     private readonly HashSet<string> _assetTypesWarned = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _sceneIgnored = new(StringComparer.Ordinal) { "WorldTransform" };
+    private readonly HashSet<string> _sceneIgnored = new(StringComparer.Ordinal) { nameof(WorldTransform), nameof(ParentAnchor) };
 
     /// <summary>
     /// Says how the fields of an asset type (<see cref="FieldDef.AssetType"/>, such as <c>model</c> for <c>ModelRenderer.Model</c>) are saved. Such a field is a number in memory, a handle that only means

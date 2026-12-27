@@ -120,13 +120,10 @@ public sealed unsafe partial class Hitch : EngineObject
     // The hitch's frame in the vehicle's space: the locals of the entities between them, composed top down.
     private Trs HitchInParent()
     {
-        Trs result = _world.Ecs.TryGet(HitchEntity, out Transform local) ? local.ToTrs() : Trs.Identity;
+        Trs result = _world.Ecs.ComputePlaceInParent(HitchEntity);
         for (Entity up = _world.Ecs.GetParent(HitchEntity); up.Id != 0 && up != _parent.Entity; up = _world.Ecs.GetParent(up))
         {
-            if (_world.Ecs.TryGet(up, out Transform parentLocal))
-            {
-                result = result.InWorldOf(parentLocal.ToTrs());
-            }
+            result = result.InWorldOf(_world.Ecs.ComputePlaceInParent(up));
         }
 
         return result;

@@ -533,7 +533,7 @@ public sealed partial class NavigationSystem
         // The agent walks in the world: for an entity with a parent its place and turn are put into the parent's space.
         Transform moved = parent.Id == 0
             ? new Transform(position, rotation, transform.Scale)
-            : Transform.From(new Trs(position, rotation, world.Scale).InLocalOf(_ecs.ComputeWorldTransform(parent), transform.ToTrs())) with { Scale = transform.Scale };
+            : Transform.From(new Trs(position, rotation, world.Scale).InLocalOf(_ecs.ComputeParentSpace(state.Entity), transform.ToTrs())) with { Scale = transform.Scale };
         if (moved.Position != transform.Position || moved.Rotation != transform.Rotation)
         {
             _ecs.Set(state.Entity, moved);

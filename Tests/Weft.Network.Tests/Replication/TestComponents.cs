@@ -37,6 +37,9 @@ public struct PartOfFile
 {
     [Property(Asset = "part")]
     public uint Part;
+
+    [Property(Asset = "name")]
+    public uint Name;
 }
 
 [Component]

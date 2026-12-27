@@ -191,4 +191,56 @@ public unsafe class TransformTests
         Assert.Equal(new Quaternion(0, 1, 0, 0), FieldAccess.Read(data, info.FindField("Rotation")!).ToQuaternion());
         Assert.Throws<ValueException>(() => FieldAccess.Write(data, info.FindField("Rotation")!, Value.Vector(Vector3.One)));
     }
+
+    [Fact]
+    public void AnAnchoredChildHangsFromThatPlaceOfItsParentUntilItLeavesIt()
+    {
+        using World world = NewWorld();
+        Entity body = Spawn(world, new Transform(new Double3(1e7, 0, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2), new Vector3(2)));
+        Entity sword = Spawn(world, Transform.At(new Double3(0, 0, 1)), body);
+        Entity gem = Spawn(world, Transform.At(new Double3(0, 1, 0)), sword);
+        world.Set(sword, ParentAnchor.From(new Trs(new Double3(1, 1, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2), Vector3.One)));
+
+        // The sword is one along the anchor's Z, which is down (-Y) in the body: (1, 0, 0), then twice as far and turned about Y. The gem is one along the sword's Y, the body's Z.
+        world.Progress(0.016f);
+        foreach ((Entity entity, Vector3 expected) in new[] { (sword, new Vector3(0, 0, -2)), (gem, new Vector3(2, 0, -2)) })
+        {
+            Trs computed = world.ComputeWorldTransform(entity);
+            Assert.True(Vector3.Distance(expected, (Vector3)(computed.Position - new Double3(1e7, 0, 0))) < 1e-4f, $"{computed.Position}");
+            Assert.Equal(computed, world.Get<WorldTransform>(entity).ToTrs());
+        }
+
+        // What puts it at a place of the world.
+        Trs there = new(new Double3(1e7 + 3, 4, 5), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 1), new Vector3(3));
+        world.Set(sword, Transform.From(there.InLocalOf(world.ComputeParentSpace(sword))));
+        Assert.True((world.ComputeWorldTransform(sword).Position - there.Position).Length() < 1e-4);
+        Assert.Equal(Trs.Identity, world.ComputeParentSpace(body));
+
+        // It leaves the parent and stays where it is; the anchor was a place of that parent.
+        world.Reparent(sword, null, keepWorldTransform: true);
+        Assert.False(world.Has<ParentAnchor>(sword));
+        world.Progress(0.016f);
+        Assert.True((world.Get<WorldTransform>(sword).Position - there.Position).Length() < 1e-4);
+    }
+
+    [Fact]
+    public void AZeroedAnchorIsNoneAndNoSceneHasIt()
+    {
+        using World world = NewWorld();
+        Entity body = Spawn(world, Transform.At(new Double3(1, 0, 0)));
+        Entity sword = Spawn(world, Transform.At(new Double3(0, 2, 0)), body);
+        world.Add<ParentAnchor>(sword);
+        world.Progress(0.016f);
+        Assert.Equal(new Double3(1, 2, 0), world.Get<WorldTransform>(sword).Position);
+        Assert.Equal(new Double3(1, 2, 0), world.ComputeWorldTransform(sword).Position);
+        Assert.DoesNotContain(nameof(ParentAnchor), world.SaveScene(), StringComparison.Ordinal);
+
+        // A parent with no place of its own is at the origin, and what hangs from it still hangs from the anchor.
+        world.Set(sword, ParentAnchor.From(new Trs(new Double3(0, 0, 3), Quaternion.Identity, Vector3.One)));
+        world.Remove<Transform>(body);
+        world.Remove<WorldTransform>(body);
+        world.Progress(0.016f);
+        Assert.Equal(new Double3(0, 2, 3), world.Get<WorldTransform>(sword).Position);
+        Assert.Equal(new Double3(0, 2, 3), world.ComputeWorldTransform(sword).Position);
+    }
 }

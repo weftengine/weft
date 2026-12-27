@@ -26,6 +26,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     private readonly Dictionary<string, CompiledAnimationGraph?> _graphCache = new(StringComparer.Ordinal);
     private readonly List<ulong> _staleKeys = [];
     private readonly EachAction<Animator, ModelRenderer> _updateEntity;
+    private readonly AttachmentSystem _attachments;
     private uint _tick;
     private float _deltaSeconds;
 
@@ -152,13 +153,14 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         _files = files;
         _animators = world.Query<Animator, ModelRenderer>();
         _updateEntity = UpdateEntity;
+        _attachments = new AttachmentSystem(world, models, this);
     }
 
     /// <summary>Fired when an animation event is crossed on an entity's <see cref="AnimationGraphInstance"/>.</summary>
     [Signal]
     public Signal<Entity, string> EventFired { get; } = new();
 
-    /// <summary>Advances all active <see cref="Animator"/> components by <paramref name="deltaSeconds"/> and updates skinning matrices.</summary>
+    /// <summary>Advances all active <see cref="Animator"/> components by <paramref name="deltaSeconds"/>, updates skinning matrices and puts the entities with an <see cref="Attachment"/> where the joints now are.</summary>
     public void Update(float deltaSeconds)
     {
         _tick++;
@@ -179,6 +181,8 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         {
             _states.Remove(_staleKeys[i]);
         }
+
+        _attachments.Update();
     }
 
     private EntityAnimState NewState(Entity entity, SkinData skin)
@@ -812,6 +816,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     protected override void OnDestroyed()
     {
         _animators.Dispose();
+        _attachments.Dispose();
         _states.Clear();
     }
 }

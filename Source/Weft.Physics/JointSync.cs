@@ -234,7 +234,7 @@ internal sealed unsafe class JointSync
         Trs result = Trs.Identity;
         for (Entity up = entity; !up.IsNull && up != bodyEntity; up = _ecs.GetParent(up))
         {
-            result = _ecs.TryGet(up, out Transform local) ? result.InWorldOf(local.ToTrs()) : result;
+            result = result.InWorldOf(_ecs.ComputePlaceInParent(up));
         }
 
         return result;

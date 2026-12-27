@@ -282,6 +282,21 @@ public sealed class GroupTransformTests : IDisposable
     }
 
     [Fact]
+    public void AGestureOnSomethingThatHangsFromAJointMovesItByWhatWasDragged()
+    {
+        Entity hero = Make("hero", new Double3(10, 0, 0));
+        Entity sword = Make("sword", new Double3(0, 0, 1), parent: hero);
+        _world.Set(sword, ParentAnchor.From(new Trs(new Double3(1, 1, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitY, Quarter), Vector3.One))); // its Z is the hero's X
+        AssertNear(new Double3(12, 1, 0), _world.ComputeWorldTransform(sword).Position);
+
+        TransformGesture gesture = Begin([sword], sword, PivotMode.Active);
+        Transform local = Assert.Single(gesture.Evaluate(At(gesture.Pivot.Position + new Double3(1, 0, 0)))).Local;
+        _world.Set(sword, local);
+        AssertNear(new Double3(13, 1, 0), _world.ComputeWorldTransform(sword).Position);
+        AssertNear(new Double3(0, 0, 2), local.Position);
+    }
+
+    [Fact]
     public void AGestureLeavesOutWhatHasNoTransformAndCarriesTheActiveToItsMember()
     {
         Entity bare = _world.CreateEntity("bare");                                 // no Transform

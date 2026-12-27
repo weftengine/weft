@@ -97,4 +97,57 @@ public sealed class SharedClipSessionTests : IDisposable
             Assert.Equal(x, X(session, knight), 3);
         }
     }
+
+    [Theory]
+    [InlineData("Hips")]
+    [InlineData("Armature|Hips.R")] // a name as Blender writes them
+    public void AnAttachmentIsSavedByTheNameOfItsJoint(string joint)
+    {
+        Write("knight.gltf", new RigGltf(new RigGltf.Joint(joint, -1, Vector3.UnitY)) { Mesh = true }.ToBytes());
+        Write("packages/core/main.luau", $$"""
+            local hero = world:create_entity("hero")
+            world:set(hero, world:component("ModelRenderer"), { Model = models:load("res://knight.gltf") })
+            world:set(hero, world:component("Transform"), { Position = Vector3(5, 0, 0), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+            local sword = world:create_entity("sword")
+            world:set_parent(sword, hero)
+            world:set(sword, world:component("Transform"), { Position = Vector3(0, 0, 1), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+            world:set(sword, world:component("Attachment"), { Joint = animation:joint("{{joint}}") })
+            """);
+        string saved;
+        using (ScriptSession session = Start())
+        {
+            session.Progress(0.016f);
+            saved = session.World.SaveScene();
+        }
+
+        Assert.Contains($"<Attachment Joint=\"#{joint}\"/>", saved, StringComparison.Ordinal);
+        Write("packages/core/main.luau", "print('ran')");
+        using (ScriptSession session = Start())
+        {
+            _ = session.Animation.Joint("Other"); // the numbers of another run are others
+            _ = session.World.LoadScene(saved);
+            session.Progress(0.016f);
+            Entity sword = session.World.FindChild(session.World.Lookup("hero"), "sword")!.Value;
+            Assert.Equal(new Weft.Core.Numerics.Double3(5, 1, 1), session.World.Get<Weft.Ecs.WorldTransform>(sword).Position);
+            Assert.Equal(saved, session.World.SaveScene());
+        }
+    }
+
+    [Fact]
+    public void AnAttachmentOfAPrefabIsChangedByNameInAnInstance()
+    {
+        Write("knight.wprf", """
+            <Prefab version="1" nextId="3"><Entity id="1" name="knight"><Transform Position="0 0 0" Rotation="0 0 0 1" Scale="1 1 1"/><ModelRenderer Model="res://knight.gltf"/>
+            <Entity id="2" name="sword"><Transform Position="0 0 0" Rotation="0 0 0 1" Scale="1 1 1"/><Attachment Joint="#Hips"/></Entity></Entity></Prefab>
+            """);
+        using ScriptSession session = Start();
+        Entity knight = session.World.Instantiate("res://knight.wprf");
+        Entity sword = session.World.FindChild(knight, "sword")!.Value;
+        Assert.DoesNotContain("Attachment", session.World.SaveScene(), StringComparison.Ordinal); // as the prefab has it
+        session.World.Set(sword, new Attachment { Joint = session.Animation.Joint("Head") });
+        string saved = session.World.SaveScene();
+        Assert.Contains("#Head", saved, StringComparison.Ordinal);
+        Entity again = session.World.ReplaceScene(saved)[0];
+        Assert.Equal(session.Animation.Joint("Head"), session.World.Get<Attachment>(session.World.FindChild(again, "sword")!.Value).Joint);
+    }
 }

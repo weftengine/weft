@@ -91,12 +91,13 @@ public sealed class ReplicationTests : IDisposable
         Program client = Make();
         Connect(server, client);
         Entity entity = server.Spawn(Double3.Zero);
-        server.World.Set(entity, new PartOfFile { Part = 3 });
+        server.World.Set(entity, new PartOfFile { Part = 3, Name = 4 });
         uint netId = server.NetIdOf(entity);
 
         Pump(() => client.Find(netId) is { IsNull: false } c && client.World.TryGet(c, out PartOfFile _), With(server, client));
 
         Assert.Equal(3u, client.World.Get<PartOfFile>(client.Find(netId)).Part); // the UID is the one of the file, and every clip of it has the same
+        Assert.Equal(4u, client.World.Get<PartOfFile>(client.Find(netId)).Name); // and one that is in no file (a joint) arrives by its name
     }
 
     [Fact]

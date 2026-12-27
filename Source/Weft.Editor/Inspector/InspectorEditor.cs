@@ -147,7 +147,7 @@ public sealed unsafe class InspectorEditor(EditorProject project)
 
     /// <summary>
     /// The components that can still be added: every registered one (the registry's and the world's own), left out when all targets have it, and the ones that are not for a person to add
-    /// (<see cref="WorldTransform"/>, <see cref="EditorOnly"/>), matching <paramref name="filter"/> as a part of the name, in name order.
+    /// (<see cref="WorldTransform"/>, <see cref="ParentAnchor"/>, <see cref="EditorOnly"/>), matching <paramref name="filter"/> as a part of the name, in name order.
     /// </summary>
     public List<ComponentInfo> AddCandidates(IReadOnlyList<Entity> targets, string filter)
     {
@@ -169,7 +169,7 @@ public sealed unsafe class InspectorEditor(EditorProject project)
         var candidates = new SortedDictionary<string, ComponentInfo>(StringComparer.Ordinal);
         foreach (ComponentInfo info in TypeRegistry.Components.Concat(world.Components))
         {
-            if (everyoneHas?.Contains(info.Name) != true && !info.IsBehaviour && info.Name is not (nameof(WorldTransform) or nameof(EditorOnly) or nameof(PrefabInstance) or nameof(PrefabMember) or nameof(SiblingOrder)) && (info.Name.Contains(filter, StringComparison.OrdinalIgnoreCase) || FieldLabels.Humanize(info.Name).Contains(filter, StringComparison.OrdinalIgnoreCase)))
+            if (everyoneHas?.Contains(info.Name) != true && !info.IsBehaviour && info.Name is not (nameof(WorldTransform) or nameof(ParentAnchor) or nameof(EditorOnly) or nameof(PrefabInstance) or nameof(PrefabMember) or nameof(SiblingOrder)) && (info.Name.Contains(filter, StringComparison.OrdinalIgnoreCase) || FieldLabels.Humanize(info.Name).Contains(filter, StringComparison.OrdinalIgnoreCase)))
             {
                 candidates[info.Name] = info;
             }

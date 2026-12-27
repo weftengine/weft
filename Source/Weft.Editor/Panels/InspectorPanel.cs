@@ -156,7 +156,7 @@ public sealed unsafe class InspectorPanel
 
         foreach ((Entity id, ComponentInfo info) in _editor.SharedComponents(entity, targets))
         {
-            if (info.Name == nameof(EditorOnly))
+            if (info.Name is nameof(EditorOnly) or nameof(ParentAnchor))
             {
                 continue;
             }
