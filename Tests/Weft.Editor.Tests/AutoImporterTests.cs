@@ -281,4 +281,43 @@ public sealed class AutoImporterTests
         Assert.Null(project.Job);
         Assert.False(project.AutoImport.HasPending);
     }
+
+    /// <summary>Takes <c>.dep</c> files and reads <c>shared.dat</c> for each, as a shader reads the module it imports.</summary>
+    private sealed class DependentImporter : IAssetImporter
+    {
+        public string Name => "dep";
+
+        public IReadOnlyList<string> Extensions { get; } = [".dep", ".dat"];
+
+        public string Fingerprint => "1";
+
+        public ImportResult? Import(ImportContext context) => new(context.Source.EndsWith(".dep", StringComparison.Ordinal) ? context.ReadFile("res://shared.dat") : context.Bytes, ".up");
+    }
+
+    [Fact]
+    public void WhatDependsOnAChangedFileIsImportedAgainAndTheRestOfTheProjectIsNotLookedAt()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        var watched = new WatchedImporter(new DependentImporter());
+        project.Importers = [watched];
+        foreach (string file in (string[])["shared.dat", "user.dep", "alone.dat"])
+        {
+            rig.Write("game/" + file, "first");
+        }
+
+        var importer = new AssetImporter(project.Session.Files!, [watched]);
+        Assert.Equal(3, importer.Run().Imported.Count);
+        watched.Threads.Clear();
+        rig.Write("game/shared.dat", "second");
+        rig.Write("game/alone.dat", "changed, and nobody said so");
+
+        project.NoteWritten("res://shared.dat");
+        Settle(project);
+
+        Assert.Equal(2, watched.Threads.Count);
+        Assert.Equal(AssetStatus.UpToDate, importer.StatusOf("shared.dat"));
+        Assert.Equal(AssetStatus.UpToDate, importer.StatusOf("user.dep"));
+        Assert.Equal(AssetStatus.Stale, importer.StatusOf("alone.dat"));   // it is not read for a change of another file
+    }
 }

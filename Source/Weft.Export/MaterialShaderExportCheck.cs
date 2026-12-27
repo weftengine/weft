@@ -58,6 +58,7 @@ public static class MaterialShaderExportCheck
         ArgumentNullException.ThrowIfNull(files);
         var content = new ContentLoader(files);
         var importer = new AssetImporter(files, importers);
+        IReadOnlyDictionary<string, ImportEntry> index = AssetImporter.LoadIndexBySource(files);
         var shaders = new Dictionary<string, AssetStatus>(StringComparer.Ordinal);
         var uses = new List<MaterialShaderUse>();
         foreach (string path in files.EnumerateFiles("res://", "*" + AssetFormats.Material.Extension, recursive: true).Order(StringComparer.Ordinal))
@@ -86,7 +87,7 @@ public static class MaterialShaderExportCheck
 
             if (!shaders.TryGetValue(shader.Path, out AssetStatus status))
             {
-                shaders[shader.Path] = status = importer.StatusOf(shader.Path["res://".Length..]);
+                shaders[shader.Path] = status = importer.StatusOf(shader.Path["res://".Length..], index);
             }
 
             if (status != AssetStatus.UpToDate)

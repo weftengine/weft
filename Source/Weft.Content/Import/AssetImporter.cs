@@ -104,6 +104,9 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
     /// <summary>What the index in <paramref name="files"/> says has been imported (empty when there is none).</summary>
     public static IReadOnlyList<ImportEntry> LoadIndex(VirtualFileSystem files) => [.. ImportIndex.Load(files).Entries];
 
+    /// <summary><see cref="LoadIndex"/> by source (<see cref="ImportEntry.Source"/>): what <see cref="StatusOf(string, IReadOnlyDictionary{string, ImportEntry})"/> takes.</summary>
+    public static IReadOnlyDictionary<string, ImportEntry> LoadIndexBySource(VirtualFileSystem files) => ImportIndex.Load(files).BySource;
+
     /// <summary>Imports what needs it. <paramref name="force"/> imports everything again.</summary>
     public ImportReport Run(bool force = false)
     {
@@ -284,8 +287,12 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
     }
 
     /// <summary>Where the asset <paramref name="source"/> (relative to <c>res://</c>: <c>models/car.glb</c>) stands, from the index and the file as it is now. It reads the files, so it is for a person looking at one, not for every file every frame.</summary>
-    public AssetStatus StatusOf(string source)
+    public AssetStatus StatusOf(string source) => StatusOf(source, LoadIndexBySource(files));
+
+    /// <summary><see cref="StatusOf(string)"/> for more than one asset: <paramref name="index"/> is what <see cref="LoadIndexBySource"/> read once for all of them.</summary>
+    public AssetStatus StatusOf(string source, IReadOnlyDictionary<string, ImportEntry> index)
     {
+        ArgumentNullException.ThrowIfNull(index);
         if (ImporterOf(source) is not { } importer || !files.FileExists("res://" + source))
         {
             return AssetStatus.NotImportable;
@@ -297,8 +304,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
             return AssetStatus.NotImportable;
         }
 
-        ImportIndex index = ImportIndex.Load(files);
-        if (index.Find(source) is not { } entry || !IsComplete(entry))
+        if (!index.TryGetValue(source, out ImportEntry? entry) || !IsComplete(entry))
         {
             return AssetStatus.NotImported;
         }
@@ -991,6 +997,8 @@ internal sealed class ImportIndex
     public const string Path = "res://" + AssetImporter.CacheFolder + "/index.xml";
 
     public IReadOnlyCollection<ImportEntry> Entries => _entries.Values;
+
+    public IReadOnlyDictionary<string, ImportEntry> BySource => _entries;
 
     public ImportEntry? Find(string source) => _entries.GetValueOrDefault(source);
 

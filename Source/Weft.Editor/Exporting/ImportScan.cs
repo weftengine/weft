@@ -101,6 +101,7 @@ public static class ImportScan
         var examples = new List<string>();
         try
         {
+            IReadOnlyDictionary<string, ImportEntry> index = AssetImporter.LoadIndexBySource(files);
             foreach (string path in files.EnumerateFiles("res://", "*", recursive: true))
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -111,7 +112,7 @@ public static class ImportScan
                     continue;
                 }
 
-                AssetStatus status = importer.StatusOf(relative);
+                AssetStatus status = importer.StatusOf(relative, index);
                 if (status == AssetStatus.NotImportable)
                 {
                     continue;

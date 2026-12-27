@@ -408,6 +408,7 @@ public sealed class ImportJob
     private void ImportChanged(List<string> imported, List<(string, string)> failed)
     {
         var importer = new AssetImporter(_files, _importers);
+        IReadOnlyDictionary<string, ImportEntry> index = AssetImporter.LoadIndexBySource(_files);
         var due = new List<string>();
         var looked = new HashSet<string>(StringComparer.Ordinal);
         foreach (string target in _changed!)
@@ -419,7 +420,7 @@ public sealed class ImportJob
             }
 
             Step($"Looking at {target}");
-            if (AutoImporter.SourceOf(target) is { } source && looked.Add(source) && StatusOrNull(importer, source) is { } status && status is AssetStatus.NotImported or AssetStatus.Stale)
+            if (AutoImporter.SourceOf(target) is { } source && looked.Add(source) && StatusOrNull(importer, source, index) is { } status && status is AssetStatus.NotImported or AssetStatus.Stale)
             {
                 due.Add("res://" + source);
             }
@@ -427,8 +428,9 @@ public sealed class ImportJob
             Advance();
         }
 
-        // What was imported before and depends on what changed (not on a file of the changed list itself) is out of date too: it is imported again with the rest, so that the project is as the importer would leave it.
-        foreach (ImportEntry entry in AssetImporter.LoadIndex(_files))
+        // What was imported before and depends on what changed (not on a file of the changed list itself) is out of date too: it is imported again with the rest. Only those are read: the rest of the project is not looked at.
+        HashSet<string> changed = [.. looked];
+        foreach (ImportEntry entry in index.Values.Where(e => e.Dependencies.Any(changed.Contains)))
         {
             if (Cancelled)
             {
@@ -436,7 +438,7 @@ public sealed class ImportJob
                 return;
             }
 
-            if (looked.Add(entry.Source) && StatusOrNull(importer, entry.Source) == AssetStatus.Stale)
+            if (looked.Add(entry.Source) && StatusOrNull(importer, entry.Source, index) == AssetStatus.Stale)
             {
                 due.Add("res://" + entry.Source);
             }
@@ -446,11 +448,11 @@ public sealed class ImportJob
         ImportFiles(due, imported, failed);
     }
 
-    private static AssetStatus? StatusOrNull(AssetImporter importer, string source)
+    private static AssetStatus? StatusOrNull(AssetImporter importer, string source, IReadOnlyDictionary<string, ImportEntry> index)
     {
         try
         {
-            return importer.StatusOf(source);
+            return importer.StatusOf(source, index);
         }
         catch (Exception e) when (e is IOException or ContentException or UnauthorizedAccessException)
         {

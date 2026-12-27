@@ -97,6 +97,7 @@ public sealed class HotReloader : IDisposable
         var restart = new List<string>();
         var failures = new List<(string, string)>();
         bool defs = false;
+        IReadOnlyDictionary<string, ImportEntry>? index = null; // read once, and only when a sidecar changed
 
         foreach (string path in changes)
         {
@@ -136,7 +137,7 @@ public sealed class HotReloader : IDisposable
             {
                 // The importer writes sidecars too (the UID, version, source hash, sub-assets, after every import): that is not a change of the settings. A sidecar whose asset is still
                 // up to date by its import key (which leaves out what the importer maintains) changed in nothing the import depends on; one that was edited by hand is stale.
-                if (path.StartsWith("res://", StringComparison.Ordinal) && !IsUpToDate(path[..^ImportSidecar.Suffix.Length]))
+                if (path.StartsWith("res://", StringComparison.Ordinal) && !IsUpToDate(path[..^ImportSidecar.Suffix.Length], ref index))
                 {
                     assets.Add(path);
                 }
@@ -229,11 +230,12 @@ public sealed class HotReloader : IDisposable
         path.StartsWith("res://", StringComparison.Ordinal) && (_importers ?? AssetImporter.Defaults).Any(i => i.Extensions.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>The asset at <paramref name="assetPath"/> (<c>res://models/car.glb</c>) has been imported, and nothing it is imported from has changed since: its sidecar was written by the importer, not by a person.</summary>
-    private bool IsUpToDate(string assetPath)
+    private bool IsUpToDate(string assetPath, ref IReadOnlyDictionary<string, ImportEntry>? index)
     {
         try
         {
-            return new AssetImporter(_files, _importers).StatusOf(assetPath["res://".Length..]) == AssetStatus.UpToDate;
+            index ??= AssetImporter.LoadIndexBySource(_files);
+            return new AssetImporter(_files, _importers).StatusOf(assetPath["res://".Length..], index) == AssetStatus.UpToDate;
         }
         catch (Exception e) when (e is ContentException or IOException or UnauthorizedAccessException)
         {
