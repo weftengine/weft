@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using Weft.Content.Assets;
 using Weft.Content.Graphs;
@@ -149,6 +150,22 @@ public static class MaterialGraphCompiler
         sb.AppendLine("MaterialGraphOutput evaluateMaterialGraph(Material material, float3 worldPos, float3 worldNormal, float3 viewDir, float2 uv0, float2 uv1)");
         sb.AppendLine("{");
 
+        // What the variables of each node are named after. Two ids can be the same once what a variable's name cannot hold is taken out ("mix.1" and "mix-1"): the later one gets a number.
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        foreach (GraphNode node in order)
+        {
+            string name = Identifier(node.Id);
+            for (int i = 2; !taken.Add(name); i++)
+            {
+                name = Identifier(node.Id) + "_" + i.ToString(CultureInfo.InvariantCulture);
+            }
+
+            names[node.Id] = name;
+        }
+
+        string VarName(string nodeId, string pinName) => $"n_{names[nodeId]}_{Identifier(pinName)}";
+
         string InputExpr(GraphNode node, MaterialPinDef pin)
         {
             if (!incomingByPin.TryGetValue((node.Id, pin.Name), out GraphLink? link))
@@ -195,7 +212,7 @@ public static class MaterialGraphCompiler
                 continue;
             }
 
-            EmitNode(sb, node, InputExpr);
+            EmitNode(sb, node, InputExpr, VarName);
         }
 
         sb.AppendLine("}");
@@ -241,7 +258,7 @@ public static class MaterialGraphCompiler
         };
     }
 
-    private static void EmitNode(StringBuilder sb, GraphNode node, Func<GraphNode, MaterialPinDef, string> inputExpr)
+    private static void EmitNode(StringBuilder sb, GraphNode node, Func<GraphNode, MaterialPinDef, string> inputExpr, Func<string, string, string> varName)
     {
         MaterialNodeDef def = MaterialGraphRegistry.Find(node.Type)!;
         MaterialPinDef In(string name)
@@ -262,136 +279,120 @@ public static class MaterialGraphCompiler
             case "const.float":
             {
                 float v = ParseFloat(node.FindProperty("value")?.Value, 0.5f);
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {VarName(node.Id, "value")} = {Fmt(v)};");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {varName(node.Id, "value")} = {Fmt(v)};");
                 break;
             }
             case "const.vec2":
             {
                 float[] c = ParseFloats(node.FindProperty("value")?.Value, 2, 0f);
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float2 {VarName(node.Id, "value")} = float2({Fmt(c[0])}, {Fmt(c[1])});");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float2 {varName(node.Id, "value")} = float2({Fmt(c[0])}, {Fmt(c[1])});");
                 break;
             }
             case "const.vec3":
             {
                 float[] c = ParseFloats(node.FindProperty("value")?.Value, 3, 0f);
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {VarName(node.Id, "value")} = float3({Fmt(c[0])}, {Fmt(c[1])}, {Fmt(c[2])});");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {varName(node.Id, "value")} = float3({Fmt(c[0])}, {Fmt(c[1])}, {Fmt(c[2])});");
                 break;
             }
             case "const.color":
             {
                 float[] c = ParseFloats(node.FindProperty("value")?.Value, 4, 1f);
-                string rgba = VarName(node.Id, "rgba");
+                string rgba = varName(node.Id, "rgba");
                 sb.AppendLine(CultureInfo.InvariantCulture, $"    float4 {rgba} = float4({Fmt(c[0])}, {Fmt(c[1])}, {Fmt(c[2])}, {Fmt(c[3])});");
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {VarName(node.Id, "rgb")} = {rgba}.rgb;");
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {VarName(node.Id, "a")} = {rgba}.a;");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {varName(node.Id, "rgb")} = {rgba}.rgb;");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {varName(node.Id, "a")} = {rgba}.a;");
                 break;
             }
             case "input.uv":
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float2 {VarName(node.Id, "uv")} = uv0;");
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float2 {VarName(node.Id, "uv1")} = uv1;");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float2 {varName(node.Id, "uv")} = uv0;");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float2 {varName(node.Id, "uv1")} = uv1;");
                 break;
             case "input.worldPos":
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {VarName(node.Id, "pos")} = worldPos;");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {varName(node.Id, "pos")} = worldPos;");
                 break;
             case "input.normal":
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {VarName(node.Id, "normal")} = worldNormal;");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {varName(node.Id, "normal")} = worldNormal;");
                 break;
             case "input.viewDir":
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {VarName(node.Id, "viewDir")} = viewDir;");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {varName(node.Id, "viewDir")} = viewDir;");
                 break;
             case "texture.sample":
             {
                 string uv = inputExpr(node, In("uv"));
                 (_, string tex, string samp) = SlotOf(node);
-                string rgba = VarName(node.Id, "rgba");
+                string rgba = varName(node.Id, "rgba");
                 sb.AppendLine(CultureInfo.InvariantCulture, $"    float4 {rgba} = gTextures[{tex}].Sample(gSamplers[{samp}], {uv});");
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {VarName(node.Id, "rgb")} = {rgba}.rgb;");
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {VarName(node.Id, "r")} = {rgba}.r;");
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {VarName(node.Id, "g")} = {rgba}.g;");
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {VarName(node.Id, "b")} = {rgba}.b;");
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {VarName(node.Id, "a")} = {rgba}.a;");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {varName(node.Id, "rgb")} = {rgba}.rgb;");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {varName(node.Id, "r")} = {rgba}.r;");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {varName(node.Id, "g")} = {rgba}.g;");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {varName(node.Id, "b")} = {rgba}.b;");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {varName(node.Id, "a")} = {rgba}.a;");
                 break;
             }
             case "math.add":
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {VarName(node.Id, "result")} = ({inputExpr(node, In("a"))}) + ({inputExpr(node, In("b"))});");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {varName(node.Id, "result")} = ({inputExpr(node, In("a"))}) + ({inputExpr(node, In("b"))});");
                 break;
             case "math.sub":
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {VarName(node.Id, "result")} = ({inputExpr(node, In("a"))}) - ({inputExpr(node, In("b"))});");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {varName(node.Id, "result")} = ({inputExpr(node, In("a"))}) - ({inputExpr(node, In("b"))});");
                 break;
             case "math.mul":
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {VarName(node.Id, "result")} = ({inputExpr(node, In("a"))}) * ({inputExpr(node, In("b"))});");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {varName(node.Id, "result")} = ({inputExpr(node, In("a"))}) * ({inputExpr(node, In("b"))});");
                 break;
             case "math.div":
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {VarName(node.Id, "result")} = ({inputExpr(node, In("a"))}) / max({inputExpr(node, In("b"))}, float3(1e-5, 1e-5, 1e-5));");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {varName(node.Id, "result")} = ({inputExpr(node, In("a"))}) / max({inputExpr(node, In("b"))}, float3(1e-5, 1e-5, 1e-5));");
                 break;
             case "math.lerp":
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {VarName(node.Id, "result")} = lerp({inputExpr(node, In("a"))}, {inputExpr(node, In("b"))}, {inputExpr(node, In("t"))});");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {varName(node.Id, "result")} = lerp({inputExpr(node, In("a"))}, {inputExpr(node, In("b"))}, {inputExpr(node, In("t"))});");
                 break;
             case "math.clamp":
             {
                 string mn = inputExpr(node, In("min"));
                 string mx = inputExpr(node, In("max"));
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {VarName(node.Id, "result")} = clamp({inputExpr(node, In("x"))}, float3({mn}, {mn}, {mn}), float3({mx}, {mx}, {mx}));");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {varName(node.Id, "result")} = clamp({inputExpr(node, In("x"))}, float3({mn}, {mn}, {mn}), float3({mx}, {mx}, {mx}));");
                 break;
             }
             case "math.saturate":
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {VarName(node.Id, "result")} = saturate({inputExpr(node, In("x"))});");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {varName(node.Id, "result")} = saturate({inputExpr(node, In("x"))});");
                 break;
             case "math.pow":
             {
                 string exp = inputExpr(node, In("exp"));
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {VarName(node.Id, "result")} = pow(max({inputExpr(node, In("base"))}, float3(0.0, 0.0, 0.0)), float3({exp}, {exp}, {exp}));");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {varName(node.Id, "result")} = pow(max({inputExpr(node, In("base"))}, float3(0.0, 0.0, 0.0)), float3({exp}, {exp}, {exp}));");
                 break;
             }
             case "math.dot":
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {VarName(node.Id, "result")} = dot({inputExpr(node, In("a"))}, {inputExpr(node, In("b"))});");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {varName(node.Id, "result")} = dot({inputExpr(node, In("a"))}, {inputExpr(node, In("b"))});");
                 break;
             case "math.normalize":
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {VarName(node.Id, "result")} = normalize({inputExpr(node, In("v"))});");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {varName(node.Id, "result")} = normalize({inputExpr(node, In("v"))});");
                 break;
             case "math.oneMinus":
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {VarName(node.Id, "result")} = 1.0 - ({inputExpr(node, In("x"))});");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {varName(node.Id, "result")} = 1.0 - ({inputExpr(node, In("x"))});");
                 break;
             case "math.fresnel":
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {VarName(node.Id, "result")} = pow(saturate(1.0 - saturate(dot(worldNormal, viewDir))), {inputExpr(node, In("power"))});");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {varName(node.Id, "result")} = pow(saturate(1.0 - saturate(dot(worldNormal, viewDir))), {inputExpr(node, In("power"))});");
                 break;
             case "math.split":
             {
-                string v = VarName(node.Id, "_v");
+                string v = varName(node.Id, "_v");
                 sb.AppendLine(CultureInfo.InvariantCulture, $"    float4 {v} = {inputExpr(node, In("v"))};");
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {VarName(node.Id, "x")} = {v}.x;");
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {VarName(node.Id, "y")} = {v}.y;");
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {VarName(node.Id, "z")} = {v}.z;");
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {VarName(node.Id, "w")} = {v}.w;");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {varName(node.Id, "x")} = {v}.x;");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {varName(node.Id, "y")} = {v}.y;");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {varName(node.Id, "z")} = {v}.z;");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float {varName(node.Id, "w")} = {v}.w;");
                 break;
             }
             case "math.combine":
             {
-                string xyzw = VarName(node.Id, "xyzw");
+                string xyzw = varName(node.Id, "xyzw");
                 sb.AppendLine(CultureInfo.InvariantCulture, $"    float4 {xyzw} = float4({inputExpr(node, In("x"))}, {inputExpr(node, In("y"))}, {inputExpr(node, In("z"))}, {inputExpr(node, In("w"))});");
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {VarName(node.Id, "xyz")} = {xyzw}.xyz;");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {varName(node.Id, "xyz")} = {xyzw}.xyz;");
                 break;
             }
         }
     }
 
-    private static string VarName(string nodeId, string pinName)
-    {
-        var sb = new StringBuilder(nodeId.Length + pinName.Length + 4);
-        sb.Append("n_");
-        foreach (char c in nodeId)
-        {
-            sb.Append(char.IsLetterOrDigit(c) || c == '_' ? c : '_');
-        }
-
-        sb.Append('_');
-        foreach (char c in pinName)
-        {
-            sb.Append(char.IsLetterOrDigit(c) || c == '_' ? c : '_');
-        }
-
-        return sb.ToString();
-    }
+    private static string Identifier(string name) => string.Concat(name.Select(c => char.IsLetterOrDigit(c) || c == '_' ? c : '_'));
 
     private static float ParseFloat(string? text, float fallback) =>
         float.TryParse(text?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) && float.IsFinite(v) ? v : fallback;

@@ -25,6 +25,35 @@ public class MaterialGraphCompilerTests
     }
 
     [Fact]
+    public void IdsThatDifferOnlyInWhatAVariableCannotHoldAreDifferentVariables()
+    {
+        string[] ids = ["mix.1", "mix-1", "mix_1", "mix_1_2"];
+        var graph = new GraphDocument
+        {
+            Format = AssetFormats.VisualShader,
+            Nodes = [.. ids.Select(id => MaterialGraphRegistry.CreateNode(id, "const.color")), MaterialGraphRegistry.CreateNode("a", "math.add"), MaterialGraphRegistry.CreateNode("b", "math.add"), MaterialGraphRegistry.CreateNode("c", "math.add"), MaterialGraphRegistry.CreateNode("out", "output.surface")],
+            Links =
+            [
+                new GraphLink(ids[0], "rgb", "a", "a"),
+                new GraphLink(ids[1], "rgb", "a", "b"),
+                new GraphLink(ids[2], "rgb", "b", "a"),
+                new GraphLink(ids[3], "rgb", "b", "b"),
+                new GraphLink("a", "result", "c", "a"),
+                new GraphLink("b", "result", "c", "b"),
+                new GraphLink("c", "result", "out", "baseColor"),
+            ],
+        };
+
+        MaterialGraphCompileResult result = MaterialGraphCompiler.Compile(graph);
+
+        Assert.True(result.Success);
+        string[] declared = [.. result.SlangSource.Split('\n').Where(l => l.StartsWith("    float", System.StringComparison.Ordinal)).Select(l => l.Split(' ', System.StringSplitOptions.RemoveEmptyEntries)[1])];
+        Assert.Equal(declared.Length, declared.Distinct().Count());
+        Assert.Contains("(n_mix_1_rgb) + (n_mix_1_2_rgb)", result.SlangSource); // each sum still has the two it had
+        Assert.Contains("(n_mix_1_3_rgb) + (n_mix_1_2_2_rgb)", result.SlangSource);
+    }
+
+    [Fact]
     public void CompilesConstantsInputsTexturesAndMathNodes()
     {
         var graph = new GraphDocument
