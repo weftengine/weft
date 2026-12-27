@@ -36,6 +36,7 @@ public static unsafe class ImageDecoder
     /// <summary>
     /// Decodes an image file to RGBA8. <paramref name="srgb"/> says what the colors mean: sRGB for base color and emissive textures, linear for the rest.
     /// An image whose longest side is over <paramref name="maxSize"/> (0: no limit) is made smaller before its mips are built (<see cref="Downscale"/>), so a big image is never kept at full size with a chain on top of it.
+    /// One of more than <paramref name="maxPixels"/> pixels is refused from its header, before a pixel is allocated: a small file can claim a picture that no memory holds.
     /// </summary>
     /// <exception cref="ContentException">The file is not an image that can be decoded, or is too big.</exception>
     public static TextureData Decode(string name, ReadOnlySpan<byte> file, bool srgb, SamplerData sampler, bool generateMips = true, int maxSize = 0, long maxPixels = MaxPixels)
@@ -52,8 +53,9 @@ public static unsafe class ImageDecoder
     /// <summary>
     /// <see cref="Decode"/> with the levels in one block of native memory (<see cref="PixelPyramid"/>), the form the importer encodes from: what is decoded is made smaller and its mips are built straight into the block, and
     /// the decoder's own copy of the image is freed before this returns, so a 4K picture is in memory only for as long as it takes to make the size it is kept at.
+    /// With <paramref name="alphaCutoff"/> the mips keep the image's alpha coverage (<see cref="KeepAlphaCoverage"/>).
     /// </summary>
-    internal static PixelPyramid DecodePyramid(string name, ReadOnlySpan<byte> file, bool srgb, bool generateMips, int maxSize)
+    internal static PixelPyramid DecodePyramid(string name, ReadOnlySpan<byte> file, bool srgb, bool generateMips, int maxSize, float? alphaCutoff = null)
     {
         int width;
         int height;
@@ -98,6 +100,11 @@ public static unsafe class ImageDecoder
         }
 
         BuildMipChain(pyramid, srgb);
+        if (alphaCutoff is { } cutoff)
+        {
+            KeepAlphaCoverage(pyramid, cutoff);
+        }
+
         return pyramid;
     }
 
@@ -289,6 +296,65 @@ public static unsafe class ImageDecoder
             Halve(pyramid.Level(level - 1), sourceWidth, sourceHeight, pyramid.Level(level), destinationWidth, destinationHeight, srgb);
             sourceWidth = destinationWidth;
             sourceHeight = destinationHeight;
+        }
+    }
+
+    /// <summary>
+    /// Scales the alpha of each level after the first so that the share of its pixels an alpha test with <paramref name="cutoff"/> keeps is that of level 0, or the nearest its pixels allow. Averaging alone brings the alpha of
+    /// leaves or wires under the cutoff, and they thin out with the distance.
+    /// </summary>
+    internal static void KeepAlphaCoverage(PixelPyramid pyramid, float cutoff)
+    {
+        int passes = (int)MathF.Ceiling(cutoff * 255f); // the smallest alpha that the test keeps
+        Span<int> counts = stackalloc int[256];
+        double kept = Count(pyramid.Level(0), counts, passes) / (double)(pyramid.Level(0).Length / 4);
+        if (passes == 0 || kept is 0 or 1)
+        {
+            return;
+        }
+
+        for (int level = 1; level < pyramid.LevelCount; level++)
+        {
+            Span<byte> pixels = pyramid.Level(level);
+            Count(pixels, counts, passes);
+
+            // The alpha from which on the pixels are to be kept: from none of them (256) down, until the share is as near as it gets. Any alpha between the last pixel kept and the first left out would do:
+            // the one that changes them least.
+            double wanted = kept * (pixels.Length / 4);
+            int least = 256;
+            int from = 256;
+            long above = 0;
+            while (from > 1 && Math.Abs(above + counts[from - 1] - wanted) <= Math.Abs(above - wanted))
+            {
+                int count = counts[--from];
+                above += count;
+                least = count > 0 ? from : least;
+            }
+
+            from = Math.Clamp(passes, from, least);
+
+            for (int i = 3; i < pixels.Length; i += 4)
+            {
+                pixels[i] = (byte)Math.Min(pixels[i] * passes / from, 255); // rounded down: what is under that alpha stays under the cutoff
+            }
+        }
+
+        // How many pixels have each alpha, and how many the test keeps.
+        static long Count(ReadOnlySpan<byte> pixels, Span<int> counts, int passes)
+        {
+            counts.Clear();
+            for (int i = 3; i < pixels.Length; i += 4)
+            {
+                counts[pixels[i]]++;
+            }
+
+            long kept = 0;
+            foreach (int count in counts[passes..])
+            {
+                kept += count;
+            }
+
+            return kept;
         }
     }
 

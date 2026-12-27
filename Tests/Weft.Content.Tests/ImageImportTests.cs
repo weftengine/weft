@@ -160,6 +160,54 @@ public class ImageImportTests
         Assert.Equal(1, project.Texture("flat.png.wtex").Info.MipCount);
     }
 
+    // The share of the pixels of each level that an alpha test keeps.
+    private static double[] Coverage(TextureData texture, float cutoff) =>
+        [.. texture.Mips.Select(m => Enumerable.Range(0, m.Length / 4).Count(i => m[(i * 4) + 3] / 255f >= cutoff) / (m.Length / 4.0))];
+
+    [Theory]
+    [InlineData(0.3, 0.5f)]
+    [InlineData(0.6, 0.5f)]
+    [InlineData(0.3, 0.2f)]
+    [InlineData(0.1, 0.9f)]
+    public void TheMipsKeepTheAlphaCoverageWhenTheSidecarAsksForIt(double share, float cutoff)
+    {
+        // Leaves: solid spots with holes between them.
+        var random = new Random(5);
+        byte[] rgba = new byte[256 * 256 * 4];
+        for (int i = 0; i < rgba.Length; i += 4)
+        {
+            rgba[i + 1] = 200;
+            rgba[i + 3] = (byte)(random.NextDouble() < share ? 255 : 0);
+        }
+
+        using var project = new Project();
+        project.Write("plain.png", Png.Encode(256, 256, rgba));
+        project.Write("plain.png.wimp", "<Import compression=\"none\"/>");
+        project.Write("leaves.png", Png.Encode(256, 256, rgba));
+        project.Write("leaves.png.wimp", FormattableString.Invariant($"<Import compression=\"none\" alphaCoverage=\"true\" alphaCutoff=\"{cutoff}\"/>"));
+        Assert.True(new AssetImporter(project.Files).Run().Success);
+        var loader = new ContentLoader(project.Files);
+        TextureData plain = loader.LoadTexture("res://plain.png", true, TextureCaps.None);
+        TextureData leaves = loader.LoadTexture("res://leaves.png", true, TextureCaps.None);
+
+        double[] kept = Coverage(leaves, cutoff);
+        Assert.Equal(share, kept[0], 0.01);
+        for (int level = 1; level <= 4; level++) // down to 16 x 16
+        {
+            Assert.Equal(kept[0], kept[level], level <= 2 ? 0.15 : 0.04); // a level has only so many different alphas: a step of one is about 5% of the pixels of the last
+        }
+
+        Assert.True(Math.Abs(Coverage(plain, cutoff)[4] - share) > 0.05, "the test shows nothing");
+        Assert.Equal(plain.Mips[0], leaves.Mips[0]);
+        Assert.Equal(plain.Mips[4].Where((_, i) => i % 4 != 3), leaves.Mips[4].Where((_, i) => i % 4 != 3)); // the colours are the same
+
+        // An image without holes stays as it is.
+        project.Write("solid.png", Image(16, 16));
+        project.Write("solid.png.wimp", "<Import compression=\"none\" alphaCoverage=\"true\"/>");
+        Assert.True(new AssetImporter(project.Files).Run().Success);
+        Assert.All(loader.LoadTexture("res://solid.png", true, TextureCaps.None).Mips, m => Assert.All(m.Where((_, i) => i % 4 == 3), a => Assert.Equal(255, a)));
+    }
+
     [Fact]
     public void TheEnginesOptionsAreKeptInTheTextureAndTheSidecarIsEditedAsText()
     {

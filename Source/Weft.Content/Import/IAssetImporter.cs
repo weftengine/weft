@@ -520,7 +520,7 @@ public sealed class ImageImporter : IAssetImporter
 
     public bool UsesMaxSize(string source) => !AssetFormats.Ktx2.Matches(source); // a .ktx2 keeps its payload
 
-    public string Fingerprint => "4; wtex " + WtexFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; " + BasisEncoder.Settings;
+    public string Fingerprint => "5; wtex " + WtexFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; " + BasisEncoder.Settings;
 
     public ImportResult? Import(ImportContext context)
     {
@@ -547,7 +547,7 @@ public sealed class ImageImporter : IAssetImporter
 
         bool srgb = settings.Srgb && !settings.NormalMap && !mask;
         WtexSettings encoded = settings.NormalMap ? wtex with { Flags = wtex.Flags | WtexTraits.NormalMapRG } : wtex;
-        using PixelPyramid pyramid = ImageDecoder.DecodePyramid(context.Source, context.Bytes, srgb, settings.Mips, settings.MaxTextureSize);
+        using PixelPyramid pyramid = ImageDecoder.DecodePyramid(context.Source, context.Bytes, srgb, settings.Mips, settings.MaxTextureSize, settings.AlphaCoverage ? settings.AlphaCutoff : null);
         return new ImportResult(TextureEncoder.Encode(context.Source, pyramid, srgb, SamplerData.Default, settings.NormalMap, settings.Compression, encoded, null, settings.RdoEnabled, Environment.ProcessorCount), AssetFormats.Texture.Extension);
     }
 }
