@@ -39,6 +39,7 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
     private AnHost* _host;
     private uint _listenSocket;
     private bool _initialized;
+    private bool _updating;
     private INetConnectionHandler? _listenOwner; // the part of the engine that listens; null for the game itself
 
     /// <summary>Starts the library. If it cannot be started the system is inactive, <see cref="Status"/> says why, and the reason is logged once.</summary>
@@ -351,14 +352,28 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
 
     // ---- The frame --------------------------------------------------------------------------------------------------------------
 
-    /// <summary>Once a frame: runs the library's callbacks and emits what happened as signals, in order: connections made, messages, connections ended.</summary>
+    /// <summary>Once a frame: runs the library's callbacks and emits what happened as signals, in order: connections made, messages, connections ended. Does nothing when a handler of one of them calls it.</summary>
     [Method]
     public void Update()
     {
-        if (!IsActive)
+        if (!IsActive || _updating)
         {
-            return;
+            return; // a poll takes back the messages of the one before it, which are being handed out
         }
+
+        _updating = true;
+        try
+        {
+            PollEvents();
+        }
+        finally
+        {
+            _updating = false;
+        }
+    }
+
+    private void PollEvents()
+    {
 
         // Connections that ended last frame are not needed any more (their scripts had a frame to look at them).
         foreach (NetConnection closed in _closed)

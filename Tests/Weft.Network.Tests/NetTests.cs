@@ -212,6 +212,26 @@ public sealed class NetTests : IDisposable
     }
 
     [Fact]
+    public void AnUpdateFromAHandlerDoesNotTakeTheMessagesThatAreBeingHandedOut()
+    {
+        var received = new List<string>();
+        _server.Message.Connect((_, text, _) =>
+        {
+            received.Add(text);
+            _server.Update();
+        });
+        (NetConnection client, _) = Connect();
+        for (int i = 0; i < 20; i++)
+        {
+            Assert.True(client.Send("message " + i));
+        }
+
+        Thread.Sleep(100); // all of them arrive before the server looks
+        Pump(() => received.Count >= 20);
+        Assert.Equal(Enumerable.Range(0, 20).Select(i => "message " + i), received);
+    }
+
+    [Fact]
     public void ANoOneListeningIsATimeoutOrAReset()
     {
         int? reason = null;

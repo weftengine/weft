@@ -38,6 +38,7 @@ public sealed unsafe partial class SteamSystem : EngineObject, IDisposable
     private ISteamScreenshots* _screenshots;
     private ISteamTimeline* _timeline;
     private int _pipe;
+    private bool _updating;
     private bool _active;
 
     /// <summary>Starts Steam. If it cannot be started the system is inactive, <see cref="Status"/> says why, and the reason is logged once.</summary>
@@ -156,14 +157,28 @@ public sealed unsafe partial class SteamSystem : EngineObject, IDisposable
 
     // ---- The frame --------------------------------------------------------------------------------------------------------------
 
-    /// <summary>Once a frame: runs Steam's callbacks and call results and emits their signals. Nothing else runs on another thread.</summary>
+    /// <summary>Once a frame: runs Steam's callbacks and call results and emits their signals. Nothing else runs on another thread. Does nothing when a handler of one of them calls it.</summary>
     [Method]
     public void Update()
     {
-        if (!IsActive)
+        if (!IsActive || _updating)
         {
-            return;
+            return; // the callback being handed out has to be given back before the next one is asked for
         }
+
+        _updating = true;
+        try
+        {
+            RunCallbacks();
+        }
+        finally
+        {
+            _updating = false;
+        }
+    }
+
+    private void RunCallbacks()
+    {
 
         SteamApi.ManualDispatchRunFrame(_pipe);
         CallbackMsg message;
