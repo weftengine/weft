@@ -204,15 +204,16 @@ public static unsafe partial class Mtl
     [DllImport(LibraryName, EntryPoint = "weft_mtl_render_encoder_end", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void RenderEncoderEnd(RenderEncoder* encoder);
 
+    /// <summary>A buffer for both stages at once (the engine's bindless argument buffer, which vertex functions read too).</summary>
+    [DllImport(LibraryName, EntryPoint = "weft_mtl_render_encoder_set_buffer", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void RenderEncoderSetBuffer(RenderEncoder* encoder, Buffer* buffer, ulong offset, uint index);
+
     /// <summary>Small constants for both stages at once (the engine's push constants).</summary>
     [DllImport(LibraryName, EntryPoint = "weft_mtl_render_encoder_set_bytes", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void RenderEncoderSetBytes(RenderEncoder* encoder, void* bytes, uint length, uint index);
 
     [DllImport(LibraryName, EntryPoint = "weft_mtl_render_encoder_set_depth_stencil", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void RenderEncoderSetDepthStencil(RenderEncoder* encoder, DepthStencil* state);
-
-    [DllImport(LibraryName, EntryPoint = "weft_mtl_render_encoder_set_fragment_buffer", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern void RenderEncoderSetFragmentBuffer(RenderEncoder* encoder, Buffer* buffer, ulong offset, uint index);
 
     [DllImport(LibraryName, EntryPoint = "weft_mtl_render_encoder_set_pipeline", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void RenderEncoderSetPipeline(RenderEncoder* encoder, RenderPipeline* pipeline);

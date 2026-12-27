@@ -336,7 +336,7 @@ public sealed unsafe class MetalCommandRecorder : CommandRecorder
         Mtl.RenderEncoderSetPipeline(render, metal.Render);
         Mtl.RenderEncoderSetDepthStencil(render, metal.DepthStencil);
         Mtl.RenderEncoderSetRasterizer(render, metal.Cull, metal.FrontCounterClockwise ? 1 : 0);
-        Mtl.RenderEncoderSetFragmentBuffer(render, arguments, 0, 1);
+        Mtl.RenderEncoderSetBuffer(render, arguments, 0, 1);
         _primitive = metal.Primitive;
     }
 

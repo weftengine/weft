@@ -882,9 +882,11 @@ void weft_mtl_render_encoder_set_bytes(WeftMtlRenderEncoder* encoder, const void
     [object setFragmentBytes:bytes length:length atIndex:index];
 }
 
-void weft_mtl_render_encoder_set_fragment_buffer(WeftMtlRenderEncoder* encoder, WeftMtlBuffer* buffer, uint64_t offset, uint32_t index)
+void weft_mtl_render_encoder_set_buffer(WeftMtlRenderEncoder* encoder, WeftMtlBuffer* buffer, uint64_t offset, uint32_t index)
 {
-    [GET(id<MTLRenderCommandEncoder>, encoder) setFragmentBuffer:GET(id<MTLBuffer>, buffer) offset:(NSUInteger)offset atIndex:index];
+    id<MTLRenderCommandEncoder> object = GET(id<MTLRenderCommandEncoder>, encoder);
+    [object setVertexBuffer:GET(id<MTLBuffer>, buffer) offset:(NSUInteger)offset atIndex:index];
+    [object setFragmentBuffer:GET(id<MTLBuffer>, buffer) offset:(NSUInteger)offset atIndex:index];
 }
 
 void weft_mtl_render_encoder_draw(

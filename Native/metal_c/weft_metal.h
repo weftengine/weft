@@ -341,7 +341,8 @@ WEFT_METAL_API void weft_mtl_render_encoder_set_scissor(WeftMtlRenderEncoder* en
 /** Small constants for both stages at once (the engine's push constants). */
 WEFT_METAL_API void weft_mtl_render_encoder_set_bytes(WeftMtlRenderEncoder* encoder, const void* bytes, uint32_t length, uint32_t index);
 
-WEFT_METAL_API void weft_mtl_render_encoder_set_fragment_buffer(WeftMtlRenderEncoder* encoder, WeftMtlBuffer* buffer, uint64_t offset, uint32_t index);
+/** A buffer for both stages at once (the engine's bindless argument buffer, which vertex functions read too). */
+WEFT_METAL_API void weft_mtl_render_encoder_set_buffer(WeftMtlRenderEncoder* encoder, WeftMtlBuffer* buffer, uint64_t offset, uint32_t index);
 
 /** `primitive`: MTLPrimitiveType (0 point, 1 line, 2 line strip, 3 triangle, 4 triangle strip). */
 WEFT_METAL_API void weft_mtl_render_encoder_draw(
