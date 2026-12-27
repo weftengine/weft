@@ -31,7 +31,7 @@ internal static class AssetFileFields
         float number = (float)values[0];
         Gesture(ui, model, changed, () => apply(number));
         ui.EndOverridden(overridden);
-        Reset(ui, overridden, reset);
+        Reset(ui, "reset", overridden, reset);
         ui.PopId();
     }
 
@@ -53,7 +53,7 @@ internal static class AssetFileFields
         var color = new Vector3(rgb[0], rgb[1], rgb[2]);
         Gesture(ui, model, changed, () => apply(color));
         ui.EndOverridden(overridden);
-        Reset(ui, overridden, reset);
+        Reset(ui, "reset", overridden, reset);
         ui.PopId();
     }
 
@@ -74,14 +74,22 @@ internal static class AssetFileFields
         string text = value;
         Gesture(ui, model, changed, () => apply(text));
         ui.EndOverridden(overridden);
-        Reset(ui, overridden, reset);
+        Reset(ui, "reset", overridden, reset);
         ui.PopId();
     }
 
-    /// <summary>The context menu entry of a field that overrides its parent's value.</summary>
-    public static void Reset(IInspectorUi ui, bool overridden, Action reset)
+    /// <summary>The context menu entry of a field that overrides its parent's value. <paramref name="id"/> keeps the menu apart from those of the other fields: menus with the same id are one popup, with an entry of each.</summary>
+    public static void Reset(IInspectorUi ui, string id, bool overridden, Action reset)
     {
-        if (overridden && ui.ContextMenuItem("Reset to inherited"))
+        if (!overridden)
+        {
+            return;
+        }
+
+        ui.PushId(id);
+        bool chosen = ui.ContextMenuItem("Reset to inherited");
+        ui.PopId();
+        if (chosen)
         {
             reset();
         }

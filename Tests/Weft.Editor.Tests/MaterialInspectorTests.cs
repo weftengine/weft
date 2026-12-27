@@ -136,6 +136,29 @@ public sealed class MaterialInspectorTests
     }
 
     [Fact]
+    public void EachFieldThatOverridesItsParentHasAContextMenuOfItsOwn()
+    {
+        using ProjectRig rig = MaterialRig();
+        var model = new MaterialInspectorModel(rig.Project, "res://materials/child.wmat");
+        model.SetAlphaMode(AlphaMode.Blend);
+        model.SetDoubleSided(true);
+        model.SetTexture("normal", AssetRef.FromPath("res://a.png"));
+        model.SetTexture("occlusion", AssetRef.FromPath("res://a.png"));
+        model.SetBool("unlit", true);
+        var ui = new FakeInspectorUi();
+
+        MaterialInspectorView.Draw(ui, model, rig.Project.Catalog, rig.Project.Session.World.Assets);
+
+        Assert.Equal(6, ui.ContextMenus.Count);                                                           // those five and metallic, which the file has
+        Assert.Equal(6, ui.ContextMenus.Distinct().Count());
+
+        ui.ResetOn.Add("doubleSided");
+        MaterialInspectorView.Draw(ui, model, rig.Project.Catalog, rig.Project.Session.World.Assets);
+        Assert.False(model.IsDoubleSidedOverridden);
+        Assert.True(model.IsAlphaModeOverridden);
+    }
+
+    [Fact]
     public void ADragWritesTheMaterialWhenItIsLetGoNotOnEveryFrame()
     {
         using ProjectRig rig = MaterialRig();

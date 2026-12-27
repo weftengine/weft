@@ -240,12 +240,20 @@ internal sealed class FakeInspectorUi : IInspectorUi
 
     public void ErrorText(string text) => Errors.Add(text);
 
-    public bool ContextMenuItem(string label) => label == "Reset to default" && _ids.Count > 0 && ResetOn.Contains(_ids.Peek());
+    /// <summary>The context menus drawn, by the ids around them, outermost first: two with the same ids are one popup in ImGui.</summary>
+    public List<string> ContextMenus { get; } = [];
+
+    public bool ContextMenuItem(string label)
+    {
+        ContextMenus.Add(string.Join('/', _ids.Reverse()));
+        return _ids.Count > 0 && ResetOn.Contains(_ids.Peek());
+    }
 
     /// <summary>Forgets what was drawn and what the person is doing, for the next frame.</summary>
     public void NextFrame()
     {
         Drawn.Clear();
+        ContextMenus.Clear();
         Headings.Clear();
         Tooltips.Clear();
         Texts.Clear();

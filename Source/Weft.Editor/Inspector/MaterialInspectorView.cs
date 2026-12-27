@@ -92,10 +92,7 @@ public static class MaterialInspectorView
             model.SetAlphaMode((AlphaMode)picked);
         }
 
-        if (alphaOverridden && ui.ContextMenuItem("Reset to inherited"))
-        {
-            model.ResetAlphaMode();
-        }
+        AssetFileFields.Reset(ui, "alphaMode", alphaOverridden, model.ResetAlphaMode);
 
         if (model.AlphaMode == AlphaMode.Mask)
         {
@@ -111,10 +108,7 @@ public static class MaterialInspectorView
         }
 
         ui.EndOverridden(doubleOverridden);
-        if (doubleOverridden && ui.ContextMenuItem("Reset to inherited"))
-        {
-            model.ResetDoubleSided();
-        }
+        AssetFileFields.Reset(ui, "doubleSided", doubleOverridden, model.ResetDoubleSided);
     }
 
     private static void DrawSurfaceSection(IInspectorUi ui, MaterialInspectorModel model)
@@ -248,7 +242,6 @@ public static class MaterialInspectorView
         Action<bool> apply)
     {
         bool overridden = model.HasParent && model.HasOwnParameter(paramName);
-        ui.PushId(paramName);
         ui.BeginOverridden(overridden);
         bool current = value;
         if (ui.Toggle(label, ref current, mixed: false))
@@ -257,8 +250,7 @@ public static class MaterialInspectorView
         }
 
         ui.EndOverridden(overridden);
-        AssetFileFields.Reset(ui, overridden, () => model.ResetParameter(paramName));
-        ui.PopId();
+        AssetFileFields.Reset(ui, paramName, overridden, () => model.ResetParameter(paramName));
     }
 
     private static void DrawTextureSlot(
@@ -322,9 +314,6 @@ public static class MaterialInspectorView
                 break;
         }
 
-        if (overridden && ui.ContextMenuItem("Reset to inherited"))
-        {
-            resetRef();
-        }
+        AssetFileFields.Reset(ui, label, overridden, resetRef);
     }
 }
