@@ -65,6 +65,28 @@ public class Ktx2LoaderTests
     }
 
     [Fact]
+    public void AFileThatClaimsMoreThanATextureHasIsRefusedFromItsHeader()
+    {
+        // A field of the header (4 bytes), or of an entry of the level index (8 bytes), of a good file.
+        static string Refused(string fixture, int at, ulong value, int size)
+        {
+            byte[] file = Fixture(fixture);
+            BitConverter.GetBytes(value).AsSpan(0, size).CopyTo(file.AsSpan(at));
+            return Assert.Throws<ContentException>(() => Ktx2Loader.Load("claims", file, true, TextureCaps.None, SamplerData.Default)).Message;
+        }
+
+        const string basis = "cyan_rgb_reference_basis.ktx2";
+        Assert.Contains("1000000x", Refused(basis, 20, 1_000_000, 4), StringComparison.Ordinal);
+        Assert.Contains("x1000000", Refused(basis, 24, 1_000_000, 4), StringComparison.Ordinal);
+        Assert.Contains("an array", Refused(basis, 32, 1_000_000, 4), StringComparison.Ordinal);
+        Assert.Contains("mip levels", Refused(basis, 40, 1_000_000, 4), StringComparison.Ordinal);
+        Assert.Contains("level 0", Refused(basis, 80, ulong.MaxValue - 4, 8), StringComparison.Ordinal);                                    // where it starts
+        Assert.Contains("level 0", Refused(basis, 88, 1UL << 40, 8), StringComparison.Ordinal);                                           // what the file has of it
+        Assert.Contains("level 0", Refused("cyan_rgb_reference_uastc.ktx2", 96, 1UL << 40, 8), StringComparison.Ordinal);                  // what it is inflated to
+        Assert.Contains("cut short", Assert.Throws<ContentException>(() => Ktx2Loader.Load("cut", Fixture(basis).AsSpan(0, 90), true, TextureCaps.None, SamplerData.Default)).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void NotKtxIsAContentException()
     {
         var error = Assert.Throws<ContentException>(() => Ktx2Loader.Load("bad.ktx2", new byte[64], srgb: true, TextureCaps.None, SamplerData.Default));

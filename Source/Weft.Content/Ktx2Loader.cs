@@ -1,5 +1,6 @@
 using Weft.Core.Graphics;
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using Weft.Native.Ktx;
 using KtxApi = Weft.Native.Ktx.Ktx;
@@ -69,6 +70,7 @@ public static unsafe class Ktx2Loader
         Textures.WtexGroup group,
         sbyte lodBias)
     {
+        CheckSize(name, file);
         Texture2* texture;
         Result result;
         fixed (byte* data = file)
@@ -146,6 +148,55 @@ public static unsafe class Ktx2Loader
         {
             KtxApi.Texture2Destroy(texture);
         }
+    }
+
+    /// <summary>
+    /// Refuses, from the header and the level index alone, a file that is not a 2D texture of a size this engine draws, or that says its levels are bigger than such a texture's: libktx allocates what the file says before it
+    /// reads the data, and a small file can say anything.
+    /// </summary>
+    private static void CheckSize(string name, ReadOnlySpan<byte> file)
+    {
+        const int header = 80;
+        const int levelEntry = 24;
+        static uint Field(ReadOnlySpan<byte> file, int at) => BinaryPrimitives.ReadUInt32LittleEndian(file[at..]);
+        if (file.Length < header || !IsKtx2(file))
+        {
+            throw new ContentException($"Texture '{name}' is not a readable KTX 2 file.");
+        }
+
+        (uint width, uint height, uint depth, uint layers, uint faces, uint levels) = (Field(file, 20), Field(file, 24), Field(file, 28), Field(file, 32), Field(file, 36), Field(file, 40));
+        if (layers > 1 || faces != 1 || depth > 1)
+        {
+            throw new ContentException($"Texture '{name}' is an array, a cube map or a 3D texture; only 2D textures are supported.");
+        }
+
+        if (width > Textures.WtexInfo.MaxSize || height > Textures.WtexInfo.MaxSize || levels > Textures.WtexInfo.MaxMips)
+        {
+            throw new ContentException($"Texture '{name}' is {width}x{height} pixels with {levels} mip levels; at most {Textures.WtexInfo.MaxSize}x{Textures.WtexInfo.MaxSize} with {Textures.WtexInfo.MaxMips} are read.");
+        }
+
+        int count = (int)Math.Max(1, levels);
+        if (header + (count * levelEntry) > file.Length)
+        {
+            throw new ContentException($"Texture '{name}' is cut short: its level index is not in the file.");
+        }
+
+        for (int level = 0; level < count; level++)
+        {
+            ReadOnlySpan<byte> entry = file[(header + (level * levelEntry))..];
+            ulong offset = BinaryPrimitives.ReadUInt64LittleEndian(entry);
+            ulong stored = BinaryPrimitives.ReadUInt64LittleEndian(entry[8..]);
+            ulong uncompressed = BinaryPrimitives.ReadUInt64LittleEndian(entry[16..]);
+
+            // No format this loads has more than the four bytes a pixel of RGBA8; the blocks of the others are of 4x4 pixels.
+            ulong most = 4UL * Blocks(width >> level) * Blocks(height >> level);
+            if (offset > (ulong)file.Length || stored > (ulong)file.Length - offset || uncompressed > most)
+            {
+                throw new ContentException($"Texture '{name}' has a level {level} of {stored} bytes ({uncompressed} uncompressed) at {offset}, which is not inside the file or is more than a level of {width}x{height} pixels has.");
+            }
+        }
+
+        static ulong Blocks(uint side) => (Math.Max(1, side) + 3UL) & ~3UL;
     }
 
     /// <summary>A file that already holds sampled data (uncompressed RGBA8, or BC7/ASTC blocks): use it as it is, if the GPU can.</summary>

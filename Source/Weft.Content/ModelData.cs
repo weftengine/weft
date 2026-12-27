@@ -300,10 +300,10 @@ public sealed class ContentOptions
 
     /// <summary>
     /// The most vertices the model's meshes may have in all, counted from the accessors of the file before the vertices are allocated, so that a file that declares a huge mesh is refused instead of read; a mesh may have
-    /// at most six times as many indices. No limit by default.
+    /// at most six times as many indices. 16,777,216 by default, which is more than the geometry of an imported model may hold (<see cref="Models.WmdlFile.MaxGeometryBytes"/>).
     /// </summary>
-    public long MaxVertices { get; set; } = long.MaxValue;
+    public long MaxVertices { get; set; } = 1 << 24;
 
-    /// <summary>The most pixels an image of the model may have in its first level, read from its header before it is decoded; a bigger one is refused. No limit by default.</summary>
-    public long MaxImagePixels { get; set; } = long.MaxValue;
+    /// <summary>The most pixels an image of the model may have in its first level, read from its header before it is decoded; a bigger one is refused. <see cref="ImageDecoder.MaxPixels"/> by default.</summary>
+    public long MaxImagePixels { get; set; } = ImageDecoder.MaxPixels;
 }

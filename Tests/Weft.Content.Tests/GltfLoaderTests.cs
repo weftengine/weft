@@ -366,7 +366,20 @@ public class GltfLoaderTests
         Assert.Throws<ContentException>(() => Load(new GltfBuilder().AddMesh(GltfBuilder.Triangle, indices: [0, 1, 2]), new ContentOptions { MaxVertices = 2 }));
         // Indices: six to a vertex at most.
         Assert.Throws<ContentException>(() => Load(new GltfBuilder().AddMesh(GltfBuilder.Triangle, indices: [0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2]), new ContentOptions { MaxVertices = 3 }));
-        Assert.Single(Load(new GltfBuilder().AddMesh(GltfBuilder.Triangle, indices: [0, 1, 2])).Meshes);      // no limit by default
+        Assert.Single(Load(new GltfBuilder().AddMesh(GltfBuilder.Triangle, indices: [0, 1, 2])).Meshes);      // far under the default
+    }
+
+    [Fact]
+    public void ValuesThatAreNotInTheFileAreLimitedWhereverTheyAreUsed()
+    {
+        // An accessor with no buffer view is that many zeros, whatever the size of the file: the positions of a mesh, or the times of a clip.
+        const string mesh = """{"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"accessors":[{"componentType":5126,"count":500000001,"type":"VEC3"}]}""";
+        const string clip = """{"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{}],"animations":[{"samplers":[{"input":0,"output":1}],"channels":[{"sampler":0,"target":{"node":0,"path":"translation"}}]}],"accessors":[{"componentType":5126,"count":500000001,"type":"SCALAR"},{"componentType":5126,"count":500000001,"type":"VEC3"}]}""";
+        foreach (string json in new[] { mesh, clip })
+        {
+            ContentException error = Assert.Throws<ContentException>(() => GltfLoader.Load(Encoding.UTF8.GetBytes(json), "", null, "zeros"));
+            Assert.Contains("500000001 values and no data", error.Message, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -476,6 +489,21 @@ public class GltfLoaderTests
         Assert.Single(Load(Textured(8), new ContentOptions { MaxImagePixels = 64 }).Textures);            // 8x8 is the limit itself
         ContentException error = Assert.Throws<ContentException>(() => Load(Textured(9), new ContentOptions { MaxImagePixels = 64 }));
         Assert.Contains("9x9 pixels", error.Message, StringComparison.Ordinal);
+
+        // By default, and for an image that is not a model's: the pixels of the largest texture. The file is only a header here.
+        byte[] claims = Png.Encode(1, 1, [1, 2, 3, 255]);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(claims.AsSpan(16), 16385);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(claims.AsSpan(20), 16384);
+        claims[25] = 0; // one channel (the decoder has a limit of its own for more)
+        error = Assert.Throws<ContentException>(() => ImageDecoder.Decode("claims", claims, srgb: true, SamplerData.Default));
+        Assert.Contains("16385x16384 pixels", error.Message, StringComparison.Ordinal);
+        error = Assert.Throws<ContentException>(() => Load(new GltfBuilder
+        {
+            Images = $"[{{\"uri\":\"data:image/png;base64,{Convert.ToBase64String(claims)}\"}}]",
+            Textures = "[{\"source\":0}]",
+            Materials = "[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}]",
+        }.AddMesh(GltfBuilder.Triangle, material: 0)));
+        Assert.Contains("16385x16384 pixels", error.Message, StringComparison.Ordinal);
     }
 }
 

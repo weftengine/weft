@@ -37,7 +37,7 @@ vfs.WriteAllText("user://saves/slot1.xml", xml); // user:// only
 | --- | --- |
 | **Scripts** | `LuauVmOptions { Files = new VfsScriptFiles(vfs) }` + `vm.AddRoot("res://")`: supports `require("./x")`, `.luaurc`, `init.luau`, and virtual paths in errors/`OwnerOfModule`. |
 | **Models** | `ContentOptions.ReadFile = vfs.ReadAllBytes` with `GltfLoader.Load("res://models/car.gltf", options)`; reads external `.bin` and images relative to the model. |
-| **Textures** | Pass `vfs.ReadAllBytes(path)` to `ImageDecoder`, `Ktx2Loader`, or `TextureLoader` (`.wtex` / KTX 2). `maxSize` / `ContentOptions.MaxTextureSize` (`0` = unlimited) downscale before mips via `ImageDecoder.Downscale` (linear-light area filter; [Asset import](../../manual/assets/import.md#model-settings)). |
+| **Textures** | Pass `vfs.ReadAllBytes(path)` to `ImageDecoder`, `Ktx2Loader`, or `TextureLoader` (`.wtex` / KTX 2). `maxSize` / `ContentOptions.MaxTextureSize` (`0` = unlimited) downscale before mips via `ImageDecoder.Downscale` (linear-light area filter; [Asset import](../../manual/assets/import.md#model-settings)). A file is measured from its header before anything is allocated: an image over 16384 x 16384 pixels (`maxPixels`), or a KTX 2 file whose levels are not in it or are bigger than a 2D texture of that size, is a `ContentException`. |
 | **Shaders** | Not VFS-backed yet; Slang compiles from real files beside the executable. |
 
 Engine file extensions (`.wscn`, `.wprf`, `.wmdl`, etc.) are listed in [Paths and file names](../../manual/assets/paths-and-files.md#file-names).
@@ -59,7 +59,7 @@ ModelData model = GltfLoader.Load("Models/Sponza/Sponza.gltf", new ContentOption
 - **`Textures`:** Upload-ready; images reused as both sRGB and linear become two entries.
 - **`Lights`:** `KHR_lights_punctual` in world space (position, direction, color, intensity in lux/candela, range, cone angles).
 
-Missing normals become flat normals; missing tangents use MikkTSpace (below). `OptimizeMeshes` (default on) runs meshoptimizer vertex deduplication and cache/fetch reordering. Both work on skinned meshes and on meshes with morph targets too: a vertex keeps its joints, weights and deltas, and two that differ in them are not merged. `BuildClusters` adds [cluster LODs](../graphics/cluster-lod.md) to static meshes over 4,096 triangles. Strips/fans expand to lists; points/lines skip with a warning. `TEXCOORD_0`/`1` are read (missing/out-of-range falls back to `TEXCOORD_0`). Draco and `EXT_meshopt_compression` throw `ContentException`.
+Missing normals become flat normals; missing tangents use MikkTSpace (below). `OptimizeMeshes` (default on) runs meshoptimizer vertex deduplication and cache/fetch reordering. Both work on skinned meshes and on meshes with morph targets too: a vertex keeps its joints, weights and deltas, and two that differ in them are not merged. `BuildClusters` adds [cluster LODs](../graphics/cluster-lod.md) to static meshes over 4,096 triangles. Strips/fans expand to lists; points/lines skip with a warning. `TEXCOORD_0`/`1` are read (missing/out-of-range falls back to `TEXCOORD_0`). Draco and `EXT_meshopt_compression` throw `ContentException`, and so does a model over `ContentOptions.MaxVertices` (16 Mi by default) or with an image over `MaxImagePixels`.
 
 ### Tangents
 

@@ -14,6 +14,9 @@ public static unsafe class ImageDecoder
     /// <summary>The largest <c>maxSize</c> an import setting takes.</summary>
     public const int LargestMaxSize = 16384;
 
+    /// <summary>The most pixels an image that is decoded while the game runs may have: those of a texture of the largest size, 16384 x 16384.</summary>
+    public const long MaxPixels = 16384L * 16384L;
+
     /// <summary>
     /// The size an image of <paramref name="width"/> x <paramref name="height"/> has once its longest side is at most <paramref name="maxSize"/>: the same when it already is (or <paramref name="maxSize"/> is 0 or less, which
     /// means no limit), else the longest side is <paramref name="maxSize"/> and the other keeps the aspect ratio (rounded, and at least 1).
@@ -34,8 +37,14 @@ public static unsafe class ImageDecoder
     /// Decodes an image file to RGBA8. <paramref name="srgb"/> says what the colors mean: sRGB for base color and emissive textures, linear for the rest.
     /// An image whose longest side is over <paramref name="maxSize"/> (0: no limit) is made smaller before its mips are built (<see cref="Downscale"/>), so a big image is never kept at full size with a chain on top of it.
     /// </summary>
-    public static TextureData Decode(string name, ReadOnlySpan<byte> file, bool srgb, SamplerData sampler, bool generateMips = true, int maxSize = 0)
+    /// <exception cref="ContentException">The file is not an image that can be decoded, or is too big.</exception>
+    public static TextureData Decode(string name, ReadOnlySpan<byte> file, bool srgb, SamplerData sampler, bool generateMips = true, int maxSize = 0, long maxPixels = MaxPixels)
     {
+        if (TryReadSize(file, out int width, out int height) && (long)width * height > maxPixels)
+        {
+            throw new ContentException($"Texture '{name}' is {width}x{height} pixels, more than is read here ({maxPixels}).");
+        }
+
         using PixelPyramid pyramid = DecodePyramid(name, file, srgb, generateMips, maxSize);
         return new TextureData(name, srgb ? PixelFormat.R8G8B8A8Srgb : PixelFormat.R8G8B8A8Unorm, pyramid.Width, pyramid.Height, pyramid.ToArrays(), srgb, sampler);
     }

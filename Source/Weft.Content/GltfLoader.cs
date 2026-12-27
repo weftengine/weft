@@ -251,6 +251,11 @@ public static class GltfLoader
             {
                 Gltf.Accessor* accessor = &_data->Accessors[i];
                 CheckSize("accessor", i, Math.Max(Math.Max(accessor->Offset, accessor->Count), accessor->Stride));
+                if (accessor->BufferView == null && accessor->Count > (ulong)_options.MaxVertices)
+                {
+                    throw new ContentException($"'{_name}': accessor {i} has {accessor->Count} values and no data, more than is read here."); // the values are zeros, so the size of the file says nothing about them
+                }
+
                 if (accessor->IsSparse != 0)
                 {
                     CheckSize("accessor", i, Math.Max(Math.Max(accessor->Sparse.Count, accessor->Sparse.IndicesByteOffset), accessor->Sparse.ValuesByteOffset));
@@ -1091,14 +1096,14 @@ public static class GltfLoader
             string name = ImageName(image);
             SamplerData sampler = SamplerFor(texture->Sampler);
             byte[] file = ImageBytes(name, image);
-            if (_options.MaxImagePixels != long.MaxValue && Textures.TextureLoader.TryReadSize(file, out int width, out int height) && (long)width * height > _options.MaxImagePixels)
+            if (Textures.TextureLoader.TryReadSize(file, out int width, out int height) && (long)width * height > _options.MaxImagePixels)
             {
                 throw new ContentException($"'{_name}': image '{name}' is {width}x{height} pixels, more than is read here.");
             }
 
             return Ktx2Loader.IsKtx2(file)
                 ? Ktx2Loader.Load(name, file, srgb, _options.TextureCaps, sampler)
-                : ImageDecoder.Decode(name, file, srgb, sampler, _options.GenerateMips, _options.MaxTextureSize);
+                : ImageDecoder.Decode(name, file, srgb, sampler, _options.GenerateMips, _options.MaxTextureSize, _options.MaxImagePixels);
         }
 
         private static SamplerData SamplerFor(Gltf.Sampler* sampler)
