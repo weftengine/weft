@@ -119,6 +119,9 @@ public static class AssetFormats
     /// <summary>An animation graph (<c>.wagh</c>): a node graph of animation nodes (<see cref="Weft.Content.Animation.AnimationGraphRegistry"/>) that blends clips into a pose. Its layout is the one of every node graph (<see cref="Weft.Content.Graphs.GraphDocument"/>).</summary>
     public static readonly AssetFormat AnimationGraph = Register(new(".wagh", AssetFormKind.Authored, "Animation graph", "AnimationGraph", 1, "Graphs/graph.xsd", AssetType: "animationgraph", Cook: CookRule.Xml));
 
+    /// <summary>A skeleton (<c>.wskl</c>) that several models share: its joints with their reference pose, what each is in a person, sockets and masks (<see cref="Weft.Content.Animation.SkeletonAsset"/>).</summary>
+    public static readonly AssetFormat Skeleton = Register(new(".wskl", AssetFormKind.Authored, "Skeleton", "Skeleton", 1, "Animation/skeleton.xsd", AssetType: "skeleton", Cook: CookRule.Xml));
+
     /// <summary>A sound event (<c>.wsfx</c>): the clips a game plays for one thing that happens (with their weights), how loud and how high they play, the bus, the 3D range, a cooldown and a limit of voices (<see cref="Weft.Content.Audio.SoundEventAsset"/>).</summary>
     public static readonly AssetFormat SoundEvent = Register(new(".wsfx", AssetFormKind.Authored, "Sound event", "SoundEvent", 1, "Audio/sfx.xsd", AssetType: "soundevent", Cook: CookRule.Xml));
 

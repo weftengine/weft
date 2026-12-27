@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A .wskl file: a skeleton that several models share: its joints with their reference pose, what each is in a person, the sockets things hang from and the masks of a part of the body. Version 1. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:simpleType name="AssetUid">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="uid://[0-9a-hjkmnp-tv-z]{13}"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="FloatList">
+    <xs:list itemType="xs:float"/>
+  </xs:simpleType>
+  <xs:simpleType name="Quaternion">
+    <xs:annotation><xs:documentation>A rotation as x y z w, four numbers separated by spaces.</xs:documentation></xs:annotation>
+    <xs:restriction base="FloatList">
+      <xs:length value="4"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Name">
+    <xs:annotation><xs:documentation>The name of a joint, a socket or a mask, up to 256 characters. The names of joints are those of the model files.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="256"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Weight">
+    <xs:annotation><xs:documentation>0 (not in the mask) to 1 (all of it).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:float">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Role">
+    <xs:annotation><xs:documentation>What a joint is in a person. Left and right are the character's own.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Hips"/>
+      <xs:enumeration value="Spine"/>
+      <xs:enumeration value="Chest"/>
+      <xs:enumeration value="UpperChest"/>
+      <xs:enumeration value="Neck"/>
+      <xs:enumeration value="Head"/>
+      <xs:enumeration value="Jaw"/>
+      <xs:enumeration value="LeftEye"/>
+      <xs:enumeration value="RightEye"/>
+      <xs:enumeration value="LeftShoulder"/>
+      <xs:enumeration value="LeftUpperArm"/>
+      <xs:enumeration value="LeftLowerArm"/>
+      <xs:enumeration value="LeftHand"/>
+      <xs:enumeration value="RightShoulder"/>
+      <xs:enumeration value="RightUpperArm"/>
+      <xs:enumeration value="RightLowerArm"/>
+      <xs:enumeration value="RightHand"/>
+      <xs:enumeration value="LeftUpperLeg"/>
+      <xs:enumeration value="LeftLowerLeg"/>
+      <xs:enumeration value="LeftFoot"/>
+      <xs:enumeration value="LeftToes"/>
+      <xs:enumeration value="RightUpperLeg"/>
+      <xs:enumeration value="RightLowerLeg"/>
+      <xs:enumeration value="RightFoot"/>
+      <xs:enumeration value="RightToes"/>
+      <xs:enumeration value="LeftThumbProximal"/>
+      <xs:enumeration value="LeftThumbIntermediate"/>
+      <xs:enumeration value="LeftThumbDistal"/>
+      <xs:enumeration value="LeftIndexProximal"/>
+      <xs:enumeration value="LeftIndexIntermediate"/>
+      <xs:enumeration value="LeftIndexDistal"/>
+      <xs:enumeration value="LeftMiddleProximal"/>
+      <xs:enumeration value="LeftMiddleIntermediate"/>
+      <xs:enumeration value="LeftMiddleDistal"/>
+      <xs:enumeration value="LeftRingProximal"/>
+      <xs:enumeration value="LeftRingIntermediate"/>
+      <xs:enumeration value="LeftRingDistal"/>
+      <xs:enumeration value="LeftLittleProximal"/>
+      <xs:enumeration value="LeftLittleIntermediate"/>
+      <xs:enumeration value="LeftLittleDistal"/>
+      <xs:enumeration value="RightThumbProximal"/>
+      <xs:enumeration value="RightThumbIntermediate"/>
+      <xs:enumeration value="RightThumbDistal"/>
+      <xs:enumeration value="RightIndexProximal"/>
+      <xs:enumeration value="RightIndexIntermediate"/>
+      <xs:enumeration value="RightIndexDistal"/>
+      <xs:enumeration value="RightMiddleProximal"/>
+      <xs:enumeration value="RightMiddleIntermediate"/>
+      <xs:enumeration value="RightMiddleDistal"/>
+      <xs:enumeration value="RightRingProximal"/>
+      <xs:enumeration value="RightRingIntermediate"/>
+      <xs:enumeration value="RightRingDistal"/>
+      <xs:enumeration value="RightLittleProximal"/>
+      <xs:enumeration value="RightLittleIntermediate"/>
+      <xs:enumeration value="RightLittleDistal"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:element name="Skeleton">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="Joint" minOccurs="1" maxOccurs="4096">
+          <xs:annotation><xs:documentation>A joint, after the joint it hangs from.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="name" type="Name" use="required"/>
+            <xs:attribute name="parent" type="Name">
+              <xs:annotation><xs:documentation>The joint it hangs from; none for a root.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="role" type="Role">
+              <xs:annotation><xs:documentation>What it is in a person; nothing for a joint that is nothing in particular. One joint for each role.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="position" type="xs:vector3" default="0 0 0">
+              <xs:annotation><xs:documentation>Where it is in the reference pose, in metres along the axes of its parent.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="rotation" type="Quaternion" default="0 0 0 1">
+              <xs:annotation><xs:documentation>How it is turned in the reference pose, relative to its parent.</xs:documentation></xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Socket" minOccurs="0" maxOccurs="1024">
+          <xs:annotation><xs:documentation>A named place that things hang from (a hand, a holster), on a joint.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="name" type="Name" use="required"/>
+            <xs:attribute name="joint" type="Name">
+              <xs:annotation><xs:documentation>The joint it is on; none for the model itself.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="position" type="xs:vector3" default="0 0 0"/>
+            <xs:attribute name="rotation" type="Quaternion" default="0 0 0 1"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Mask" minOccurs="0" maxOccurs="256">
+          <xs:annotation><xs:documentation>A part of the body: joints, each with how much of it is in the mask. A joint that no line says anything about is not in it.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="Part" minOccurs="0" maxOccurs="4096">
+                <xs:annotation><xs:documentation>A later line changes what an earlier one says about the same joint.</xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:attribute name="joint" type="Name" use="required"/>
+                  <xs:attribute name="weight" type="Weight" default="1"/>
+                  <xs:attribute name="below" type="xs:boolean" default="true">
+                    <xs:annotation><xs:documentation>Whether everything that hangs from the joint is meant too.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="name" type="Name" use="required"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="version" type="xs:positiveInteger">
+        <xs:annotation><xs:documentation>The version of this format. 1.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="uid" type="AssetUid">
+        <xs:annotation><xs:documentation>The skeleton's identity: the engine writes it, and it stays when the file moves.</xs:documentation></xs:annotation>
+      </xs:attribute>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>
