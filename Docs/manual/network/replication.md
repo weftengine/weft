@@ -32,6 +32,7 @@ replication:join("192.168.1.20:27020")
 | `tick_rate` | Server tick rate (`30` default, `1`–`120`). Set on server before `host`. |
 | `bandwidth` | Max snapshot bytes/sec per client (`65536` default). |
 | `owner_components` | Components an owner may edit directly (default `{ "Transform" }`). Set before `host`. |
+| `max_clients` | How many clients the server takes (`256` default). The next one gets `left` with "the server is full". |
 | `interpolation_delay` | Client render delay in seconds (`0.1` default). |
 | `tick`, `server_time` | Current server tick and estimated server time (seconds). |
 

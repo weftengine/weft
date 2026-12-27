@@ -148,6 +148,9 @@ public sealed unsafe partial class ReplicationSystem
 
         public bool OwnerAckDue { get; set; }
 
+        /// <summary>How many packets of owner state are still read: a client sends one each tick.</summary>
+        public double OwnerCredit { get; set; } = OwnerCreditMost;
+
         /// <summary>The inputs that wait, by the client's tick.</summary>
         public Dictionary<uint, ScriptRecord> Inputs { get; } = [];
 
@@ -314,7 +317,11 @@ public sealed unsafe partial class ReplicationSystem
                     }
                     catch (WireFormatException problem)
                     {
+                        // The transport checks what arrives, so this is no accident of the network: a client of ours does not send it. One that does is not listened to any more.
                         Damaged("message", problem, conn.Peer);
+                        const string Reason = "It sent data that the server cannot read.";
+                        Goodbye(conn.Connection, Reason);
+                        Gone(conn.Connection, Reason);
                     }
                 }
 
@@ -396,6 +403,12 @@ public sealed unsafe partial class ReplicationSystem
         if (!string.Equals(game, _gameVersion, StringComparison.Ordinal))
         {
             Refuse(conn, $"Refused: the server runs game version \"{_gameVersion}\", you have \"{game}\".");
+            return;
+        }
+
+        if (_serverPeers.Count >= _maxClients)
+        {
+            Refuse(conn, $"Refused: the server is full ({_maxClients} clients).");
             return;
         }
 
@@ -488,6 +501,11 @@ public sealed unsafe partial class ReplicationSystem
         for (int i = _serverPeers.Count - 1; i >= 0; i--)
         {
             _serverPeers[i].Advance(dt);
+        }
+
+        foreach (ServerConn conn in _serverConns.Values)
+        {
+            conn.OwnerCredit = Math.Min(conn.OwnerCredit + (dt * _tickRate * 2), OwnerCreditMost);
         }
 
         // A connection the server closed itself (a script that removes a player) has no event: it is gone all the same.

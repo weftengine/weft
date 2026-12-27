@@ -17,14 +17,14 @@ namespace Weft.Network.Tests.Replication;
 /// <summary>One program of a replication test: a world, a network system and the replication between them, stepped by hand with the time each step is told.</summary>
 internal sealed class Program : IDisposable
 {
-    public Program(string gameVersion = "", int tickRate = 30, float delay = 0.1f, int bandwidth = ReplicationSystem.DefaultBandwidth, VirtualFileSystem? files = null, AssetDatabase? assets = null)
+    public Program(string gameVersion = "", int tickRate = 30, float delay = 0.1f, int bandwidth = ReplicationSystem.DefaultBandwidth, VirtualFileSystem? files = null, AssetDatabase? assets = null, int maxClients = ReplicationSystem.DefaultMaxClients)
     {
         NativeRequirements.Require(typeof(Weft.Native.Net.Net).Assembly, "weft_net");
         NativeRequirements.Require(typeof(Weft.Native.Flecs.Ecs).Assembly, "flecs");
         World = new World { Files = files, Assets = assets };
         World.RegisterAssetType("thing", handle => handle == 0 ? null : new AssetRef($"res://things/{handle}.bin", new AssetUid(1000 + handle)), reference => (uint)(reference.Uid.Value - 1000));
         Net = new NetSystem();
-        Replication = new ReplicationSystem(World, Net, new ReplicationOptions { GameVersion = gameVersion, TickRate = tickRate, InterpolationDelay = delay, Bandwidth = bandwidth });
+        Replication = new ReplicationSystem(World, Net, new ReplicationOptions { GameVersion = gameVersion, TickRate = tickRate, InterpolationDelay = delay, Bandwidth = bandwidth, MaxClients = maxClients });
     }
 
     public World World { get; }

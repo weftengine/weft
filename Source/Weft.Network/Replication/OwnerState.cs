@@ -240,11 +240,20 @@ public sealed unsafe partial class ReplicationSystem
 
     private readonly record struct OwnerChangeEntry(uint NetId, int WireId, byte[] Data);
 
+    private const double OwnerCreditMost = 60;
+
     private void ReadOwnerState(ServerConn conn, ref WireReader reader)
     {
+        if (conn.OwnerCredit < 1)
+        {
+            return; // far more than one each tick. It is not confirmed, so a client that means it sends the changes again
+        }
+
+        conn.OwnerCredit--;
         uint sequence = reader.ReadUInt32();
         int entities = reader.ReadCount(2);
         var changes = new List<OwnerChangeEntry>();
+        var named = new HashSet<(uint NetId, int WireId)>();
         for (int e = 0; e < entities; e++)
         {
             uint netId = reader.ReadVarUInt32();
@@ -252,6 +261,11 @@ public sealed unsafe partial class ReplicationSystem
             for (int c = 0; c < count; c++)
             {
                 int wireId = (int)reader.ReadVarUInt32();
+                if (!named.Add((netId, wireId)))
+                {
+                    throw new WireFormatException("an owner's packet has a component of an entity twice");
+                }
+
                 changes.Add(new OwnerChangeEntry(netId, wireId, reader.ReadBytes(reader.ReadCount(1)).ToArray()));
             }
         }
@@ -301,17 +315,9 @@ public sealed unsafe partial class ReplicationSystem
         }
 
         byte[] value = new ReadOnlySpan<byte>(_world.GetPointer(track.Entity, slot.Id), info.Size).ToArray();
-        try
+        fixed (byte* p = value)
         {
-            fixed (byte* p = value)
-            {
-                ComponentCodec.Decode(info, change.Data, p, _serverContext!);
-            }
-        }
-        catch (WireFormatException problem)
-        {
-            Damaged("component", problem, conn.Peer);
-            return;
+            ComponentCodec.Decode(info, change.Data, p, _serverContext!);
         }
 
         if (!IsFinite(info, value))

@@ -22,7 +22,7 @@ internal static class CallCodec
     private const byte TagQuaternion = 6;
     private const byte TagEntity = 7;
     private const byte TagBuffer = 8;
-    private const byte TagList = 9;
+    internal const byte TagList = 9;
     private const byte TagRecord = 10;
     private const byte TagInteger = 11;
 
@@ -151,7 +151,7 @@ internal static class CallCodec
             {
                 RequireDepthRead(depth);
                 int count = reader.ReadCount(1);
-                var items = new List<Value>(count);
+                var items = new List<Value>(Math.Min(count, 64)); // the count is what the other side says: the list grows with what is really there
                 for (int i = 0; i < count; i++)
                 {
                     items.Add(Read(ref reader, context, depth + 1));

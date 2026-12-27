@@ -54,7 +54,7 @@ Little-endian; **varint** is unsigned LEB128; **string** is varint length + UTF-
 | 3 | Both | 6 Call | No |
 | 4 | C -> S | 33 Owner state, 34 Focus, 35 Input | No |
 
-Malformed, truncated, wrong-lane, or out-of-phase packets are dropped whole before application (`RejectedPackets`; logged at 1, 100, 10000).
+A malformed or truncated message from a client ends its connection (the transport authenticates packets, so the network did not damage it); one from the server is dropped whole before application (`RejectedPackets`; logged at 1, 100, 10000). Known messages on a wrong lane or out of phase are ignored. The server reads at most two packets of owner state per tick from a client (60 at once), each component of an entity at most once in a packet; what it skips is not confirmed, so the client sends it again.
 
 ### Wire layouts
 

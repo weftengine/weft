@@ -350,6 +350,9 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
 
     internal AnHost* Host => _host;
 
+    /// <summary>How many connections an owner inside the engine has, the ones that are still being made too.</summary>
+    internal int CountOf(INetConnectionHandler owner) => _connections.Values.Count(connection => connection.Handler == owner);
+
     // ---- The frame --------------------------------------------------------------------------------------------------------------
 
     /// <summary>Once a frame: runs the library's callbacks and emits what happened as signals, in order: connections made, messages, connections ended. Does nothing when a handler of one of them calls it.</summary>

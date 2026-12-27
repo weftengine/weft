@@ -21,6 +21,9 @@ public sealed class ReplicationOptions
 
     /// <summary>How far behind the server's time a client shows the world, in seconds: the time to have snapshots on both sides of the moment it shows.</summary>
     public float InterpolationDelay { get; init; } = ReplicationSystem.DefaultInterpolationDelay;
+
+    /// <summary>How many clients a server takes: the next one is refused with a message that says it is full.</summary>
+    public int MaxClients { get; init; } = ReplicationSystem.DefaultMaxClients;
 }
 
 /// <summary>
@@ -40,6 +43,12 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
 
     /// <summary>The bytes a second of snapshots a client is sent unless it is told otherwise.</summary>
     public const int DefaultBandwidth = 64 * 1024;
+
+    /// <summary>The clients a server takes unless it is told otherwise.</summary>
+    public const int DefaultMaxClients = 256;
+
+    // Connections that have not said hello yet, beyond the clients a server takes: more than that at once are turned down without a word.
+    private const int MaxNewcomers = 32;
 
     /// <summary>The seconds a client shows the world behind the server unless it is told otherwise.</summary>
     public const float DefaultInterpolationDelay = 0.1f;
@@ -74,6 +83,7 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
     private int _port;
     private int _bandwidth;
     private float _interpolationDelay;
+    private int _maxClients;
     private float _pendingDt;
     private long _listenUntil; // after a server's Leave, when its port closes (Stopwatch timestamp; 0: it is not waiting to)
 
@@ -89,6 +99,7 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
         _tickRate = Math.Clamp(options.TickRate, 1, 120);
         _bandwidth = Math.Max(1024, options.Bandwidth);
         _interpolationDelay = Math.Clamp(options.InterpolationDelay, 0f, 2f);
+        MaxClients = options.MaxClients;
         _clientContext = new ClientContext(this);
         InstallServer();
     }
@@ -153,6 +164,14 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
     {
         get => _bandwidth;
         set => _bandwidth = Math.Max(1024, value);
+    }
+
+    /// <summary>How many clients the server takes (256 by default, 1 to 65535): the next one gets <see cref="Left"/> with a message that says the server is full. The ones that are in stay when it is lowered.</summary>
+    [Property(Min = 1, Max = 65535)]
+    public int MaxClients
+    {
+        get => _maxClients;
+        set => _maxClients = Math.Clamp(value, 1, ushort.MaxValue);
     }
 
     /// <summary>On a client, its connection number once the server has accepted it (what <c>Replicated.owner</c> names); 0 on the server and before that.</summary>
@@ -335,7 +354,7 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
 
     void INetConnectionHandler.ConnectionRequested(NetConnection connection, string address)
     {
-        if (_mode != Mode.Server)
+        if (_mode != Mode.Server || _net.CountOf(this) > _maxClients + MaxNewcomers)
         {
             connection.Refuse(); // the port is still open for a moment after the session ended
             return;

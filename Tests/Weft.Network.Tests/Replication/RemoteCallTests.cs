@@ -200,6 +200,30 @@ public sealed class RemoteCallTests : IDisposable
     }
 
     [Fact]
+    public void TheCountOfAListIsNotBelievedBeforeItsItemsAreThere()
+    {
+        // Eight lists in each other that all say they have tens of thousands of items, and then nothing.
+        var writer = new WireWriter();
+        for (int i = 0; i < Protocol.MaxCallDepth; i++)
+        {
+            writer.WriteByte(CallCodec.TagList);
+            writer.WriteVarUInt(60_000);
+        }
+
+        writer.WriteBytes(new byte[] { 255 });
+        byte[] message = new byte[Protocol.MaxCallBytes];
+        writer.Span.CopyTo(message);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        _ = Assert.Throws<WireFormatException>(() =>
+        {
+            var reader = new WireReader(message);
+            _ = CallCodec.Read(ref reader, null!);
+        });
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 256 * 1024);
+    }
+
+    [Fact]
     public void AClientCallingWhatIsNotOpenToClientsIsDroppedAndWarnedOnceForTheName()
     {
         Program server = Make();

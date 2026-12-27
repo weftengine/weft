@@ -282,6 +282,36 @@ public sealed class OwnershipTests : IDisposable
         Assert.Equal(1f, Sent(new Transform(Double3.Zero, new System.Numerics.Quaternion(3, 0, 0, 4), System.Numerics.Vector3.One)).Rotation.Length(), 1e-3f);
     }
 
+    [Fact]
+    public void AnOwnerThatSendsFarMorePacketsThanTicksIsNotHeardForAllOfThem()
+    {
+        Program server = Make();
+        Assert.NotEqual(0, server.Replication.Host());
+        using var owner = new RawClient(server);
+        owner.Hello(server);
+        Entity entity = server.Spawn(Double3.Zero);
+        server.Replication.SetOwner(entity, 1);
+        uint id = server.NetIdOf(entity);
+        Pump(() => owner.WireIds.ContainsKey(nameof(Transform)), With(server), extra: owner.Net.Update);
+        Run(60, With(server), extra: owner.Net.Update);
+        int asked = 0;
+        server.Replication.OwnerChange = (_, _, _, _) => ++asked > 0;
+
+        for (uint i = 1; i <= 400; i++)
+        {
+            owner.SendOwned(i, id, Transform.At(new Double3(i, 0, 0)));
+        }
+
+        System.Threading.Thread.Sleep(200); // all of them are there before the server looks
+        Run(5, With(server), extra: owner.Net.Update);
+        Assert.InRange(asked, 1, 70);
+
+        // It is heard again later.
+        Run(60, With(server), extra: owner.Net.Update);
+        owner.SendOwned(1000, id, Transform.At(new Double3(-1, 0, 0)));
+        Pump(() => PositionOf(server, entity).X == -1, With(server), extra: owner.Net.Update);
+    }
+
     private static Entity DefineDoor(World world) => world.DefineComponent(
         "Door",
         [("enabled", FieldKind.Bool), ("opened", FieldKind.Bool), ("angle", FieldKind.Float32), ("timer", FieldKind.Float32)],

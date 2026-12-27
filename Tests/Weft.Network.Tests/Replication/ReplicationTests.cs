@@ -484,6 +484,47 @@ public sealed class ReplicationTests : IDisposable
         Assert.True(server.Replication.DamagedPackets > 0);
     }
 
+    [Fact]
+    public void AClientThatSendsWhatCannotBeReadIsDisconnected()
+    {
+        Program server = Make();
+        Program client = Make();
+        Connect(server, client);
+        using var raw = new RawClient(server, client);
+        raw.Hello(server);
+        var left = new List<string>();
+        server.Replication.Left.Connect((_, reason) => left.Add(reason));
+
+        Assert.True(raw.Send(Protocol.LaneOwner, reliable: false, writer =>
+        {
+            writer.WriteByte(Protocol.MessageOwnerState);
+            writer.WriteUInt32(1);
+            writer.WriteVarUInt(200); // entities, and none follows
+        }));
+        Pump(() => raw.Ended is not null, With(server, client), extra: raw.Net.Update);
+
+        Assert.Contains("cannot read", raw.Ended, StringComparison.Ordinal);
+        Assert.Single(left);
+        Assert.Single(server.Replication.Connections); // the other one stays
+    }
+
+    [Fact]
+    public void AFullServerSaysSo()
+    {
+        var server = new Program(maxClients: 1);
+        _programs.Add(server);
+        Program first = Make();
+        Program second = Make();
+        Connect(server, first);
+        string? reason = null;
+        second.Replication.Left.Connect((_, why) => reason = why);
+        Assert.True(second.Replication.Join($"127.0.0.1:{server.Net.ListeningPort}"));
+        Pump(() => reason is not null, With(server, first, second));
+
+        Assert.Contains("full", reason, StringComparison.Ordinal);
+        Assert.Single(server.Replication.Connections);
+    }
+
     // ---- Handlers that change what is replicated, in the middle of a tick
 
     private Program Hosting()
