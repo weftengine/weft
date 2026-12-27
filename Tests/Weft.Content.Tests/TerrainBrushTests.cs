@@ -461,6 +461,13 @@ public sealed class TerrainBrushTests
     }
 
     [Fact]
+    public void AnImageWithMorePixelsThanAHeightmapCanHaveIsRefused()
+    {
+        ContentException refused = Assert.Throws<ContentException>(() => TerrainHeightmaps.Import("long.png", Png.EncodeGrey(Png16.MaxSide + 1, 1, new byte[Png16.MaxSide + 1]), 129));
+        Assert.Contains("'long.png' is 16385x1", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ExportingGivesTheTerrainsOwnHeightmapBack()
     {
         TerrainData data = Bumpy();

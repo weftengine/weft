@@ -3,7 +3,7 @@ using System;
 namespace Weft.Content.Terrain;
 
 /// <summary>
-/// Heightmaps that come from, and go to, other tools: a grey PNG of 16 bits (what terrain tools export) or of 8 bits, in any size, resampled to the samples of a terrain; and a terrain's heights as a 16-bit grey PNG.
+/// Heightmaps that come from, and go to, other tools: a grey PNG of 16 bits (what terrain tools export) or of 8 bits, in any size up to <see cref="Png16.MaxSide"/> pixels a side, resampled to the samples of a terrain; and a terrain's heights as a 16-bit grey PNG.
 /// </summary>
 public static class TerrainHeightmaps
 {
@@ -14,7 +14,7 @@ public static class TerrainHeightmaps
     /// <param name="name">What to call the file in errors.</param>
     /// <param name="file">The bytes of the PNG.</param>
     /// <param name="samples">The heights along a side of the terrain, see <see cref="TerrainAsset.IsValidSamples"/>.</param>
-    /// <exception cref="ContentException">The file is not an image the engine reads.</exception>
+    /// <exception cref="ContentException">The file is not an image the engine reads, or it is too large.</exception>
     public static ushort[] Import(string name, ReadOnlySpan<byte> file, int samples)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -27,6 +27,11 @@ public static class TerrainHeightmaps
         }
         else
         {
+            if (ImageDecoder.TryReadSize(file, out int w, out int h) && (w > Png16.MaxSide || h > Png16.MaxSide))
+            {
+                throw new ContentException($"'{name}' is {w}x{h} pixels; a heightmap is read up to {Png16.MaxSide}x{Png16.MaxSide}.");
+            }
+
             byte[] rgba = ImageDecoder.DecodeRgba8(name, file, out width, out height);
             source = new ushort[width * height];
             for (int i = 0; i < source.Length; i++)
