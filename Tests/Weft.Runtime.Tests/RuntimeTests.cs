@@ -1823,6 +1823,18 @@ public sealed class WorldRenderingTests : Weft.Graphics.Tests.GpuTest
             """;
 
     [Fact]
+    public void AGameThatQuitsBeforeItsFirstFrameWritesNoImage()
+    {
+        using var scratch = new Scratch();
+        string game = Scene(scratch, "game.quit()");
+        string shot = Path.Combine(scratch.Root, "scene.png");
+
+        Assert.Equal(2, Commands.Run(Options("--game", game, "--user", Path.Combine(scratch.Root, "user"), "--headless", "--size", "64x36", "--frames", "3", "--screenshot", shot)));
+
+        Assert.False(File.Exists(shot));
+    }
+
+    [Fact]
     public void AGameWithAMainCameraDrawsItsModelsAndLights()
     {
         string? model = SampleModel();

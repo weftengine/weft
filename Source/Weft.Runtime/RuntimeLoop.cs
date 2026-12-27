@@ -33,7 +33,6 @@ internal static class RuntimeLoop
 {
     private static readonly Vector4 Background = new(0.07f, 0.08f, 0.1f, 1f);
 
-    /// <summary>The switches the overlay offers for the session: what shows how the game is built, drawn over the world.</summary>
     /// <summary>
     /// The dev overlay's switches for the session: the physics and navigation drawings, and "Freeze the world", which <paramref name="frozen"/> holds. A frozen world runs no frames (no scripts, physics, animation or
     /// effects), so nothing moves and the path tracer's sum, which starts again whenever something does, can grow.
@@ -194,11 +193,11 @@ internal static class RuntimeLoop
         // The path tracer takes a sample a frame, over a world that stands still: the first frames run the game (it builds its scene), then its time stops once the models are in, and the frames go on until the sum is full.
         const int WarmUpFrames = 8;
         int warmUp = pathSamples is null ? 0 : Math.Max(1, Math.Min(WarmUpFrames, (options.Frames ?? WarmUpFrames) - 1));
-        frames = options.Frames ?? (pathSamples is { } wanted ? wanted + WarmUpFrames + 24 : 1);
-        int limit = frames;
+        int limit = options.Frames ?? (pathSamples is { } wanted ? wanted + WarmUpFrames + 24 : 1);
+        frames = 0;
         Log.Info("Runtime", pathSamples is { } samplesWanted
-            ? $"path tracing {samplesWanted} sample(s) per pixel in at most {frames} frame(s) at {options.Width}x{options.Height} on {device.Name}"
-            : $"{frames} frame(s) at {options.Width}x{options.Height} on {device.Name}");
+            ? $"path tracing {samplesWanted} sample(s) per pixel in at most {limit} frame(s) at {options.Width}x{options.Height} on {device.Name}"
+            : $"{limit} frame(s) at {options.Width}x{options.Height} on {device.Name}");
         // A run in a network session goes by the clock, as the other programs do.
         var pace = options.Connect is not null || options.HostPort is not null ? Stopwatch.StartNew() : null;
         for (int i = 0; i < limit && !GameLibrary.QuitRequested; i++)
@@ -277,6 +276,12 @@ internal static class RuntimeLoop
         }
 
         loop.WaitIdle();
+        if (frames == 0)
+        {
+            Console.Error.WriteLine("The game quit before its first frame: there is no image to write.");
+            return 2;
+        }
+
         if (pathSamples is { } asked)
         {
             int got = view.Renderer?.LastStats?.PathTracerSamples ?? 0;
@@ -302,7 +307,7 @@ internal static class RuntimeLoop
         return ValidationResult(device);
     }
 
-    /// <summary>A window with a swapchain: the scripts' panels over the background, with the dev overlay (F1 toggles it). Esc or closing the window ends it.</summary>
+    /// <summary>A window with a swapchain: the scripts' panels over the background, with the dev overlay when <see cref="RuntimeOptions.WindowHasOverlay"/> (F1 toggles it). Esc or closing the window ends it.</summary>
     /// <param name="manifest">The game's <c>game.wgam</c>, if it has one: the application metadata and the window icon (its <c>Icon</c>, on Linux; the Weft mark without one, unless <paramref name="shipped"/>) come from it.</param>
     /// <param name="root">The folder of the game, where the manifest's icon file is.</param>
     /// <param name="shipped">True for an exported game (see <see cref="WindowIconChoice.Choose"/>): without an <c>Icon</c> it keeps the operating system's default, where a development run shows the Weft mark.</param>
