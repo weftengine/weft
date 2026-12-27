@@ -872,18 +872,7 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
     }
 
     /// <summary>The path the model <paramref name="id"/> was loaded from, or null for an id the library does not know: what a scene saves instead of the number.</summary>
-    public string? PathOf(uint id)
-    {
-        foreach ((string path, uint known) in _byPath)
-        {
-            if (known == id)
-            {
-                return path;
-            }
-        }
-
-        return null;
-    }
+    public string? PathOf(uint id) => _models.TryGetValue(id, out Entry? entry) ? entry.Path : null;
 
     /// <summary>The id of the model loaded from <paramref name="path"/>, or 0.</summary>
     public uint IdOf(string path) => _byPath.TryGetValue(VfsPath.Normalize(path), out uint id) ? id : 0;

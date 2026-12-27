@@ -532,6 +532,36 @@ public sealed class NetworkConditionsTests : IDisposable
     }
 
     [Fact]
+    public void AWorldAtRestCostsTheServerNoGarbage()
+    {
+        Program server = Make();
+        Assert.NotEqual(0, server.Replication.Host());
+        for (int i = 0; i < 500; i++)
+        {
+            _ = server.Spawn(new Double3(i, 0, 0));
+        }
+
+        void Tick()
+        {
+            server.Replication.Receive(1f / 30);
+            server.Replication.Send();
+        }
+
+        for (int i = 0; i < 5; i++)
+        {
+            Tick();
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10; i++)
+        {
+            Tick();
+        }
+
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 10 * 1024);
+    }
+
+    [Fact]
     public void ThreeProgramsShareOneServerThatHasNoFocusForAnyone()
     {
         Program server = Make();

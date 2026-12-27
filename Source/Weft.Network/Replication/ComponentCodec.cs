@@ -47,11 +47,16 @@ internal static unsafe class ComponentCodec
     /// <summary>Whether replication sends the component at all: not a local one, and a behaviour's only when it has a property that is replicated.</summary>
     public static bool IsReplicable(ComponentInfo info) => !info.IsLocal && (!info.IsBehaviour || WireFields(info).Count > 0);
 
+    /// <summary>Whether the wire form of a component follows from its bytes alone: no field names an entity or an asset.</summary>
+    public static bool IsPlain(ComponentInfo info) => !WireFields(info).Any(static field => field.Kind is FieldKind.Entity or FieldKind.AssetRef);
+
     /// <summary>Writes the component at <paramref name="data"/> (a tag writes nothing).</summary>
     public static void Encode(ComponentInfo info, byte* data, WireWriter writer, IWireContext context)
     {
-        foreach (FieldDef field in WireFields(info))
+        IReadOnlyList<FieldDef> fields = WireFields(info);
+        for (int i = 0; i < fields.Count; i++) // no enumerator: the server does this for every entity on every tick
         {
+            FieldDef field = fields[i];
             byte* p = data + field.Offset;
             switch (field.Kind)
             {

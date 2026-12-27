@@ -151,18 +151,7 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
     }
 
     /// <summary>The path the material <paramref name="id"/> was loaded from, or null if unknown or added in code.</summary>
-    public string? PathOf(uint id)
-    {
-        foreach ((string path, uint known) in _byPath)
-        {
-            if (known == id)
-            {
-                return path;
-            }
-        }
-
-        return null;
-    }
+    public string? PathOf(uint id) => _materials.TryGetValue(id, out Entry? entry) ? entry.Path : null;
 
     /// <summary>The id of the material loaded from <paramref name="path"/>, or 0.</summary>
     public uint IdOf(string path) => _byPath.TryGetValue(VfsPath.Normalize(path), out uint id) ? id : 0;

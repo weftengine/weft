@@ -23,6 +23,12 @@ public sealed unsafe partial class ReplicationSystem
 
         public byte[] Data { get; set; } = [];
 
+        /// <summary>Whether the wire form follows from the bytes in the world alone: not with a field that names an entity or an asset.</summary>
+        public bool IsPlain { get; } = ComponentCodec.IsPlain(info);
+
+        /// <summary>The bytes in the world that <see cref="Data"/> was made from, for a plain component.</summary>
+        public byte[]? Raw { get; set; }
+
         public bool Present { get; set; }
 
         /// <summary>Whether the entity's owner may change it (<see cref="OwnerComponents"/>).</summary>
@@ -188,6 +194,7 @@ public sealed unsafe partial class ReplicationSystem
     private readonly List<ComponentInfo> _wireInfos = [];
     private readonly Dictionary<string, int> _wireByName = new(StringComparer.Ordinal);
     private readonly List<Entity> _scan = [];
+    private readonly List<(Entity Id, ComponentInfo Info)> _found = [];
     private readonly List<EntityTrack> _gone = [];
     private List<EntityTrack> _arrived = [];
     private List<EntityTrack> _announced = [];
@@ -722,7 +729,8 @@ public sealed unsafe partial class ReplicationSystem
             }
         }
 
-        foreach ((Entity id, ComponentInfo info) in _world.ComponentsOf(entity))
+        _world.ComponentsOf(entity, _found);
+        foreach ((Entity id, ComponentInfo info) in _found)
         {
             if (!ComponentCodec.IsReplicable(info))
             {
@@ -747,7 +755,19 @@ public sealed unsafe partial class ReplicationSystem
             _scratch.Clear();
             if (!info.IsTag)
             {
-                ComponentCodec.Encode(info, _world.GetPointer(entity, id), _scratch, _serverContext!);
+                byte* data = _world.GetPointer(entity, id);
+                var raw = new ReadOnlySpan<byte>(data, info.Size);
+                if (slot.Present && slot.IsPlain && raw.SequenceEqual(slot.Raw))
+                {
+                    continue; // most entities are at rest
+                }
+
+                ComponentCodec.Encode(info, data, _scratch, _serverContext!);
+                if (slot.IsPlain)
+                {
+                    slot.Raw ??= new byte[info.Size];
+                    raw.CopyTo(slot.Raw);
+                }
             }
 
             if (!slot.Present || !_scratch.Span.SequenceEqual(slot.Data))

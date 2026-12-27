@@ -207,15 +207,24 @@ public sealed unsafe partial class World
     public List<(Entity Id, ComponentInfo Info)> ComponentsOf(Entity entity)
     {
         var found = new List<(Entity, ComponentInfo)>();
+        ComponentsOf(entity, found);
+        return found;
+    }
+
+    /// <summary>Fills <paramref name="found"/> (emptied first) with what <see cref="ComponentsOf(Entity)"/> gives: for what asks about many entities every frame.</summary>
+    public void ComponentsOf(Entity entity, List<(Entity Id, ComponentInfo Info)> found)
+    {
+        ArgumentNullException.ThrowIfNull(found);
+        found.Clear();
         if (!IsAlive(entity))
         {
-            return found;
+            return;
         }
 
         Weft.Native.Flecs.Type* type = Flecs.GetType(Native, entity.Id);
         if (type is null)
         {
-            return found;
+            return;
         }
 
         for (int i = 0; i < type->Count; i++)
@@ -226,8 +235,6 @@ public sealed unsafe partial class World
                 found.Add((id, info));
             }
         }
-
-        return found;
     }
 
     /// <summary>A name for a copy: "name (copy)", and "name (copy 2)" when that is taken among the new parent's children.</summary>
