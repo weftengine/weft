@@ -281,9 +281,9 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         _live.Clear();
         foreach (ParticleStep step in gather.Particles)
         {
-            if (step.Ended || step.Effect is null)
+            if (step.Ended || step.Effect is null || !double.IsFinite(step.Position.X + step.Position.Y + step.Position.Z))
             {
-                continue;
+                continue; // an instance that was never at a place yet is not in the pool: it begins there when it is
             }
 
             if (!_instances.TryGetValue(step.Key, out Instance? instance))

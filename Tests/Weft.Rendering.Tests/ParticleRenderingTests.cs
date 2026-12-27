@@ -414,6 +414,22 @@ public partial class ParticleRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.Empty(rig.Read());
     }
 
+    [Fact]
+    public void AnInstanceWhoseFirstFrameIsAtNoPlaceIsDrawnFromWhenItIsAtOne()
+    {
+        using var rig = new Rig(Device);
+        EffectAsset effect = Fx(Still());
+        rig.Source.Play(Burst(effect, 5) with { Position = new Double3(double.NaN, 0, 0) });
+        rig.Render(Front());
+        Assert.Empty(rig.Read());
+
+        rig.Source.Play(new Spec(1, effect) { Position = new Double3(1, 2, 3), Dt = 0.1f, Spawns = [5] });
+        rig.Render(Front());
+        ParticleRangeSnapshot range = Single(rig);
+        Assert.Equal(5, range.Particles.Length);
+        Assert.All(range.Particles, p => Assert.Equal(Vector3.Zero, p.Position));      // relative to where it began
+    }
+
     // ---- The simulation ------------------------------------------------------------------------------------------------------------
 
     /// <summary>Where a particle that is shot with velocity <paramref name="v0"/> from the origin is after <paramref name="t"/> seconds under gravity <paramref name="g"/> and drag <paramref name="k"/>.</summary>

@@ -766,4 +766,31 @@ public sealed class ParticleSystemTests : IDisposable
         Assert.Equal(Vector3.Zero, second.Velocity);      // it did not come from anywhere
         Assert.Equal(0, SpawnsOf(second).Sum());
     }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void AFrameAtAPositionThatIsNoneDoesNotBreakTheEmitter(double bad)
+    {
+        uint effect = Effect("trail", "<Emitter><Spawn rate=\"0\" rateOverDistance=\"4\"/></Emitter>");
+        Entity e = Spawn(effect, position: new Double3(1, 0, 0));
+        Entity late = Spawn(effect, position: new Double3(bad, 0, 0));      // its first frame is the bad one
+        ParticleStep Step(Entity entity, double x)
+        {
+            _world.Set(entity, Transform.At(new Double3(x, 0, 0)));
+            Update(Quarter);
+            return Take().Single(s => s.Key == entity.Id);
+        }
+
+        Step(e, 1);
+        ParticleStep broken = Step(e, bad);
+        Assert.Equal(new Double3(1, 0, 0), broken.Position);
+        Assert.Equal(Vector3.Zero, broken.Velocity);
+        ParticleStep back = Step(e, 2);
+        Assert.Equal(new Double3(2, 0, 0), back.Position);
+        Assert.Equal([4], SpawnsOf(back));                                  // a metre from where it was
+
+        Assert.Equal([0], SpawnsOf(Step(late, 50)));                        // it begins there
+        Assert.Equal([8], SpawnsOf(Step(late, 52)));
+    }
 }

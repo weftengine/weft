@@ -219,6 +219,11 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
         instance.Entity = entity;
         instance.Effect = effect;
         instance.Seed = component.Seed != 0 ? component.Seed : SeedOf(key);
+        if (!IsFinite(placement.Position))
+        {
+            placement.Position = instance.Position; // a script put it at a place that is none: the effect stays where it was
+        }
+
         Advance(instance, placement, component.Paused ? 0.0 : _dt, scale);
         if (instance.Finished && component.DestroyWhenDone && DestroysFinished)
         {
@@ -233,7 +238,7 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
         instance.Rotation = placement.Rotation;
         instance.Scale = placement.Scale;
         instance.LastPosition = placement.Position;
-        instance.HasLastPosition = true;
+        instance.HasLastPosition = IsFinite(placement.Position);
         IReadOnlyList<EmitterDesc> emitters = instance.Effect.Emitters;
         for (int i = 0; i < emitters.Count; i++)
         {
@@ -297,10 +302,11 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
 
         // How far the emitter moved: what the velocity that particles inherit and the spawns by distance are made of.
         Double3 moved = placement.Position - instance.LastPosition;
-        float distance = instance.HasLastPosition ? (float)Math.Sqrt((double)moved.X * moved.X + (double)moved.Y * moved.Y + (double)moved.Z * moved.Z) : 0f;
+        double distance = instance.HasLastPosition ? Math.Sqrt((moved.X * moved.X) + (moved.Y * moved.Y) + (moved.Z * moved.Z)) : 0;
+        distance = double.IsFinite(distance) ? distance : 0;
         instance.Velocity = dt > 0 && instance.HasLastPosition ? (Vector3)moved / (float)dt : Vector3.Zero;
         instance.LastPosition = placement.Position;
-        instance.HasLastPosition = true;
+        instance.HasLastPosition = IsFinite(placement.Position);
         instance.Position = placement.Position;
         instance.Rotation = placement.Rotation;
         instance.Scale = placement.Scale;
@@ -338,6 +344,8 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
             instance.Finished = true;
         }
     }
+
+    private static bool IsFinite(Double3 position) => double.IsFinite(position.X + position.Y + position.Z);
 
     // Done: no emitter will spawn again, and the last particle to spawn has died.
     private static bool IsFinished(Instance instance)
