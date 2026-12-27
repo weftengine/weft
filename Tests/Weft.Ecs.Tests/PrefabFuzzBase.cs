@@ -159,6 +159,7 @@ public abstract class PrefabFuzzBase : PrefabTestBase
                         if (world.IsPrefabMember(target) && !world.Subtree(target).Contains(under) && under != world.GetParent(target) && world.Children(under).All(c => world.GetName(c) != world.GetName(target)))
                         {
                             world.SetParent(target, under);
+                            _memberMoved |= world.IsPrefabMember(target);
                         }
 
                         break;
@@ -190,13 +191,17 @@ public abstract class PrefabFuzzBase : PrefabTestBase
         return string.Join('/', names);
     }
 
+    // Code moved a member to where the prefab of another instance has one: it is that one from then on, and loading the scene puts it in the prefab's order, not last (see World.IsOrderAllowed). The one case
+    // in which the order of the siblings is not compared.
+    private bool _memberMoved;
+
     // Every entity by its place in the hierarchy (siblings in their order), with its components and every field as text; an entity field is the path of what it names.
-    protected static string Dump(World world)
+    protected string Dump(World world)
     {
         var text = new StringBuilder();
         foreach (Entity root in world.Roots())
         {
-            WriteTree(world, text, root, 0);
+            WriteTree(world, text, root, 0, byName: _memberMoved);
         }
 
         return text.ToString();
