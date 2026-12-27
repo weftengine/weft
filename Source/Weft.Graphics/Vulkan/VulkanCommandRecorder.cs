@@ -279,7 +279,13 @@ public sealed unsafe class VulkanCommandRecorder : CommandRecorder
         Commands.CmdBindPipeline(Handle, vulkan.BindPoint, vulkan.Handle);
         VkDescriptorSet set = _device.VulkanBindless.Set;
         Commands.CmdBindDescriptorSets(Handle, vulkan.BindPoint, _device.VulkanBindless.PipelineLayout, 0, 1, &set, 0, null);
+        if (vulkan.BindPoint == VkPipelineBindPoint.Graphics)
+        {
+            SetFrontFace(vulkan.FrontFace); // dynamic state: the pipeline does not set it
+        }
     }
+
+    public override void SetFrontFace(FrontFace face) => Commands.CmdSetFrontFace(Handle, face.ToVulkan());
 
     protected override void PushBytes(ReadOnlySpan<byte> data)
     {

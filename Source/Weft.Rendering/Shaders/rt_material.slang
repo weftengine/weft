@@ -72,7 +72,7 @@ RtSurface rtLoadHit(FrameData* frame, RtHit hit, float3 direction, float coneWid
     h.normal = dot(worldNormal, worldNormal) > 1e-20 ? normalize(worldNormal) : faceNormal;
     float3 objectTangent = float3(v0.tx, v0.ty, v0.tz) * w0 + float3(v1.tx, v1.ty, v1.tz) * w1 + float3(v2.tx, v2.ty, v2.tz) * w2;
     h.tangent = mul(float4(objectTangent, 0.0), world).xyz;
-    h.tangentSign = v0.tw;
+    h.tangentSign = v0.tw * handedness(world);
     h.uv0 = float2(v0.u, v0.v) * w0 + float2(v1.u, v1.v) * w1 + float2(v2.u, v2.v) * w2;
     h.uv1 = float2(v0.u1, v0.v1) * w0 + float2(v1.u1, v1.v1) * w1 + float2(v2.u1, v2.v1) * w2;
 

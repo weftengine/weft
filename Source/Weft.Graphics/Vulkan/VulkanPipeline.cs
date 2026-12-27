@@ -12,16 +12,19 @@ public sealed unsafe class VulkanPipeline : Pipeline
 {
     private readonly VulkanDevice _device;
 
-    internal VulkanPipeline(VulkanDevice device, VkPipeline handle, VkPipelineBindPoint bindPoint)
+    internal VulkanPipeline(VulkanDevice device, VkPipeline handle, VkPipelineBindPoint bindPoint, FrontFace frontFace = FrontFace.CounterClockwise)
     {
         _device = device;
         Handle = handle;
         BindPoint = bindPoint;
+        FrontFace = frontFace;
     }
 
     public VkPipeline Handle { get; private set; }
 
     public VkPipelineBindPoint BindPoint { get; }
+
+    internal FrontFace FrontFace { get; }
 
     public override void Dispose()
     {
@@ -88,7 +91,6 @@ public sealed unsafe partial class VulkanDevice
                 {
                     PolygonMode = VkPolygonMode.Fill,
                     CullMode = description.CullMode.ToVulkan(),
-                    FrontFace = description.FrontFace.ToVulkan(),
                     LineWidth = 1f,
                 };
                 var multisample = new VkPipelineMultisampleStateCreateInfo { RasterizationSamples = VkSampleCountFlagBits._1 };
@@ -107,8 +109,8 @@ public sealed unsafe partial class VulkanDevice
                 }
 
                 var colorBlend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = (uint)description.ColorFormats.Length, PAttachments = blendAttachments };
-                var dynamicStates = stackalloc VkDynamicState[2] { VkDynamicState.Viewport, VkDynamicState.Scissor };
-                var dynamic = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = 2, PDynamicStates = dynamicStates };
+                var dynamicStates = stackalloc VkDynamicState[3] { VkDynamicState.Viewport, VkDynamicState.Scissor, VkDynamicState.FrontFace };
+                var dynamic = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = 3, PDynamicStates = dynamicStates };
                 var rendering = new VkPipelineRenderingCreateInfo
                 {
                     ColorAttachmentCount = (uint)description.ColorFormats.Length,
@@ -137,7 +139,7 @@ public sealed unsafe partial class VulkanDevice
                 VkPipeline pipeline;
                 VulkanException.Check(Commands.CreateGraphicsPipelines(Handle, default, 1, &info, null, &pipeline), $"vkCreateGraphicsPipelines ({name})");
                 NameObject(VkObjectType.Pipeline, pipeline.Value, name);
-                return new VulkanPipeline(this, pipeline, VkPipelineBindPoint.Graphics);
+                return new VulkanPipeline(this, pipeline, VkPipelineBindPoint.Graphics, description.FrontFace);
             }
         }
         finally

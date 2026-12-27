@@ -131,6 +131,7 @@ static const uint INSTANCE_DOUBLE_SIDED = 4;      // drawn without culling back 
 static const uint INSTANCE_SKINNED = 8;           // vertices are this frame's skinned ones
 static const uint INSTANCE_CLUSTERED = 16;        // drawn by the clusters of its levels of detail (cull.slang)
 static const uint INSTANCE_NO_SHADOW = 32;        // a terrain that casts no shadows: shadow rays pass it by
+static const uint INSTANCE_MIRRORED_SKIN = 64;    // the joints mirror the mesh: its skinned triangles are the other way round
 
 // Instance::range of a draw that is not culled and listed by the GPU (a blended one, or one without indices).
 static const uint NO_RANGE = 0xFFFFFFFF;
@@ -363,6 +364,12 @@ float3 evaluateLight(float3 L, float3 illuminance, float3 N, float3 Nc, float3 V
         angles.sheenAlbedoL = sampleDfgSheen(dfgTable.x, dfgTable.y, saturate(angles.NoL), surface.sheenRoughness);
 
     return bsdfLit(evaluateBsdf(surface, energy, angles), angles) * illuminance;
+}
+
+// -1 for a matrix that mirrors, 1 for one that does not: it turns over the winding of a mesh and the bitangent of its tangent frame (cross(N, T) * w).
+float handedness(float4x4 m)
+{
+    return dot(cross(m[0].xyz, m[1].xyz), m[2].xyz) < 0.0 ? -1.0 : 1.0;
 }
 
 // The unit vector in the tangent plane of N that is closest to `tangent`: `tangent` without its component along N. A tangent that is zero or along N (a mesh without UVs' worth of tangents, a

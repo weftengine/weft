@@ -33,10 +33,11 @@ float3x3 cofactor3x3(float4x4 m)
     float3 r0 = float3(m[0][0], m[0][1], m[0][2]);
     float3 r1 = float3(m[1][0], m[1][1], m[1][2]);
     float3 r2 = float3(m[2][0], m[2][1], m[2][2]);
+    float turned = handedness(m); // the cofactors of a mirroring matrix point inward
     return float3x3(
-        cross(r1, r2),
-        cross(r2, r0),
-        cross(r0, r1));
+        cross(r1, r2) * turned,
+        cross(r2, r0) * turned,
+        cross(r0, r1) * turned);
 }
 
 [shader("compute")]
@@ -98,5 +99,6 @@ void skinVertices(uint3 id : SV_DispatchThreadID)
     outV.tx = tOut.x;
     outV.ty = tOut.y;
     outV.tz = tOut.z;
+    outV.tw = v.tw * handedness(m);
     push.outputVertices[push.outputOffset + id.x] = outV;
 }

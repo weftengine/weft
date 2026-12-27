@@ -119,10 +119,11 @@ Controlled by `RenderSettings.OcclusionCulling` (default on; off if `CullDraws =
 | `160`, `168` | `Vertices`, `Materials` | Device addresses (model/skinned vertices, model/override materials) |
 | `176`, `180` | `VertexOffset`, `Material` | Base vertex offset and material index |
 | `184`, `188` | `FirstIndex`, `IndexCount` | Index range within geometry pool block |
-| `192`, `196`, `200` | `Flags`, `Bucket`, `Range` | `GpuInstanceFlags` (`Mask`, `Blend`, `DoubleSided`, `Skinned`, `Clustered`), bucket, cull range (`NoRange`) |
+| `192`, `196`, `200` | `Flags`, `Bucket`, `Range` | `GpuInstanceFlags` (`Mask`, `Blend`, `DoubleSided`, `Skinned`, `Clustered`, `NoShadow`, `MirroredSkin`), bucket, cull range (`NoRange`) |
 | `208`, `216` | `Blas`, `Indices` | BLAS device address and index range address (`0` when RT off) |
 
-- **Buckets & push constants:** `DrawBuckets.BucketOf(class, doubleSided, customShader) = (customShader * 6) + (class * 2) + doubleSided`. `GpuDrawPush` (8 B frame address; 16 B with cluster debug command offset), `GpuShadowPush` (16 B: frame + VP address). Vertex shaders pass instance index as a `nointerpolation` interpolant for `loadMaterial`.
+- **Mirrored meshes:** A transform with a negative determinant (a negative scale of the entity or of a glTF node, or joints that mirror) turns the winding over on the screen. Such draws have buckets of their own, drawn with the same pipelines and the front face turned over (`CommandRecorder.SetFrontFace`, dynamic state); shaders turn the bitangent with `handedness(matrix)` (`common.slang`).
+- **Buckets & push constants:** `DrawBuckets.BucketOf(class, mirrored, doubleSided, customShader) = (customShader * 12) + (class * 4) + (mirrored * 2) + doubleSided`. `GpuDrawPush` (8 B frame address; 16 B with cluster debug command offset), `GpuShadowPush` (16 B: frame + VP address). Vertex shaders pass instance index as a `nointerpolation` interpolant for `loadMaterial`.
 - **`GeometryPool`:** Device-shared (`DeviceShared<GeometryPool>`) chained index buffers managed by coalescing first-fit `RangeAllocator`s (vertices stay per model). First block is `4 Mi` indices (`16 MiB`), doubling up to `16 Mi` (`64 MiB`), or exact-sized for larger models. Blocks are immutable once allocated (never resized while in flight); overflow chains a new block and empty blocks stay cached. Passes rebind the index buffer only on block changes.
 
 ## Tests

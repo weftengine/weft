@@ -778,6 +778,7 @@ public sealed unsafe partial class SceneRenderer
         Func<CustomPipelines, Pipeline[]?>? customMask)
     {
         Pipeline? bound = null;
+        bool boundMirrored = false;
         GpuBuffer? indices = null;
         bool countFromGpu = UseDrawIndirectCount;
         ReadOnlySpan<DrawRanges.Range> ranges = _ranges.Ranges;
@@ -803,7 +804,10 @@ public sealed unsafe partial class SceneRenderer
                 }
 
                 bound = pipeline;
+                boundMirrored = false;
             }
+
+            FaceMirrored(recorder, DrawBuckets.IsMirrored(range.Bucket), ref boundMirrored);
 
             if (!ReferenceEquals(range.Indices, indices))
             {
@@ -833,6 +837,7 @@ public sealed unsafe partial class SceneRenderer
     private static void DrawAll(CommandRecorder recorder, Pipeline[] standard, List<Draw> draws, ulong frameAddress, Func<CustomPipelines, Pipeline[]?>? custom = null)
     {
         Pipeline? bound = null;
+        bool boundMirrored = false;
         GpuBuffer? indices = null;
         foreach (Draw draw in draws)
         {
@@ -842,7 +847,10 @@ public sealed unsafe partial class SceneRenderer
                 recorder.BindPipeline(pipeline);
                 recorder.PushConstants(new GpuDrawPush { Frame = frameAddress });
                 bound = pipeline;
+                boundMirrored = false;
             }
+
+            FaceMirrored(recorder, draw.Mirrored, ref boundMirrored);
 
             // The indices of every model are in the geometry pool: one bind, again only when a draw is in another block of it.
             if (!ReferenceEquals(draw.Indices, indices))
@@ -853,6 +861,16 @@ public sealed unsafe partial class SceneRenderer
 
             // The first instance is the draw's instance record (the vertex shader reads it).
             recorder.DrawIndexed(draw.IndexCount, 1, draw.FirstIndex, 0, draw.Instance);
+        }
+    }
+
+    /// <summary>Turns the front face over between draws that are mirrored and draws that are not (every pipeline is made for those that are not).</summary>
+    private static void FaceMirrored(CommandRecorder recorder, bool mirrored, ref bool bound)
+    {
+        if (mirrored != bound)
+        {
+            recorder.SetFrontFace(mirrored ? FrontFace.Clockwise : FrontFace.CounterClockwise);
+            bound = mirrored;
         }
     }
 

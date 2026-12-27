@@ -250,9 +250,9 @@ public class GpuCullingTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.Equal(
             new Dictionary<uint, uint>
             {
-                [DrawBuckets.BucketOf(DrawClass.Opaque, false, 0)] = 2,
-                [DrawBuckets.BucketOf(DrawClass.Opaque, true, 0)] = 1,
-                [DrawBuckets.BucketOf(DrawClass.Mask, false, 0)] = 1,
+                [DrawBuckets.BucketOf(DrawClass.Opaque, false, false, 0)] = 2,
+                [DrawBuckets.BucketOf(DrawClass.Opaque, false, true, 0)] = 1,
+                [DrawBuckets.BucketOf(DrawClass.Mask, false, false, 0)] = 1,
             },
             found);
         Assert.Equal((4 * 2) + 1, stats.Draws);

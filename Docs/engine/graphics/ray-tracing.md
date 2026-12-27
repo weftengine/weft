@@ -31,7 +31,7 @@ One TLAS per frame in flight, sized to power-of-two capacity (`≥ 256`, resized
 
 | Field | Value |
 | --- | --- |
-| `transform` | Camera-relative `World` transposed to 3×4 row-major (row 0 = `M11, M21, M31, M41`). Mirroring matrices set no flip flag (front-face is evaluated in object space). |
+| `transform` | Camera-relative `World` transposed to 3×4 row-major (row 0 = `M11, M21, M31, M41`). Mirroring matrices set no flip flag (front-face is evaluated in object space); joints that mirror a skinned mesh do (`INSTANCE_MIRRORED_SKIN`), since its structure holds the skinned vertices. |
 | `customIndex` | Index into the frame's `Instance` array (`common.slang`), providing vertices, `Indices`, `Materials`, and `Flags`. |
 | `mask` | `1` opaque, `2` masked, `4` blended, `8` skinned (`RT_MASK_*`); `0` when `Blas == 0` (inactive). |
 | `flags` | Opaque: `FORCE_OPAQUE`; masked/blended: `FORCE_NO_OPAQUE`; always `TRIANGLE_FACING_CULL_DISABLE`. |

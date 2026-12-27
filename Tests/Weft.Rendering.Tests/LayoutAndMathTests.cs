@@ -197,26 +197,27 @@ public class LayoutAndMathTests
     }
 
     [Fact]
-    public void ABucketNamesTheClassTheCullModeAndTheCustomShaderOfADraw()
+    public void ABucketNamesTheClassTheFacesAndTheCustomShaderOfADraw()
     {
         var seen = new System.Collections.Generic.HashSet<uint>();
         foreach (uint shader in new uint[] { 0, 1, 2, 7 })
         {
             foreach (DrawClass drawClass in Enum.GetValues<DrawClass>())
             {
-                foreach (bool doubleSided in new[] { false, true })
+                foreach ((bool mirrored, bool doubleSided) in new[] { (false, false), (false, true), (true, false), (true, true) })
                 {
-                    uint bucket = DrawBuckets.BucketOf(drawClass, doubleSided, shader);
+                    uint bucket = DrawBuckets.BucketOf(drawClass, mirrored, doubleSided, shader);
                     Assert.True(seen.Add(bucket), $"bucket {bucket} is given twice");
                     Assert.Equal(drawClass, DrawBuckets.ClassOf(bucket));
+                    Assert.Equal(mirrored, DrawBuckets.IsMirrored(bucket));
                     Assert.Equal(doubleSided, DrawBuckets.IsDoubleSided(bucket));
                     Assert.Equal(shader, DrawBuckets.CustomShaderOf(bucket));
                 }
             }
         }
 
-        Assert.Equal(0u, DrawBuckets.BucketOf(DrawClass.Opaque, false, 0));      // the engine's plain opaque draws are bucket 0
-        Assert.Equal(DrawBuckets.PerShader, DrawBuckets.BucketOf(DrawClass.Opaque, false, 1));
+        Assert.Equal(0u, DrawBuckets.BucketOf(DrawClass.Opaque, false, false, 0));      // the engine's plain opaque draws are bucket 0
+        Assert.Equal(DrawBuckets.PerShader, DrawBuckets.BucketOf(DrawClass.Opaque, false, false, 1));
     }
 
     [Fact]

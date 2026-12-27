@@ -79,6 +79,12 @@ void buildTlasInstances(uint3 id : SV_DispatchThreadID)
         mask |= RT_MASK_SKINNED;
     }
 
+    // The skinned vertices are in the structure as the joints left them: when those mirror the mesh, its winding is turned over in the object's space too.
+    if ((flags & INSTANCE_MIRRORED_SKIN) != 0)
+    {
+        instanceFlags |= GEOMETRY_INSTANCE_FLIP_FACING;
+    }
+
     if (blas == 0)
     {
         mask = 0;

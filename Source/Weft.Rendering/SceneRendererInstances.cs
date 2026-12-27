@@ -105,10 +105,12 @@ public sealed unsafe partial class SceneRenderer
 
             ulong jointAddress = 0;
             uint jointCount = 0;
+            bool mirroringJoints = false;
             if (skinnedBuffer is not null && placement.JointMatrices.Length > 0 && placement.Model.IsSkinned)
             {
                 ReadOnlySpan<Matrix4x4> joints = placement.JointMatrices.Span;
                 jointCount = (uint)joints.Length;
+                mirroringJoints = joints[0].GetDeterminant() < 0f; // a skeleton is mirrored as a whole (its root is scaled)
                 FrameAllocation jointAlloc = frame.Allocate(joints.Length * sizeof(Matrix4x4), 16);
                 joints.CopyTo(new Span<Matrix4x4>(jointAlloc.Memory, joints.Length));
                 jointAddress = jointAlloc.Address;
@@ -182,6 +184,8 @@ public sealed unsafe partial class SceneRenderer
                 instance.Material = materialOverride is not null ? 0u : node.Material;
                 DrawClass drawClass = materialOverride?.Class ?? node.Class;
                 bool doubleSided = materialOverride?.DoubleSided ?? node.DoubleSided;
+                bool mirroredSkin = isSkinnedNode && mirroringJoints;
+                bool mirrored = instance.World.GetDeterminant() < 0f != mirroredSkin;
                 CustomPipelines? custom = materialOverride?.Shader?.Current;
                 GpuBuffer materialsBuffer = materialOverride?.Buffer ?? placement.Model.Materials;
                 Vector3 center = (Vector3)fromCamera + boxCenter;
@@ -191,8 +195,8 @@ public sealed unsafe partial class SceneRenderer
                 instance.Materials = materialsBuffer.Address;
                 instance.FirstIndex = node.FirstIndex;
                 instance.IndexCount = node.IndexCount;
-                instance.Flags = DrawBuckets.FlagsOf(drawClass, doubleSided, isSkinnedNode);
-                instance.Bucket = DrawBuckets.BucketOf(drawClass, doubleSided, CustomShaderNumber(custom));
+                instance.Flags = DrawBuckets.FlagsOf(drawClass, doubleSided, isSkinnedNode) | (mirroredSkin ? GpuInstanceFlags.MirroredSkin : 0u);
+                instance.Bucket = DrawBuckets.BucketOf(drawClass, mirrored, doubleSided, CustomShaderNumber(custom));
 
                 // The GPU culls and lists the opaque and masked draws that have something to draw: the instance says which range of commands it goes in. Blended ones are sorted, and drawn, by the CPU. A mesh with
                 // levels of detail is drawn by the clusters the cull pass chooses: its range has room for the most it can choose.
@@ -244,7 +248,7 @@ public sealed unsafe partial class SceneRenderer
                 towardSun = MathF.Max(towardSun, Vector3.Dot(center, toSun) + Vector3.Dot(boxExtents, sunAxis));
                 if (drawClass == DrawClass.Blend)
                 {
-                    _blendDraws.Add(new Draw((uint)index, node.FirstIndex, node.IndexCount, drawClass, doubleSided, center, boxExtents, placement.Model.IndexRange.Buffer, isSkinnedNode, custom));
+                    _blendDraws.Add(new Draw((uint)index, node.FirstIndex, node.IndexCount, drawClass, doubleSided, center, boxExtents, placement.Model.IndexRange.Buffer, isSkinnedNode, custom, mirrored));
                 }
             }
         }

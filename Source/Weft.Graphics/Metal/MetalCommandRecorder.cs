@@ -30,6 +30,7 @@ public sealed unsafe class MetalCommandRecorder : CommandRecorder
     private RenderEncoder* _render;
     private MetalPipeline? _computePipeline;
     private int _primitive;
+    private int _cull;
     private MetalBuffer? _indexBuffer;
     private IndexFormat _indexFormat;
     private ulong _indexOffset;
@@ -332,9 +333,12 @@ public sealed unsafe class MetalCommandRecorder : CommandRecorder
         Mtl.RenderEncoderSetPipeline(render, metal.Render);
         Mtl.RenderEncoderSetDepthStencil(render, metal.DepthStencil);
         Mtl.RenderEncoderSetRasterizer(render, metal.Cull, metal.FrontCounterClockwise ? 1 : 0);
+        _cull = metal.Cull;
         Mtl.RenderEncoderSetBuffer(render, arguments, 0, 1);
         _primitive = metal.Primitive;
     }
+
+    public override void SetFrontFace(FrontFace face) => Mtl.RenderEncoderSetRasterizer(Render(), _cull, face == FrontFace.CounterClockwise ? 1 : 0);
 
     protected override void PushBytes(ReadOnlySpan<byte> data)
     {

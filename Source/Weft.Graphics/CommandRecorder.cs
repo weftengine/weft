@@ -122,6 +122,12 @@ public abstract unsafe class CommandRecorder
     /// <summary>Binds the pipeline, and the bindless heap with it.</summary>
     public abstract void BindPipeline(Pipeline pipeline);
 
+    /// <summary>
+    /// Says which winding is the front of the triangles drawn from here to the next <see cref="BindPipeline"/>, which sets it to the graphics pipeline's own (<see cref="GraphicsPipelineDescription.FrontFace"/>): a mesh that is
+    /// drawn mirrored has its triangles the other way round on the screen.
+    /// </summary>
+    public abstract void SetFrontFace(FrontFace face);
+
     /// <summary>Sets the push constants (at most <see cref="BindlessHeap.PushConstantBytes"/> bytes) every stage can read: texture indices, buffer addresses, small parameters.</summary>
     public void PushConstants<T>(in T data)
         where T : unmanaged

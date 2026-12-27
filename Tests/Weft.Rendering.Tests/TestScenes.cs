@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Weft.Content;
+using Xunit;
 
 namespace Weft.Rendering.Tests;
 
@@ -109,6 +110,33 @@ internal sealed class TestScene
         _meshes.Add(mesh);
         _instances.Add(new MeshInstance(_meshes.Count - 1, world));
         return this;
+    }
+
+    /// <summary>The mesh with <paramref name="world"/> worked into its vertices, its triangles turned over when the matrix mirrors: what an instance of the mesh placed by it has to look like.</summary>
+    public static MeshData Baked(MeshData mesh, Matrix4x4 world)
+    {
+        bool mirrors = world.GetDeterminant() < 0f;
+        Assert.True(Matrix4x4.Invert(world, out Matrix4x4 inverse));
+        Matrix4x4 normals = Matrix4x4.Transpose(inverse);
+        Vertex[] vertices = [.. mesh.Vertices];
+        var min = new Vector3(float.MaxValue);
+        var max = new Vector3(float.MinValue);
+        foreach (ref Vertex v in vertices.AsSpan())
+        {
+            v.Position = Vector3.Transform(v.Position, world);
+            v.Normal = Vector3.Normalize(Vector3.TransformNormal(v.Normal, normals));
+            v.Tangent = new Vector4(Vector3.Normalize(Vector3.TransformNormal(v.Tangent.AsVector3(), world)), mirrors ? -v.Tangent.W : v.Tangent.W);
+            min = Vector3.Min(min, v.Position);
+            max = Vector3.Max(max, v.Position);
+        }
+
+        uint[] indices = [.. mesh.Indices];
+        for (int i = 0; mirrors && i < indices.Length; i += 3)
+        {
+            (indices[i + 1], indices[i + 2]) = (indices[i + 2], indices[i + 1]);
+        }
+
+        return new MeshData(mesh.Name, vertices, indices, mesh.MaterialIndex, min, max);
     }
 
     public TestScene AddLight(LightData light)

@@ -42,6 +42,9 @@ public static class GpuInstanceFlags
 
     /// <summary>A terrain that casts no shadows: it is in the acceleration structure for the rays that see it, and the rays of the shadows pass it by.</summary>
     public const uint NoShadow = 32;
+
+    /// <summary>The joints mirror the mesh: the triangles of its skinned vertices are the other way round, which a ray has to be told (a mirroring <see cref="GpuInstance.World"/> it sees by itself).</summary>
+    public const uint MirroredSkin = 64;
 }
 
 /// <summary>

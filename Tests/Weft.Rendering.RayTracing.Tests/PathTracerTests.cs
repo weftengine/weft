@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using Weft.Content;
+using Weft.Content.Animation;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.Core.Graphics;
@@ -622,5 +623,49 @@ public class PathTracerTests(GpuFixture gpu) : GpuTest(gpu)
         {
             Log.RemoveSink(log);
         }
+    }
+
+    /// <summary>A mesh that is mirrored, by its node or by the joints it is skinned to, is the mesh made mirrored to the rays too: its outside is its front, and its normal map leans the same way.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMirroredMeshLooksLikeOneMadeMirrored(bool byJoints)
+    {
+        RequireRayQuery();
+        using var rig = new Rig(Device);
+        Matrix4x4 mirror = Matrix4x4.CreateScale(-1.3f, 1f, 0.8f);
+        MeshData sphere = new TestScene().AddSphere(Vector3.Zero, 0.9f, 0).ToModel().Meshes[0];
+        byte[] leaning = [.. Enumerable.Repeat(new byte[] { 150, 210, 220, 255 }, 16).SelectMany(p => p)];
+
+        byte[] Picture(MeshData? mesh, Matrix4x4 node, Matrix4x4? joint)
+        {
+            using RenderScene scene = rig.Renderer.CreateScene(new ModelData
+            {
+                Name = "mirrored",
+                Meshes = mesh is null ? [] : [joint is null ? mesh : new MeshData(mesh.Name, mesh.Vertices, mesh.Indices, 0, mesh.BoundsMin, mesh.BoundsMax) { SkinVertices = [.. Enumerable.Repeat(new SkinVertex(0, 0, 0, 0, Vector4.UnitX), mesh.Vertices.Length)] }],
+                Instances = mesh is null ? [] : [new MeshInstance(0, node, SkinIndex: joint is null ? -1 : 0)],
+                Materials = [new MaterialData { BaseColorFactor = new Vector4(0.8f, 0.4f, 0.3f, 1f), RoughnessFactor = 0.6f, MetallicFactor = 0f, NormalTexture = new TextureRef(0, 0, Vector2.Zero, Vector2.One, 0f) }],
+                Textures = [new TextureData("leaning", PixelFormat.R8G8B8A8Unorm, 4, 4, [leaning], false, new SamplerData(TextureFilter.Nearest, false, TextureWrap.ClampToEdge, TextureWrap.ClampToEdge))],
+                Lights = [],
+                Skins = joint is null ? [] : [new SkinData("Rig", [new SkeletonJoint("Root", -1, Matrix4x4.Identity, Vector3.Zero, Quaternion.Identity, Vector3.One)])],
+                BoundsMin = new Vector3(-1.5f),
+                BoundsMax = new Vector3(1.5f),
+            });
+            scene.SunDirection = Vector3.Normalize(new Vector3(0.7f, 1f, 0.9f));
+            scene.SunColor = new Vector3(3f);
+            scene.JointMatrices = joint is { } matrix ? new[] { matrix } : default;
+            var camera = new Camera { Position = new Double3(0.7, 0.8, 2.2) };
+            camera.LookAt(Double3.Zero);
+            return rig.Render(scene, camera, Rig.Settings(samples: 1, bounces: 1));
+        }
+
+        byte[] nothing = Picture(null, Matrix4x4.Identity, null);
+        byte[] expected = Picture(TestScene.Baked(sphere, mirror), Matrix4x4.Identity, null);
+        byte[] actual = byJoints ? Picture(sphere, Matrix4x4.Identity, mirror) : Picture(sphere, mirror, null);
+
+        Assert.True(Different(nothing, expected) > 600, $"only {Different(nothing, expected)} pixels show the mesh");
+        Assert.True(Different(expected, actual) < 30, $"{Different(expected, actual)} pixels differ from the mesh made mirrored");
+
+        static int Different(byte[] a, byte[] b) => Enumerable.Range(0, a.Length / 4).Count(i => Math.Abs(a[i * 4] - b[i * 4]) > 6 || Math.Abs(a[(i * 4) + 1] - b[(i * 4) + 1]) > 6 || Math.Abs(a[(i * 4) + 2] - b[(i * 4) + 2]) > 6);
     }
 }

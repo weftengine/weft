@@ -48,7 +48,7 @@ ForwardInput forwardVs(uint vertexId : SV_VertexID, uint instanceIndex : SV_Vulk
     output.position = clipPosition(mul(world, frame->viewProj));
     output.worldPosition = world.xyz;
     output.normal = mul(float4(v.nx, v.ny, v.nz, 0.0), instance.normalMatrix).xyz;
-    output.tangent = float4(mul(float4(v.tx, v.ty, v.tz, 0.0), instance.world).xyz, v.tw);
+    output.tangent = float4(mul(float4(v.tx, v.ty, v.tz, 0.0), instance.world).xyz, v.tw * handedness(instance.world));
     output.uv = float2(v.u, v.v);
     output.uv1 = float2(v.u1, v.v1);
     output.instance = instanceIndex;
