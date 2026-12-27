@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Weft.Content.Assets;
@@ -27,7 +28,9 @@ public sealed unsafe class AssetInspectorPanel
 
     private readonly ImGuiInspectorUi _ui = new();
     private EditorProject? _project;
-    private ImportSettingsModel? _model;
+    private readonly Dictionary<string, ImportSettingsModel> _unapplied = new(StringComparer.Ordinal);
+    private EditorProject? _settingsOf;
+    private ImportSettingsModel? _settings;
     private MaterialInspectorModel? _materialModel;
     private PhysicsMaterialInspectorModel? _physicsMaterialModel;
 
@@ -121,20 +124,38 @@ public sealed unsafe class AssetInspectorPanel
             return;
         }
 
-        if (_model is null || !ReferenceEquals(_project, project) || _model.Path != path)
-        {
-            _project = project;
-            _model = new ImportSettingsModel(project, path);
-        }
-
-        _model.Update();
+        ImportSettingsModel model = SettingsOf(project, path);
+        model.Update();
         ImGui.PushTextWrapPos(0f); // captions, messages and the information break at the edge of the panel
         DrawPreview(ctx, path, row);
         Ui.Separator();
-        ImportSettingsView.DrawForm(_ui, _model);
+        ImportSettingsView.DrawForm(_ui, model);
         Ui.Separator();
-        ImportSettingsView.DrawInfo(_ui, _model);
+        ImportSettingsView.DrawInfo(_ui, model);
         ImGui.PopTextWrapPos();
+    }
+
+    /// <summary>The import settings of the asset at <paramref name="path"/>. Changes that are not applied yet are kept while another asset is shown, until the project is closed.</summary>
+    internal ImportSettingsModel SettingsOf(EditorProject project, string path)
+    {
+        if (!ReferenceEquals(_settingsOf, project))
+        {
+            _settingsOf = project;
+            _settings = null;
+            _unapplied.Clear();
+        }
+
+        if (_settings?.Path == path)
+        {
+            return _settings;
+        }
+
+        if (_settings is { Dirty: true })
+        {
+            _unapplied[_settings.Path] = _settings;
+        }
+
+        return _settings = _unapplied.Remove(path, out ImportSettingsModel? kept) ? kept : new ImportSettingsModel(project, path);
     }
 
     private static void DrawHeader(EditorContext ctx, string path, BrowserEntry? row)

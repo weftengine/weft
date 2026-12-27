@@ -34,7 +34,7 @@ Click **+** to create a Folder, Package, Scene, Prefab, Script, Shader, Visual s
 
 ## Import settings
 
-Selecting an imported asset (`.glb`, `.gltf`, `.png`, `.jpg`, `.ktx2`, `.wav`, `.ogg`, etc.) shows its preview and `.wimp` import settings in the Inspector. Edit settings and click **Apply and re-import** (or **Revert** / **Reset**).
+Selecting an imported asset (`.glb`, `.gltf`, `.png`, `.jpg`, `.ktx2`, `.wav`, `.ogg`, etc.) shows its preview and `.wimp` import settings in the Inspector. Edit settings and click **Apply and re-import** (or **Revert** / **Reset**). Changes you have not applied are kept while you look at other assets, until you close the project.
 
 ![The Inspector for Lantern.glb: a preview, Import settings (Max size, Optimize meshes) and the information of the import](../../assets/screenshots/assets/import-model.png){ width="345" }
 

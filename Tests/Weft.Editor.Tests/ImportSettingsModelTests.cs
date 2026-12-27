@@ -167,6 +167,29 @@ public sealed class ImportSettingsModelTests
     }
 
     [Fact]
+    public void ChangesThatAreNotAppliedAreKeptWhileAnotherAssetIsShown()
+    {
+        ProjectRig rig = PngRig();
+        var panel = new Weft.Editor.Panels.AssetInspectorPanel();
+        ImportSettingsModel shade = panel.SettingsOf(rig.Project, "res://shade.png");
+        Assert.Same(shade, panel.SettingsOf(rig.Project, "res://shade.png"));
+        Assert.True(shade.Set("alphaCutoff", "0.25"));
+
+        ImportSettingsModel crate = panel.SettingsOf(rig.Project, "res://crate.glb");
+        Assert.False(crate.Dirty);
+        Assert.Equal("0.25", panel.SettingsOf(rig.Project, "res://shade.png").Field("alphaCutoff")!.Text);
+
+        shade.Revert();                                                                           // nothing to keep: the file is read again
+        _ = panel.SettingsOf(rig.Project, "res://crate.glb");
+        Assert.NotSame(shade, panel.SettingsOf(rig.Project, "res://shade.png"));
+
+        Assert.True(panel.SettingsOf(rig.Project, "res://shade.png").Set("alphaCutoff", "0.25"));
+        rig.Dispose();
+        using ProjectRig other = PngRig();
+        Assert.False(panel.SettingsOf(other.Project, "res://shade.png").Dirty);                   // a project that was closed leaves nothing for the next one
+    }
+
+    [Fact]
     public void InvalidValuesAreRefusedWithTheExactProblemAndNothingIsWritten()
     {
         using ProjectRig rig = PngRig();
