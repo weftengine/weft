@@ -319,6 +319,17 @@ public sealed unsafe partial class ReplicationSystem
             return; // a number that is not one (NaN, infinity) is never taken from a client
         }
 
+        if (info.ClrType == typeof(Transform))
+        {
+            fixed (byte* p = value)
+            {
+                if (!IsSound(ref *(Transform*)p))
+                {
+                    return;
+                }
+            }
+        }
+
         bool taken = true;
         if (OwnerChange is { } judge)
         {
@@ -358,6 +369,32 @@ public sealed unsafe partial class ReplicationSystem
         {
             SendCorrection(conn, track, slot.Id, info, change.WireId);
         }
+    }
+
+    private const double FarthestPosition = 1e9; // metres
+    private const float LargestScale = 1e6f;
+
+    /// <summary>
+    /// Whether a transform that arrived is one the world can have: every number is one, the position is within a million kilometres and the scale within a million. A rotation that is not of unit length is made so
+    /// (one of no length is no rotation): what follows the transform, such as a kinematic body, takes it as it is.
+    /// </summary>
+    internal static bool IsSound(ref Transform transform)
+    {
+        Double3 p = transform.Position;
+        System.Numerics.Vector3 s = transform.Scale;
+        float length = transform.Rotation.Length();
+        if (!(Math.Abs(p.X) <= FarthestPosition && Math.Abs(p.Y) <= FarthestPosition && Math.Abs(p.Z) <= FarthestPosition)
+            || !(Math.Abs(s.X) <= LargestScale && Math.Abs(s.Y) <= LargestScale && Math.Abs(s.Z) <= LargestScale) || !float.IsFinite(length))
+        {
+            return false;
+        }
+
+        if (Math.Abs(length - 1) > 1e-3f)
+        {
+            transform.Rotation = length > 1e-6f ? System.Numerics.Quaternion.Normalize(transform.Rotation) : System.Numerics.Quaternion.Identity;
+        }
+
+        return true;
     }
 
     private static bool IsFinite(ComponentInfo info, byte[] value)

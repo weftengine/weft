@@ -255,6 +255,32 @@ public sealed class OwnershipTests : IDisposable
         Assert.Equal([1, ushort.MaxValue, 2], server.Replication.Connections.Select(peer => peer.Number));
     }
 
+    [Fact]
+    public void ATransformThatNoWorldCanHaveIsNotTakenFromAnOwner()
+    {
+        Program server = Make();
+        Assert.NotEqual(0, server.Replication.Host());
+        using var owner = new RawClient(server);
+        owner.Hello(server);
+        Entity entity = server.Spawn(Double3.Zero);
+        server.Replication.SetOwner(entity, 1);
+        uint id = server.NetIdOf(entity);
+        Pump(() => owner.WireIds.ContainsKey(nameof(Transform)), With(server), extra: owner.Net.Update);
+        uint sequence = 0;
+        Transform Sent(Transform value)
+        {
+            owner.SendOwned(++sequence, id, value);
+            Pump(() => owner.OwnerAck.Newest == sequence, With(server), extra: owner.Net.Update);
+            return server.World.Get<Transform>(entity);
+        }
+
+        Transform good = Sent(Transform.At(new Double3(1, 2, 3)));
+        Assert.Equal(1, good.Position.X);
+        Assert.Equal(good, Sent(Transform.At(new Double3(1e300, 0, 0))));
+        Assert.Equal(good, Sent(new Transform(Double3.Zero, System.Numerics.Quaternion.Identity, new System.Numerics.Vector3(1e38f, 1, 1))));
+        Assert.Equal(System.Numerics.Quaternion.Identity, Sent(new Transform(Double3.Zero, default, System.Numerics.Vector3.One)).Rotation);
+        Assert.Equal(1f, Sent(new Transform(Double3.Zero, new System.Numerics.Quaternion(3, 0, 0, 4), System.Numerics.Vector3.One)).Rotation.Length(), 1e-3f);
+    }
 
     private static Entity DefineDoor(World world) => world.DefineComponent(
         "Door",

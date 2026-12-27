@@ -76,6 +76,7 @@ replication.joined:connect(function() replication:call_server("chat", "hello") e
 
 Assign an entity to a client with `replication:set_owner(entity, peer)` (`0` returns to server). Owners can modify `owner_components` (`Transform` by default) locally without waiting; changes sync to the server and other clients while ignoring server overwrites on the owner.
 
+- **Always checked:** A change with a number that is not finite, a position beyond a million kilometres or a scale beyond a million is dropped, and a rotation is made unit length.
 - **Validation (`on_owner_change`):** Return `true` to accept; return `false` to reject and correct the owner (write a clamped value with `world:set` before returning `false` to clamp).
 - **Disconnect:** Owned entities return to server (`Owner = 0`), or destroy everywhere if `Replicated.DespawnWithOwner = true`.
 

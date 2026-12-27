@@ -827,7 +827,10 @@ public sealed unsafe partial class ReplicationSystem
                 {
                     Transform placement = default;
                     ComponentCodec.Decode(component.Info, payload, (byte*)&placement, _clientContext);
-                    known.Placements.Add(tickTime, placement);
+                    if (IsSound(ref placement))
+                    {
+                        known.Placements.Add(tickTime, placement);
+                    }
                 }
                 catch (WireFormatException problem)
                 {
