@@ -948,7 +948,7 @@ public class AssetReferencesTests
         IReadOnlyList<AssetReferenceSite> found = AssetReferences.Find(project.Assets, project.Assets.RefOf("res://models/car.dat"), includeScripts: true);
         watch.Stop();
 
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), $"took {watch.Elapsed}"); // quadratic, it took hours
+        Assert.True(watch.Elapsed < TimeSpan.FromMinutes(2), $"took {watch.Elapsed}"); // quadratic, it took hours; beside the other tests it takes from 1 to 25 seconds
         Assert.Equal(6_667, report.ScriptMentions.Count); // the first 10,000 mentions, minus the UIDs alone (they follow the file and need no one); the rest are not listed
         Assert.Equal(1, report.ScriptMentions[0].Line);
         Assert.Equal(1, report.ScriptMentions[1].Line);
