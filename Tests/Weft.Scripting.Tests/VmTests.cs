@@ -69,6 +69,18 @@ public class VmTests
     }
 
     [Fact]
+    public void TheLinesOfAConsoleShareTheirGlobalsAndOtherChunksDoNotSeeThem()
+    {
+        using var f = new VmFixture();
+
+        Assert.Empty(f.Vm.ExecuteLine(f.Vm.BaseOwner, "=console", "count = 2"));
+        Assert.Equal(3.0, f.Vm.ExecuteLine(f.Vm.BaseOwner, "=console", "count += 1 return count")[0].ToDouble());
+        _ = Assert.Throws<ScriptException>(() => f.Vm.ExecuteLine(f.Vm.BaseOwner, "=console", "count = 7 error('no')"));
+        Assert.Equal(7.0, f.Vm.ExecuteLine(f.Vm.BaseOwner, "=console", "return count")[0].ToDouble());     // a line that failed leaves the next one as it was
+        Assert.True(f.Run("return count == nil")[0].ToBool());
+    }
+
+    [Fact]
     public void Vector3IsAGlobalFunction()
     {
         using var f = new VmFixture();

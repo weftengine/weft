@@ -60,6 +60,7 @@ public sealed unsafe partial class LuauVm : IDisposable, IScriptEnvironments
     private readonly HashSet<string> _loading = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (ReloadScope Scope, ScriptOwner Owner)> _scopes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, nint> _nativeNames = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, nint> _lineThreads = []; // of ExecuteLine, by the index of the owner
     private int _nextCategory = 1;
     private bool _disposed;
 
@@ -157,38 +158,70 @@ public sealed unsafe partial class LuauVm : IDisposable, IScriptEnvironments
     /// <summary>Compiles and runs a chunk like <see cref="Execute(ScriptOwner, string, string)"/>, without looking at what it returns (which may be nothing the engine can read).</summary>
     internal void Run(ScriptOwner owner, string chunkName, string source) => _ = Execute(owner, chunkName, source, 0);
 
+    /// <summary>Compiles and runs a chunk like <see cref="Execute(ScriptOwner, string, string)"/> with the globals that the chunks of <paramref name="owner"/> run by this method before it have set, as the lines of a console are.</summary>
+    public IReadOnlyList<Value> ExecuteLine(ScriptOwner owner, string chunkName, string source)
+    {
+        ThrowIfDisposed();
+        CheckOwner(owner);
+        CollectWhenFull(owner);
+        if (!_lineThreads.TryGetValue(owner.Index, out nint kept))
+        {
+            kept = (nint)NewThread(owner, out _); // it is there as long as the VM
+            _lineThreads.Add(owner.Index, kept);
+        }
+
+        var thread = (State*)kept;
+        try
+        {
+            return RunChunk(thread, owner, chunkName, source, Lua.Multret);
+        }
+        finally
+        {
+            Lua.Settop(thread, 0);
+            ProcessPending();
+        }
+    }
+
     private Value[] Execute(ScriptOwner owner, string chunkName, string source, int resultCount)
     {
         ThrowIfDisposed();
         CheckOwner(owner);
-
-        // An owner that hit its limit has the garbage of the failed call counted until a collection: do it now, not at Luau's leisure,
-        // or its next call would fail too.
-        if (owner.MemoryLimit > 0 && MemoryUsed(owner) > owner.MemoryLimit)
-        {
-            CollectGarbage();
-        }
-
+        CollectWhenFull(owner);
         State* thread = NewThread(owner, out int reference);
         try
         {
-            Load(thread, chunkName, source);
-            ThrowIfFailed(Lua.ProtectedCall(thread, 0, resultCount, owner.TimeBudgetMilliseconds), thread);
-
-            int count = Lua.Gettop(thread);
-            var results = new Value[count];
-            for (int i = 0; i < count; i++)
-            {
-                results[i] = ReadValue(thread, i + 1, TypeRef.Any);
-            }
-
-            return results;
+            return RunChunk(thread, owner, chunkName, source, resultCount);
         }
         finally
         {
             _ = Lua.Unref(_main, reference);
             ProcessPending();
         }
+    }
+
+    private void CollectWhenFull(ScriptOwner owner)
+    {
+        // An owner that hit its limit has the garbage of the failed call counted until a collection: do it now, not at Luau's leisure,
+        // or its next call would fail too.
+        if (owner.MemoryLimit > 0 && MemoryUsed(owner) > owner.MemoryLimit)
+        {
+            CollectGarbage();
+        }
+    }
+
+    private Value[] RunChunk(State* thread, ScriptOwner owner, string chunkName, string source, int resultCount)
+    {
+        Load(thread, chunkName, source);
+        ThrowIfFailed(Lua.ProtectedCall(thread, 0, resultCount, owner.TimeBudgetMilliseconds), thread);
+
+        int count = Lua.Gettop(thread);
+        var results = new Value[count];
+        for (int i = 0; i < count; i++)
+        {
+            results[i] = ReadValue(thread, i + 1, TypeRef.Any);
+        }
+
+        return results;
     }
 
     /// <summary>Runs a full collection: what no script can reach any more is freed, and the owners' counts drop.</summary>
