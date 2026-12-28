@@ -65,7 +65,7 @@ internal static unsafe class ClipPreviewView
         }
 
         ImDrawList* draw = ImGui.GetWindowDrawList();
-        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + size), EditorTheme.PreviewWell, 4f, ImDrawFlags.None);
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + size), ThumbnailGpu.Background, 4f, ImDrawFlags.None);
         if (preview.Picture != 0)
         {
             ImGui.ImDrawListAddImage(draw, new ImTextureRef { TexID = preview.Picture }, Gui.V(at), Gui.V(at + size), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 }, 0xFFFFFFFF);

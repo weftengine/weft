@@ -373,7 +373,7 @@ public sealed unsafe class SkeletonPanel
 
         ImDrawList* draw = ImGui.GetWindowDrawList();
         ImGui.PushClipRect(Gui.V(at), Gui.V(at + size), true);
-        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + size), EditorTheme.PreviewWell, 4f, ImDrawFlags.None);
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + size), ThumbnailGpu.Background, 4f, ImDrawFlags.None);
         if (drawn)
         {
             ImGui.ImDrawListAddImage(draw, new ImTextureRef { TexID = preview.Picture }, Gui.V(corner), Gui.V(corner + new Vector2(side)), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 }, 0xFFFFFFFF);

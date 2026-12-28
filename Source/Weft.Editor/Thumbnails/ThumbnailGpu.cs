@@ -314,13 +314,16 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
     /// <summary>The image a model of <see cref="Open"/> was drawn into last (tests read it).</summary>
     internal static GpuImage ImageOf(ILiveModel live) => ((LiveModel)live).Image;
 
+    /// <summary>What is behind the thing in every picture, as ImGui packs a colour: <see cref="_settings"/>' background as it comes out.</summary>
+    public const uint Background = 0xFF292929;
+
     /// <summary>Fixed exposure and the neutral tone mapper, so that a thumbnail does not depend on what the viewport's auto-exposure has adapted to; the background is a dark neutral.</summary>
     private readonly RenderSettings _settings = new()
     {
         Tonemapper = Tonemapper.PbrNeutral,
         ExposureMode = ExposureMode.Fixed,
         Ev100 = -MathF.Log2(ExposureMath.SaturationFactor),
-        SkyColor = new Vector3(0.06f, 0.06f, 0.07f),
+        SkyColor = new Vector3(0.06f),
     };
 
     /// <inheritdoc/>

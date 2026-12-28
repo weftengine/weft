@@ -229,10 +229,10 @@ public sealed unsafe class AssetInspectorPanel
                 Ui.Text("Reading the model...");
                 break;
             case PreviewKind.Model when ctx.PreviewModels is { } models:
-                DrawModel(models, path, row?.Icon ?? BrowserIcon.Folder, width);
+                DrawThumbnail(models, path, ThumbnailKind.Model, row?.Icon ?? BrowserIcon.Folder, width);
                 break;
             case PreviewKind.Material when ctx.PreviewModels is { } models:
-                DrawMaterialPreview(models, path, row?.Icon ?? BrowserIcon.Material, width);
+                DrawThumbnail(models, path, ThumbnailKind.Material, row?.Icon ?? BrowserIcon.Material, width);
                 break;
             case PreviewKind.Sound when ctx.Preview is { } preview:
                 DrawSound(preview, width);
@@ -304,47 +304,33 @@ public sealed unsafe class AssetInspectorPanel
         }
     }
 
-    private static void DrawModel(ThumbnailService models, string path, BrowserIcon icon, float width)
+    // The picture of a model or a material in the middle of a dark band, and below it what there is to say when there is none.
+    private static void DrawThumbnail(ThumbnailService models, string path, ThumbnailKind kind, BrowserIcon icon, float width)
     {
-        ThumbnailPicture picture = models.PictureOf(path, ThumbnailKind.Model, icon);
-        float side = Math.Min(width, ThumbnailGpuSource.PreviewSize);
+        ThumbnailPicture picture = models.PictureOf(path, kind, icon);
+        float side = MathF.Min(MathF.Min(width, Gui.Scaled(240f)), ThumbnailGpuSource.PreviewSize);
         Vector2 at = Gui.CursorScreen;
-        ImGui.Dummy(Gui.V(new Vector2(side, side)));
+        ImGui.Dummy(Gui.V(new Vector2(width, side)));
         ImDrawList* draw = ImGui.GetWindowDrawList();
-        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + new Vector2(side, side)), EditorTheme.PreviewWell, 4f, ImDrawFlags.None);
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + new Vector2(width, side)), ThumbnailGpu.Background, ImGui.GetStyle()->FrameRounding, ImDrawFlags.None);
         if (!picture.IsPlaceholder)
         {
-            ImGui.ImDrawListAddImage(draw, new ImTextureRef { TexID = picture.Texture }, Gui.V(at), Gui.V(at + new Vector2(side, side)), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 }, 0xFFFFFFFF);
+            var corner = new Vector2(at.X + MathF.Round((width - side) * 0.5f), at.Y);
+            ImGui.ImDrawListAddImage(draw, new ImTextureRef { TexID = picture.Texture }, Gui.V(corner), Gui.V(corner + new Vector2(side, side)), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 }, 0xFFFFFFFF);
         }
 
-        Ui.Text(models.StateOf(path) switch
+        string what = kind == ThumbnailKind.Material ? "material" : "model";
+        string? note = models.StateOf(path) switch
         {
-            ThumbnailState.Failed => "The model could not be drawn (the console says why).",
+            ThumbnailState.Ready => null,
+            ThumbnailState.Failed => $"The {what} could not be drawn (the console says why).",
             ThumbnailState.Empty => "The file has no mesh to draw.",
-            ThumbnailState.Ready => "The model, drawn from the three-quarter view.",
-            _ => models.GpuDisabled ? "No preview: the renderer is not available." : "Drawing the model...",
-        });
-    }
-
-    private static void DrawMaterialPreview(ThumbnailService models, string path, BrowserIcon icon, float width)
-    {
-        ThumbnailPicture picture = models.PictureOf(path, ThumbnailKind.Material, icon);
-        float side = Math.Min(width, ThumbnailGpuSource.PreviewSize);
-        Vector2 at = Gui.CursorScreen;
-        ImGui.Dummy(Gui.V(new Vector2(side, side)));
-        ImDrawList* draw = ImGui.GetWindowDrawList();
-        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + new Vector2(side, side)), EditorTheme.PreviewWell, 4f, ImDrawFlags.None);
-        if (!picture.IsPlaceholder)
+            _ => models.GpuDisabled ? "No preview: the renderer is not available." : $"Drawing the {what}...",
+        };
+        if (note is not null)
         {
-            ImGui.ImDrawListAddImage(draw, new ImTextureRef { TexID = picture.Texture }, Gui.V(at), Gui.V(at + new Vector2(side, side)), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 }, 0xFFFFFFFF);
+            Ui.Text(note);
         }
-
-        Ui.Text(models.StateOf(path) switch
-        {
-            ThumbnailState.Failed => "The material could not be drawn (the console says why).",
-            ThumbnailState.Ready => "Material preview sphere.",
-            _ => models.GpuDisabled ? "No preview: the renderer is not available." : "Drawing the material...",
-        });
     }
 
     private static void DrawSound(AssetPreview preview, float width)
