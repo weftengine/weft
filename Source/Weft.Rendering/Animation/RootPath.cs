@@ -111,6 +111,20 @@ internal sealed class RootPath
         }
     }
 
+    /// <summary>How a clip moves a character from one second of it to another, also backwards.</summary>
+    public RootStep Between(AnimationClipData clip, float from, float to)
+    {
+        RootMotionParts parts = Parts & clip.RootMotion;
+        if (parts == RootMotionParts.None)
+        {
+            return default;
+        }
+
+        Quaternion startsTurned = (parts & RootMotionParts.Turn) != 0 ? TurnAt(clip, 0f) : Quaternion.Identity;
+        RootStep step = At(clip, from, startsTurned, parts).Back().Then(At(clip, to, startsTurned, parts));
+        return step with { Turn = RootStep.Wrapped(step.Turn) };
+    }
+
     // How the clip has moved a character from its start to a time: a character that stood at the origin, and is there now, has the joint where the clip has it.
     private RootStep At(AnimationClipData clip, float time, Quaternion startsTurned, RootMotionParts parts)
     {

@@ -4,6 +4,7 @@ using System.IO;
 using System.Numerics;
 using Weft.Content.Tests;
 using Weft.Core.Assets;
+using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Native.Tests;
 using Weft.Reflection;
@@ -173,6 +174,52 @@ public sealed class SharedClipSessionTests : IDisposable
         Assert.Equal((6f, 1.5f), (At("ghost").X, At("ghost").Y), new Near(0.1f));
         Assert.Equal(0f, At("ball").X, 0.1f);
         Assert.True(Hips("free").X < 0.01f && Hips("ball").X > 1f, "what moves the character is out of the pose, and what does not is in it");
+    }
+
+    [Fact]
+    public void ACharacterClimbsOntoALedge()
+    {
+        var hips = new RigGltf.Joint("Hips", -1, Vector3.UnitY);
+        Write("climber.gltf", new RigGltf(hips) { Mesh = true }.Clip("Climb", 1f, new RigGltf.Channel("Hips", Vector3.UnitY, new Vector3(0, 2f, 0.5f))).ToBytes());
+        Write("packages/core/main.luau", """
+            local Transform, Collider = world:component("Transform"), world:component("Collider")
+            local function box(position, size)
+                local e = world:create_entity()
+                world:set(e, Transform, { Position = position, Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+                world:set(e, Collider, { Size = size })
+            end
+            box(Vector3(0, -1, 0), Vector3(60, 2, 60))
+            box(Vector3(0, 0.7, 3), Vector3(4, 1.4, 2))       -- a ledge 1.4 m up that begins two metres away
+            local hero = world:create_entity("hero")
+            world:set(hero, Transform, { Position = Vector3(0.3, 0, 1.2), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+            world:set(hero, world:component("ModelRenderer"), { Model = models:load("res://climber.gltf") })
+            world:set(hero, world:component("RootMotion"), { Joint = animation:joint("Hips") })
+            local character = physics:create_character(hero, 1.8, 0.4)
+
+            character.use_gravity = false
+            assert(animation:play_action(hero, "Climb"))
+            assert(animation:warp_action(hero, Vector3(0, 1.45, 1.5), 0, 0.6))
+            assert(animation:warp_action(hero, Vector3(0, 1.4, 2.6), 0.6, 1, Quat.axisAngle(Vector3(0, 1, 0), 1)))
+            animation.action_ended:connect(function(entity)
+                if entity == hero then character.use_gravity = true end
+            end)
+            """);
+        using ScriptSession session = Start();
+        Entity hero = session.World.Lookup("hero");
+        for (int i = 0; i < 40; i++)
+        {
+            session.Progress(1f / 60);
+        }
+
+        Assert.InRange(session.World.Get<Transform>(hero).Position.Y, 1.4, 1.5); // up, before it goes over the edge
+        for (int i = 0; i < 80; i++)
+        {
+            session.Progress(1f / 60);
+        }
+
+        Transform at = session.World.Get<Transform>(hero);
+        Assert.InRange((at.Position - new Double3(0, 1.4, 2.6)).Length(), 0, 0.05);
+        Assert.InRange(at.Rotation.Y, MathF.Sin(0.5f) - 0.001f, MathF.Sin(0.5f) + 0.001f);
     }
 
     private sealed class Near(float by) : IEqualityComparer<(float X, float Y)>

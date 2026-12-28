@@ -22,7 +22,7 @@ public readonly record struct ActionEnd(string Clip, bool Finished, string? Prob
 /// The actions of one body: clips that play once over whatever else it plays, an attack or a wave, each in a slot. A new action in a slot fades from the one before. What plays the body moves them on (<see cref="Advance"/>) and shows
 /// them over its pose (<see cref="Show"/>, <see cref="ShowOthers"/>).
 /// </summary>
-public sealed class ActionPlayer
+public sealed partial class ActionPlayer
 {
     private const int MostInSlot = 4; // that fade over each other: a fifth takes the place of the oldest
 
@@ -36,7 +36,7 @@ public sealed class ActionPlayer
     private AnimationPose? _pose;
     private AnimationPose? _from;
 
-    private sealed class Action(string clip, uint shared, string slot, string mask, float speed, float fade)
+    private sealed partial class Action(string clip, uint shared, string slot, string mask, float speed, float fade)
     {
         public readonly string Clip = clip;
         public readonly uint Shared = shared;

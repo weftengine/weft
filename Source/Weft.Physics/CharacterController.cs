@@ -81,6 +81,9 @@ public sealed unsafe partial class CharacterController : EngineObject
     [Property]
     public Double3 Position => CurrentPosition;
 
+    /// <summary>Where the feet are when the next steps have done what is left of <see cref="MoveBy"/>, if nothing stops them.</summary>
+    public Double3 PositionAhead => CurrentPosition + _way;
+
     /// <summary>Which way the character is turned (<see cref="SetRotation"/>).</summary>
     [Property]
     public Quaternion Rotation => CurrentRotation;

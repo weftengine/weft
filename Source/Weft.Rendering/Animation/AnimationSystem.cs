@@ -7,6 +7,7 @@ using Weft.Content.Animation;
 using Weft.Content.FileSystem;
 using Weft.Content.Graphs;
 using Weft.Core.Logging;
+using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Reflection;
 
@@ -402,6 +403,12 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     private void Finish(Entity entity, EntityAnimState state, SkinData skin, float deltaSeconds)
     {
         state.IsPosed = true;
+        if (state is { Path: { } path, Actions: { IsIdle: false } actions })
+        {
+            Trs at = _world.ComputeWorldTransform(entity);
+            actions.Bend(path, RootMotionMover?.PlaceOf(entity, at.Position) ?? at.Position, at.Rotation, at.Scale, ref state.RootStep);
+        }
+
         if (state.Moves is not null && state.RootStep != default)
         {
             _steps.Add((entity, state.RootStep));

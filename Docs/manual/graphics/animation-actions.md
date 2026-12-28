@@ -87,7 +87,7 @@ animation:stop_action(hero, "", 0.3)                   -- lets go
 
 ## With root motion
 
-While a character has [root motion](root-motion.md), an action for the whole body moves the character too, blended as the pose is: a lunge steps forward.
+While a character has [root motion](root-motion.md), an action for the whole body moves the character too, blended as the pose is: a lunge steps forward. To have it end exactly at a ledge or an enemy, see [Arrive at a place](root-motion.md#arrive-at-a-place).
 
 ## Luau API
 

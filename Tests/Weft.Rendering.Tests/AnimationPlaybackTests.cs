@@ -355,6 +355,48 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.Equal(stopped, world.Get<Transform>(actor).Position);
     }
 
+    [Theory]
+    [InlineData(0.1f)]
+    [InlineData(0.037f)]
+    public void AnActionBringsTheEntityToAPlace(float frame)
+    {
+        using var stage = new Stage();
+        Entity actor = stage.Spawn();
+        World world = stage.World;
+        AnimationSystem animation = stage.Animation;
+        world.Set(actor, new Transform(new Double3(5e6, 1, 3), Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.4f), new Vector3(1.5f)));
+        var ledge = new Double3(5e6 + 2, 3.25, 1);
+        var facing = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -2.5f);
+        Assert.False(animation.WarpAction(actor, ledge, 0.2f, 0.6f)); // nothing plays
+        Assert.True(animation.PlayAction(actor, "Walk", fade: 0.3f));
+        Assert.False(animation.WarpAction(actor, ledge, 0.2f, 0.6f)); // nothing moves it
+        world.Set(actor, new RootMotion());
+        Assert.False(animation.WarpAction(actor, ledge, 0.2f, 0.6f, slot: "arms"));
+        Assert.True(animation.WarpAction(actor, default, 0.3f, 0.5f));
+        Assert.True(animation.WarpAction(actor, ledge, 0.2f, 0.6f, facing)); // instead of the one before
+        Assert.Throws<Weft.Reflection.ValueException>(() => animation.WarpAction(actor, ledge, 0.6f, 0.6f));
+        Assert.Throws<Weft.Reflection.ValueException>(() => animation.WarpAction(actor, new Double3(double.NaN, 0, 0), 0f, 0.6f));
+
+        Double3 last = world.Get<Transform>(actor).Position;
+        double longest = 0;
+        while (animation.ActionTime(actor) < 0.6f - 1e-5f)
+        {
+            animation.Update(MathF.Min(frame, 0.6f - animation.ActionTime(actor)));
+            Double3 now = world.Get<Transform>(actor).Position;
+            longest = Math.Max(longest, (now - last).Length());
+            last = now;
+        }
+
+        Transform there = world.Get<Transform>(actor);
+        Assert.InRange((there.Position - ledge).Length(), 0, 2e-3);
+        Assert.InRange(MathF.Abs(Quaternion.Dot(there.Rotation, facing)), 0.99999f, 1.00001f);
+        Assert.InRange(longest, 0, 14 * frame); // about four metres in 0.4 seconds: evenly, with no jump at the end
+        float before = animation.ActionTime(actor);
+        animation.Update(0.1f);
+        Vector3 on = Vector3.Transform((Vector3)(world.Get<Transform>(actor).Position - there.Position), Quaternion.Conjugate(there.Rotation));
+        Assert.Equal(1.5f * 2f * (animation.ActionTime(actor) - before), on.X, 2e-3f); // the rest of the clip as it was made
+    }
+
     [Fact]
     public void AGraphIsReadAgainWhenOneThatItUsesChanges()
     {

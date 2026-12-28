@@ -51,6 +51,24 @@ end)
 
 By default, an agent walks by itself, and its clips add to that: right for a walk that stays in place, with a lunge that moves. For a walk that moves the character, turn on **SteerOnly** in its `NavAgent`. The agent then only finds the way, and the clips move the character along it. Play the walk while `navigation:get_velocity(entity)` is not zero, and turn on **FaceMovement** so that the character turns to its way.
 
+## Arrive at a place
+
+A clip that climbs onto a ledge was made for one height. `warp_action` bends the movement of an [action](animation-actions.md), so that the character is exactly at a place at one moment of the clip:
+
+```lua
+character.use_gravity = false
+animation:play_action(hero, "Climb")
+animation:warp_action(hero, edge, 0.2, 0.7)                 -- from 0.2 s to 0.7 s of the clip: up to the edge
+animation:warp_action(hero, top, 0.7, 1.1, facing)          -- then onto it, turned to `facing`
+```
+
+- `edge` and `top` are places in the world, of the feet: find them with [raycasts](../physics/physics.md).
+- What the clip lacks, or has too much of, is spread evenly between the two moments. The rest of the clip plays as it was made.
+- Go up first, and then over: a character controller is stopped by the wall that it climbs.
+- For a target that moves, such as an enemy, call it in each frame with the same two moments.
+
+It also works for a short way over the ground: a finishing blow that ends one step from the enemy, or a hand on a door handle.
+
 ## Clips that stay in place
 
 Not every clip should move the character. Select the model in the Assets panel: under **Clips** in its import settings, each clip says whether it **moves over the ground**, **moves up and down** and **turns**. What you turn off stays in the pose.
@@ -86,5 +104,6 @@ end, "on_update")
 | Method | Description |
 | --- | --- |
 | `animation:set_root_motion(entity, enabled, joint, turn)` | Takes the movement of `joint` out of the poses, and its turns with `turn`, for a script that moves the entity. A `RootMotion` component goes before it. |
+| `animation:warp_action(entity, position, from, to, rotation, slot)` | Has the action of a slot bring the entity to a place, between two seconds of its clip. Returns whether an action plays there, on an entity with root motion. |
 | `animation:root_motion_delta(entity)` | What the last frame moved. |
 | `animation:root_motion_turn(entity)` | How the last frame turned, a `Quat`. |

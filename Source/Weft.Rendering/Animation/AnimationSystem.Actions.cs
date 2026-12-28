@@ -1,8 +1,10 @@
 using System.Collections.Generic;
+using System.Numerics;
 using Weft.Content;
 using Weft.Content.Animation;
 using Weft.Content.FileSystem;
 using Weft.Core.Logging;
+using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Reflection;
 
@@ -76,6 +78,35 @@ public sealed partial class AnimationSystem
     /// <summary>Has the action of a slot go on from another second of its clip: to skip a part of it, or with the speed 0 to show it as far as a bow is drawn. Returns whether one plays there, and its clip has been read.</summary>
     [Method]
     public bool SetActionTime(Entity entity, float seconds, string slot = "") => ActionsOf(entity)?.SetTime(slot ?? "", seconds) ?? false;
+
+    /// <summary>
+    /// Has the action of a slot bring the entity exactly to a place: over a wall, onto a ledge, to an enemy. Between two seconds of the clip, what it moves is bent, evenly, so that the entity is there at the second one. It needs
+    /// <see cref="RootMotion"/>, or a script that moves it (<see cref="SetRootMotion"/>). Call it after <see cref="PlayAction"/>, once for each part of the clip that ends at a place of its own, or every frame for a place that moves.
+    /// </summary>
+    /// <param name="entity">The entity.</param>
+    /// <param name="position">Where it is to be, in the world. A character that has gravity, and an agent, stay on the ground: only the way over it is bent.</param>
+    /// <param name="from">The second of the clip from which on it is bent.</param>
+    /// <param name="to">The second it is there at.</param>
+    /// <param name="rotation">Which way it is to face there. Without one it turns as the clip has it turn.</param>
+    /// <param name="slot">The slot of the action.</param>
+    /// <returns>Whether an action plays in the slot, on an entity with root motion.</returns>
+    /// <exception cref="ValueException"><paramref name="to"/> is not after <paramref name="from"/>, or a number is not finite.</exception>
+    [Method]
+    public bool WarpAction(Entity entity, Double3 position, float from, float to, Quaternion? rotation = null, string slot = "")
+    {
+        if (!float.IsFinite(from) || !float.IsFinite(to) || !(to > from))
+        {
+            throw new ValueException($"the part of the clip has to begin before it ends, got {from} to {to}");
+        }
+
+        if (!double.IsFinite(position.LengthSquared()) || (rotation is { } facing && !(facing.LengthSquared() is > 0f and < float.PositiveInfinity)))
+        {
+            throw new ValueException("the place has to be made of finite numbers, and the rotation has to be one");
+        }
+
+        return ActionsOf(entity) is { } actions && (_world.Has<RootMotion>(entity) || _states[entity.Id].RootMotion)
+            && actions.Warp(slot ?? "", position, rotation is { } way ? Quaternion.Normalize(way) : null, from, to);
+    }
 
     private ActionPlayer? ActionsOf(Entity entity) => IsValidEntity(entity) && _states.TryGetValue(entity.Id, out EntityAnimState? state) ? state.Actions : null;
 

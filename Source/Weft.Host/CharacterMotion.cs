@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using Weft.Content.Animation;
 using Weft.Core.Logging;
+using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Navigation;
 using Weft.Physics;
@@ -44,6 +45,8 @@ internal sealed class CharacterMotion(World world, PhysicsWorld physics, Navigat
 
         return navigation.IsOnMesh(entity) ? OnTheGround : RootMotionParts.All;
     }
+
+    public Double3 PlaceOf(Entity entity, Double3 position) => physics.TryGetCharacter(entity, out CharacterController? character) ? character.PositionAhead : position;
 
     public bool Move(Entity entity, Vector3 travel, Quaternion turn, float deltaSeconds)
     {
