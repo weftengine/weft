@@ -114,6 +114,7 @@ nav:
           - Animation graphs: manual/graphics/animation-graphs.md
           - Actions: manual/graphics/animation-actions.md
           - Root motion: manual/graphics/root-motion.md
+          - Reaching with IK: manual/graphics/ik.md
           - Particle effects: manual/graphics/particle-effects.md
           - Shadows: manual/graphics/shadows.md
           - Ray-traced shadows: manual/graphics/ray-traced-shadows.md

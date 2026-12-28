@@ -143,6 +143,152 @@ public static class IkSolver
     }
 
     /// <summary>
+    /// Bends a chain of any number of joints so that its last one is at <paramref name="target"/>, or as near as it gets: a tail, a trunk, a spine. The bones keep their lengths, and turn as little as they have to.
+    /// </summary>
+    /// <param name="pose">The pose.</param>
+    /// <param name="skin">The skeleton.</param>
+    /// <param name="chain">The joints from the first that turns to the one that reaches: each is below the one before it, with others between them or not.</param>
+    /// <param name="target">Where to, in the space of the model.</param>
+    /// <param name="weight">How much of it: 0 to 1.</param>
+    /// <param name="pole">Which way a chain that is straight bends: towards this point.</param>
+    /// <returns>False, and the pose as it was, for joints that are no such chain or have no length.</returns>
+    public static bool SolveChain(AnimationPose pose, SkinData skin, ReadOnlySpan<int> chain, Vector3 target, float weight = 1f, Vector3? pole = null)
+    {
+        ArgumentNullException.ThrowIfNull(pose);
+        ArgumentNullException.ThrowIfNull(skin);
+        const int MostRounds = 32;
+        int n = skin.Joints.Length;
+        int count = chain.Length;
+        float w = float.IsFinite(weight) ? Math.Clamp(weight, 0f, 1f) : 0f;
+        if (count < 2 || count > n || w <= 0f || !IsFinite(target))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            if ((uint)chain[i] >= (uint)n || (i > 0 && (chain[i] == chain[i - 1] || !skin.IsInSubtree(chain[i], chain[i - 1]))))
+            {
+                return false;
+            }
+        }
+
+        Span<Matrix4x4> world = n <= 256 ? stackalloc Matrix4x4[n] : new Matrix4x4[n];
+        pose.ComputeWorldMatrices(skin, world, chain[count - 1]);
+        Span<Vector3> now = count <= 64 ? stackalloc Vector3[count] : new Vector3[count];
+        Span<float> lengths = count <= 64 ? stackalloc float[count] : new float[count];
+        float reach = 0f;
+        for (int i = 0; i < count; i++)
+        {
+            now[i] = world[chain[i]].Translation;
+            lengths[i] = i > 0 ? Vector3.Distance(now[i], now[i - 1]) : 0f;
+            reach += lengths[i];
+        }
+
+        if (!(reach > 1e-5f) || !float.IsFinite(reach))
+        {
+            return false;
+        }
+
+        Vector3 root = now[0];
+        Vector3 way = target - root;
+        float distance = way.Length();
+        Vector3 along = distance > 1e-5f * reach ? way / distance : Vector3.UnitY;
+        if (distance >= reach)
+        {
+            for (int i = 1; i < count; i++)
+            {
+                now[i] = now[i - 1] + (along * lengths[i]); // it cannot get there: straight towards it
+            }
+        }
+        else
+        {
+            Begin(now, along, distance, reach, pole);
+            for (int round = 0; round < MostRounds; round++)
+            {
+                // From the end to the start, and back: each joint is put at the length of its bone from the one before.
+                now[count - 1] = target;
+                for (int i = count - 2; i >= 0; i--)
+                {
+                    now[i] = now[i + 1] + (Direction(now[i] - now[i + 1], -along) * lengths[i + 1]);
+                }
+
+                now[0] = root;
+                for (int i = 1; i < count; i++)
+                {
+                    now[i] = now[i - 1] + (Direction(now[i] - now[i - 1], along) * lengths[i]);
+                }
+
+                if (Vector3.DistanceSquared(now[count - 1], target) < 1e-8f * reach * reach)
+                {
+                    break;
+                }
+            }
+        }
+
+        Quaternion above = Quaternion.Identity; // how the bone before has turned
+        for (int i = 0; i < count - 1; i++)
+        {
+            int joint = chain[i];
+            Quaternion turned = FromToRotation(world[chain[i + 1]].Translation - world[joint].Translation, now[i + 1] - now[i]);
+            Quaternion parent = above * ExtractRotation(skin.ParentWorld(joint, world));
+            Quaternion local = AnimationPose.NormalizeSafe(Quaternion.Inverse(parent) * turned * ExtractRotation(world[joint]));
+            pose.Rotations[joint] = SlerpShortest(pose.Rotations[joint], local, w);
+            above = turned;
+        }
+
+        return true;
+    }
+
+    // Where the search begins: the chain turned to the target, and pressed together or drawn out until it ends there, so that no bone folds back over another. One that is straight becomes an arc, to the side of the pole.
+    private static void Begin(Span<Vector3> joints, Vector3 along, float distance, float reach, Vector3? pole)
+    {
+        Vector3 root = joints[0];
+        Vector3 before = joints[^1] - root;
+        float length = before.Length();
+        if (length < 1e-3f * reach)
+        {
+            return; // it ends where it begins, and has no direction
+        }
+
+        Quaternion turn = FromToRotation(before, along);
+        float off = 0f;
+        for (int i = 1; i < joints.Length; i++)
+        {
+            Vector3 at = Vector3.Transform(joints[i] - root, turn);
+            float on = Vector3.Dot(at, along);
+            Vector3 beside = at - (along * on);
+            off = MathF.Max(off, beside.Length());
+            joints[i] = root + (along * (on * distance / length)) + beside;
+        }
+
+        if (off > 0.02f * reach)
+        {
+            return;
+        }
+
+        Vector3 side = pole is { } point && IsFinite(point) ? ProjectOrthogonal(point - root, along) : Vector3.Zero;
+        side = Direction(side, Direction(Vector3.Cross(along, MathF.Abs(along.X) < 0.9f ? Vector3.UnitX : Vector3.UnitZ), Vector3.UnitY));
+        float height = 0.4f * MathF.Sqrt(MathF.Max(0f, (reach * reach) - (distance * distance))); // about that of the arc of this length
+        for (int i = 1; i < joints.Length - 1; i++)
+        {
+            joints[i] += side * (height * MathF.Sin(MathF.PI * i / (joints.Length - 1)));
+        }
+    }
+
+    private static Vector3 Direction(Vector3 v, Vector3 otherwise) => v.LengthSquared() is > 1e-14f and var square ? v / MathF.Sqrt(square) : otherwise;
+
+    /// <summary>Turns a joint, in the space of the model: <paramref name="weight"/> of the way to <paramref name="rotation"/>.</summary>
+    internal static void Turn(AnimationPose pose, SkinData skin, int joint, Quaternion rotation, float weight)
+    {
+        int n = skin.Joints.Length;
+        Span<Matrix4x4> world = n <= 256 ? stackalloc Matrix4x4[n] : new Matrix4x4[n];
+        pose.ComputeWorldMatrices(skin, world, joint);
+        Quaternion local = AnimationPose.NormalizeSafe(Quaternion.Inverse(ExtractRotation(skin.ParentWorld(joint, world))) * rotation);
+        pose.Rotations[joint] = SlerpShortest(pose.Rotations[joint], local, weight);
+    }
+
+    /// <summary>
     /// Rotates <paramref name="jointIndex"/> so its <paramref name="localForward"/> axis aims toward <paramref name="targetPosition"/>,
     /// clamped by <paramref name="maxAngleRadians"/>.
     /// </summary>

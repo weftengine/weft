@@ -171,4 +171,47 @@ public sealed class AttachmentEditorTests : IDisposable
         Assert.Contains(debug.Lines.ToArray(), l => l.To == new Double3(11, 1.25, 0) && l.Color == SkeletonGizmos.SocketColor);
         Assert.Contains(debug.Lines.ToArray(), l => l.Color == SkeletonGizmos.MarkColor);
     }
+
+    [Fact]
+    public void AGoalNamesAJointOfTheCharacterAboveIt()
+    {
+        ModelLibrary models = _rig.Project.Session.Models;
+        ComponentInfo info = TypeRegistry.GetComponent<IkGoal>();
+        Entity id = _rig.World.Component<IkGoal>();
+        Entity grip = Make("grip", new Double3(0, 0, 1));
+        _rig.World.Set(grip, new IkGoal());
+        DrawnWidget Show()
+        {
+            _rig.Select([grip]);
+            _rig.Ui.NextFrame();
+            _rig.DrawKeeping(grip, info: info, id: id);
+            return _rig.Ui.Single("name", "Joint");
+        }
+
+        Assert.Equal("Pick what reaches", Show().Text);
+        Assert.Contains(_rig.Ui.Errors, e => e.Contains("put it under a character", StringComparison.Ordinal));
+        var debug = new DebugDraw();
+        Assert.False(SkeletonGizmos.DrawGoal(debug, _rig.World, models, null, grip));
+
+        // Below a sword that the character holds, and that is no character itself.
+        _rig.World.SetParent(_sword, _hero);
+        _rig.World.Set(_sword, Transform.Identity);
+        _rig.World.SetParent(grip, _sword);
+        _ = Show();
+        Assert.Empty(_rig.Ui.Errors);
+        Assert.Equal(["palm (socket)", "Hips", " Hand.R", "  Finger", " Hand.L"], _rig.Ui.PopupListed["Joint"]);
+        _rig.Ui.AssetPickTo["Joint"] = "Hand.L";
+        _rig.Draw(grip, info: info, id: id);
+        Assert.Equal("Hand.L", models.Joints.NameOf(_rig.World.Get<IkGoal>(grip).Joint));
+        Assert.False(Show().Asset!.Value.Broken);
+
+        _ = PlaceOf(grip);
+        Assert.True(SkeletonGizmos.DrawGoal(debug, _rig.World, models, null, grip));
+        Assert.Contains(debug.Lines.ToArray(), l => l.From == new Double3(9, 1, 0) && l.To == PlaceOf(grip) && l.Color == SkeletonGizmos.GoalColor);
+
+        _rig.World.Set(grip, new IkGoal { Joint = models.Joints.IdOf("Tail") });
+        DrawnWidget field = Show();
+        Assert.True(field.Asset!.Value.Broken);
+        Assert.Contains("named Tail: nothing reaches for it", field.Asset.Value.Detail, StringComparison.Ordinal);
+    }
 }

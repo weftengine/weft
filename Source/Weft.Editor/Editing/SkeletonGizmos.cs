@@ -12,7 +12,7 @@ namespace Weft.Editor.Editing;
 
 /// <summary>
 /// The skeleton of a character as the viewport shows it: a line from each joint to the one it hangs from, a small cross for each socket, and one joint or socket marked with its axes. It is drawn for the character that a selected
-/// entity is attached to, and for the one that something is dragged over (<see cref="JointDrop"/>).
+/// entity is attached to or is a goal for, and for the one that something is dragged over (<see cref="JointDrop"/>).
 /// </summary>
 public static class SkeletonGizmos
 {
@@ -24,6 +24,9 @@ public static class SkeletonGizmos
 
     /// <summary>The colour of the joint that is meant.</summary>
     public static uint MarkColor { get; } = DebugColor.Yellow;
+
+    /// <summary>The colour of what a joint reaches for (<see cref="IkGoal"/>).</summary>
+    public static uint GoalColor { get; } = DebugColor.Green;
 
     /// <summary>
     /// Where the joints and the sockets of the model on <paramref name="character"/> are in the world, in the order of <see cref="ModelLibrary.JointsOf"/>: at rest, or with <paramref name="animation"/> (that of the world of the
@@ -95,6 +98,76 @@ public static class SkeletonGizmos
         }
 
         return Draw(debug, world, models, animation, parent, IndexOf(models.JointsOf(renderer.Model), models.Joints.NameOf(attachment.Joint))) > 0;
+    }
+
+    /// <summary>
+    /// The character that a goal (<see cref="IkGoal"/>) on <paramref name="entity"/> is for: the first above it whose model has the joint or the socket <paramref name="joint"/>, and the first with joints when none has it, or none is
+    /// named yet. Null when there is none.
+    /// </summary>
+    public static Entity ReachedBy(World world, ModelLibrary models, Entity entity, string? joint)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        ArgumentNullException.ThrowIfNull(models);
+        Entity first = default;
+        for (Entity above = world.IsAlive(entity) ? world.GetParent(entity) : default; !above.IsNull; above = world.GetParent(above))
+        {
+            if (!world.TryGet(above, out ModelRenderer renderer) || models.JointsOf(renderer.Model) is not { Count: > 0 } joints)
+            {
+                continue;
+            }
+
+            if (IndexOf(joints, joint) >= 0)
+            {
+                return above;
+            }
+
+            first = first.IsNull ? above : first;
+        }
+
+        return first;
+    }
+
+    /// <summary>
+    /// Draws what the goal on <paramref name="entity"/> is for: the skeleton of its character with the joint marked, a line from the joint to the place it reaches for, and one to where its elbow or its knee points. False when it has
+    /// no <see cref="IkGoal"/>, or no character with joints is above it.
+    /// </summary>
+    public static bool DrawGoal(DebugDraw debug, World world, ModelLibrary models, AnimationSystem? animation, Entity entity)
+    {
+        ArgumentNullException.ThrowIfNull(debug);
+        ArgumentNullException.ThrowIfNull(world);
+        ArgumentNullException.ThrowIfNull(models);
+        if (!world.IsAlive(entity) || !world.TryGet(entity, out IkGoal goal))
+        {
+            return false;
+        }
+
+        string? name = models.Joints.NameOf(goal.Joint);
+        Entity character = ReachedBy(world, models, entity, name);
+        if (character.IsNull)
+        {
+            return false;
+        }
+
+        int marked = IndexOf(models.JointsOf(world.Get<ModelRenderer>(character).Model), name);
+        Trs[] places = PlacesOf(world, models, animation, character);
+        _ = Draw(debug, world, models, animation, character, marked);
+        if (marked < 0)
+        {
+            return true;
+        }
+
+        Trs at = world.ComputeWorldTransform(!goal.Target.IsNull && world.IsAlive(goal.Target) ? goal.Target : entity);
+        float size = SizeOf(places);
+        debug.Line(places[marked].Position, at.Position, GoalColor);
+        Cross(debug, at, size, GoalColor);
+        if (!goal.Pole.IsNull && world.IsAlive(goal.Pole))
+        {
+            Trs pole = world.ComputeWorldTransform(goal.Pole);
+            debug.Line(places[marked].Position, pole.Position, BoneColor);
+            Cross(debug, pole, size, BoneColor);
+        }
+
+        return true;
     }
 
     /// <summary>The place in the list of what <paramref name="name"/> names, a socket before a joint; -1 for none.</summary>

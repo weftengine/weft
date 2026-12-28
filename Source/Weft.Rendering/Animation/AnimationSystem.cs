@@ -27,6 +27,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     private readonly Dictionary<ulong, EntityAnimState> _states = [];
     private readonly List<ulong> _staleKeys = [];
     private readonly EachAction<Animator, ModelRenderer> _updateEntity;
+    private readonly List<EntityAnimState> _posed = [];
     private readonly AttachmentSystem _attachments;
     private uint _tick;
     private float _deltaSeconds;
@@ -89,6 +90,13 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         public readonly Action<string> OnEvent;
         public List<TwoBoneIkRequest>? TwoBoneIks;
         public List<LookAtIkRequest>? LookAtIks;
+
+        /// <summary>Whether the pose is that of the frame before, with all that was done to it: nothing is done to it again.</summary>
+        public bool IsKept;
+
+        /// <summary>Its goals of this frame, in the system's list.</summary>
+        public int FirstGoal;
+        public int Goals;
         public uint LastTick;
 
         /// <summary>Whether <see cref="WorldScratch"/> holds the matrices of the joints in the model's space, of the pose that the skinning matrices are of.</summary>
@@ -185,6 +193,8 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         _models = models;
         _animators = world.Query<Animator, ModelRenderer>();
         _updateEntity = UpdateEntity;
+        _goalQuery = world.Query<IkGoal>();
+        _findGoal = FindGoal;
         _attachments = new AttachmentSystem(world, models, this);
     }
 
@@ -197,6 +207,8 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     {
         _tick++;
         _deltaSeconds = deltaSeconds;
+        _posed.Clear(); // of an update that did not come to its end
+        _steps.Clear();
         PoseModifier?.BeginFrame();
         _animators.Each(_updateEntity);
 
@@ -221,7 +233,14 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             _states.Remove(_staleKeys[i]);
         }
 
-        _attachments.Update(MoveEntities(deltaSeconds));
+        bool moved = MoveEntities(deltaSeconds);
+        CollectGoals();
+        foreach (EntityAnimState state in _posed)
+        {
+            Complete(state, deltaSeconds);
+        }
+
+        _attachments.Update(moved);
         TellEndedActions();
     }
 
@@ -263,7 +282,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         {
             if (graph.IsReading)
             {
-                Finish(entity, state, skin, deltaSeconds); // it starts when its clips are there, and the entity keeps its pose until then
+                Finish(entity, state, isKept: true); // it starts when its clips are there, and the entity keeps its pose until then
                 return;
             }
 
@@ -280,8 +299,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
                 }
             }
 
-            ApplyIk(state, skin);
-            Finish(entity, state, skin, deltaSeconds);
+            Finish(entity, state);
             return;
         }
 
@@ -294,10 +312,9 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             {
                 AdvanceBlendFrom(state, fromClip, dt, state.CurrentPose);
                 state.RootStep = StepOf(state);
-                ApplyIk(state, skin);
             }
 
-            Finish(entity, state, skin, deltaSeconds);
+            Finish(entity, state, isKept: fromClip is null);
             return;
         }
 
@@ -362,8 +379,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
 
         AdvanceActions(state, renderer.Model, skin, clips, deltaSeconds)?.ShowOthers([], state.CurrentPose, state.Path?.Joint ?? 0, state.Path);
         state.RootStep = StepOf(state);
-        ApplyIk(state, skin);
-        Finish(entity, state, skin, deltaSeconds);
+        Finish(entity, state);
     }
 
     // The skeleton of the entity's model: looked up again when the model is another one, or a skeleton was read again.
@@ -399,10 +415,9 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
 
     private static RootStep StepOf(EntityAnimState state) => state.Path is null ? default : new RootStep(state.CurrentPose.RootTravel, state.CurrentPose.RootTurn);
 
-    // The skinning matrices of the pose, after whatever modifies it has had its say: the modifier works on a copy, so that what the clips do not animate is not left as it put it.
-    private void Finish(Entity entity, EntityAnimState state, SkinData skin, float deltaSeconds)
+    // The first half of an entity's frame ends with its pose, and with how far that moves it.
+    private void Finish(Entity entity, EntityAnimState state, bool isKept = false)
     {
-        state.IsPosed = true;
         if (state is { Path: { } path, Actions: { IsIdle: false } actions })
         {
             Trs at = _world.ComputeWorldTransform(entity);
@@ -414,6 +429,28 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             _steps.Add((entity, state.RootStep));
         }
 
+        state.IsKept = isKept;
+        _posed.Add(state);
+    }
+
+    // The second half of an entity's frame, when all of them have their poses and stand where those have moved them: what reaches for places in the world, and the matrices.
+    private void Complete(EntityAnimState state, float deltaSeconds)
+    {
+        Entity entity = state.Entity;
+        SkinData skin = state.Skin;
+        if (!_world.IsAlive(entity))
+        {
+            return; // a handler of an event has destroyed it
+        }
+
+        state.IsPosed = true;
+        if (!state.IsKept)
+        {
+            ApplyIk(state, skin);
+            ReachGoals(state);
+        }
+
+        // The modifier works on a copy, so that what the clips do not animate is not left as it put it.
         if (PoseModifier is { } modifier && modifier.Wants(entity))
         {
             AnimationPose output = state.ModifiedPose ??= AnimationPose.FromRestPose(skin, state.CurrentPose.MorphWeightCount);
@@ -984,6 +1021,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     protected override void OnDestroyed()
     {
         _animators.Dispose();
+        _goalQuery.Dispose();
         _attachments.Dispose();
         _states.Clear();
     }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using Weft.Ecs;
+using Weft.Editor.Editing;
 using Weft.Reflection;
 using Weft.Rendering;
 using Weft.Rendering.Animation;
@@ -10,7 +11,7 @@ using Weft.Rendering.Animation;
 namespace Weft.Editor.Inspector;
 
 /// <summary>
-/// How the inspector draws a field that names a joint or a socket (the asset type <c>joint</c>: <see cref="Attachment.Joint"/>, and what a game's own components have of it): the name on a button that lists the sockets and the joints
+/// How the inspector draws a field that names a joint or a socket (the asset type <c>joint</c>: <see cref="Attachment.Joint"/>, <see cref="IkGoal.Joint"/>, and what a game's own components have of it): the name on a button that lists the sockets and the joints
 /// of the model, the joints as the tree they are, and a line that says why nothing is attached when the parent has no model.
 /// </summary>
 internal static class AttachmentRows
@@ -59,16 +60,22 @@ internal static class AttachmentRows
         Entity parent = entity.Id == 0 ? default : world.GetParent(entity);
         bool attachment = edit.Component.Name == nameof(Attachment);
         bool carries = edit.Component.Name == nameof(RootMotion);
-        Entity character = !attachment && entity.Id != 0 && world.Has<ModelRenderer>(entity) ? entity : parent;
+        bool reaches = edit.Component.Name == nameof(IkGoal);
         ModelLibrary models = edit.Project.Session.Models;
+        uint handle = MemoryMarshal.Read<uint>(edit.Bytes);
+        Entity character = reaches ? SkeletonGizmos.ReachedBy(world, models, entity, models.Joints.NameOf(handle))
+            : !attachment && entity.Id != 0 && world.Has<ModelRenderer>(entity) ? entity : parent;
         uint model = !character.IsNull && world.TryGet(character, out ModelRenderer renderer) ? renderer.Model : 0;
         List<ListedName> names = NamesOf(models, model, withSockets: !carries);
 
-        uint handle = MemoryMarshal.Read<uint>(edit.Bytes);
-        AssetFieldResult result = edit.Ui.NameReference(edit.Label, ViewOf(in edit, handle, models, model, names, carries), carries ? "Pick a joint" : "Pick a joint or a socket", names);
+        AssetFieldResult result = edit.Ui.NameReference(edit.Label, ViewOf(in edit, handle, models, model, names), carries ? "Pick a joint" : "Pick a joint or a socket", names);
         if (attachment && !edit.Mixed && entity.Id != 0 && model == 0)
         {
             edit.Ui.ErrorText(parent.IsNull ? "Nothing to hang from: put it under a character in the Hierarchy." : $"{world.GetName(parent) ?? "Its parent"} has no model, so it has no joints.");
+        }
+        else if (reaches && !edit.Mixed && entity.Id != 0 && character.IsNull)
+        {
+            edit.Ui.ErrorText("Nothing reaches for it: put it under a character in the Hierarchy.");
         }
 
         uint next;
@@ -95,19 +102,25 @@ internal static class AttachmentRows
         return true;
     }
 
-    private static AssetFieldView ViewOf(in FieldEdit edit, uint handle, ModelLibrary models, uint model, List<ListedName> names, bool carries)
+    private static AssetFieldView ViewOf(in FieldEdit edit, uint handle, ModelLibrary models, uint model, List<ListedName> names)
     {
         if (edit.Mixed)
         {
             return new AssetFieldView("---", "The selected entities have different values.", false, true, false);
         }
 
+        (string none, string missingText) = edit.Component.Name switch
+        {
+            nameof(RootMotion) => ("The first joint", "The model has no joint named {0}: its animation does not move it."),
+            nameof(IkGoal) => ("Pick what reaches", "No model above it has a joint or a socket named {0}: nothing reaches for it."),
+            _ => ("The model itself", "The model has no joint and no socket named {0}: it hangs from the model itself."),
+        };
         if (handle == 0 || models.Joints.NameOf(handle) is not { } name)
         {
-            return new AssetFieldView(AssetFieldView.NoneText, null, false, false, false, Placeholder: carries ? "The first joint" : "The model itself");
+            return new AssetFieldView(AssetFieldView.NoneText, null, false, false, false, Placeholder: none);
         }
 
         bool missing = model != 0 && names.Count > 0 && !names.Exists(n => n.Name == name);
-        return new AssetFieldView(name, !missing ? null : carries ? $"The model has no joint named {name}: its animation does not move it." : $"The model has no joint and no socket named {name}: it hangs from the model itself.", missing, false, false);
+        return new AssetFieldView(name, missing ? missingText.Replace("{0}", name, StringComparison.Ordinal) : null, missing, false, false);
     }
 }

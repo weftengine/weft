@@ -153,6 +153,40 @@ public struct RootMotion
 }
 
 /// <summary>
+/// A joint of a character reaches for this entity: a hand for a door handle, a foot for a pedal. The entity is below the character in the scene, or below something that the character holds: the left hand then goes with the rifle that is
+/// in the right one. The joints above turn as an arm or a leg does, after the animation has made its pose.
+/// </summary>
+[Component(Local = true)]
+public struct IkGoal
+{
+    /// <summary>
+    /// The joint that reaches, or a socket on it, by the id of its name in <see cref="ModelLibrary.Joints"/> (scripts get one from <c>animation:joint</c>); a scene has the name after a <c>#</c>: <c>&lt;IkGoal Joint="#LeftHand"/&gt;</c>.
+    /// </summary>
+    [Property(Asset = "joint")]
+    public uint Joint;
+
+    /// <summary>What the joint reaches for, anywhere in the world. None for the entity itself.</summary>
+    [Property]
+    public Entity Target;
+
+    /// <summary>Which way the elbow or the knee points: at this entity. None for the way that the animation has it.</summary>
+    [Property]
+    public Entity Pole;
+
+    /// <summary>How many joints above it turn. 0 is a limb: from the hand to the shoulder, from the foot to the hip, or two of them for another joint. More for a tail, a trunk or a spine.</summary>
+    [Property(Min = 0, Max = 64)]
+    public int Bones;
+
+    /// <summary>The joint is turned as the goal is too. Without it, it keeps its angle to the bone that it is on.</summary>
+    [Property]
+    public bool TurnJoint;
+
+    /// <summary>How far the goal is let go: 0 reaches it, 1 leaves the joint to the animation. A script moves it from one to the other for a smooth beginning and end.</summary>
+    [Property(Min = 0, Max = 1, Step = 0.01)]
+    public float Release;
+}
+
+/// <summary>
 /// Plays skeletal animations on an entity that also has a <see cref="ModelRenderer"/>.
 /// <see cref="AnimationSystem"/> advances <see cref="Time"/> each frame, evaluates the active clip, and uploads skinning matrices to the GPU.
 /// </summary>

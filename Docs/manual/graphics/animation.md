@@ -165,13 +165,17 @@ Double-click a `.wskl` (or click **Open in Skeleton Editor** in the Inspector). 
 | `animation:state(entity, machine)` | The name of the state that plays, or the one it goes to during a transition. `machine` names a state machine when the graph has several. |
 | `animation:set_root_motion(entity, enabled, joint, turn)` / `root_motion_delta(entity)` / `root_motion_turn(entity)` | For a script that moves the entity itself, instead of the [RootMotion](root-motion.md) component: takes the movement out of the poses, and reads what the last frame moved, and with `turn` how it turned. `joint` is the root (the first joint of the skin without it). |
 | `animation.event_fired` | Signal `(entity, eventName)` raised by the [events](animation-graphs.md#events) of a graph. |
-| `animation:set_two_bone_ik(entity, root, mid, tip, target, pole, weight)` | Analytical two-bone IK solver. `mid` is below `root` and `tip` below `mid`; twist bones between them are fine. Returns `false` for joints that are not such a chain. |
+| `animation:set_two_bone_ik(entity, root, mid, tip, target, pole, weight)` | For a script that places the goal itself, instead of an [IkGoal](ik.md) component: bends a limb so that `tip` is at `target`. `mid` is below `root` and `tip` below `mid`; twist bones between them are fine. Returns `false` for joints that are not such a chain. |
 | `animation:set_look_at_ik(entity, joint, target, localForward, maxAngleRad, weight)` | Constrained look-at IK solver. |
 | `animation:clear_ik(entity)` | Removes active IK constraints from `entity`. |
 
 ## Animation graphs (`.wagh`)
 
 For a character that walks, runs and jumps, let a graph play the clips: states with transitions between them, blends that follow a parameter, layers for a part of the body, and events. A script then only says how fast the character goes and that it jumps. See [Animation graphs](animation-graphs.md).
+
+## Hands that reach
+
+A hand on the grip of a rifle, a foot on a pedal or a tail that points somewhere: put an entity there, with an `IkGoal` component. See [Reaching with IK](ik.md).
 
 ## Actions
 

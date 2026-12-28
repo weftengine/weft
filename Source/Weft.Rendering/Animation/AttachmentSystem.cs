@@ -104,7 +104,7 @@ public sealed unsafe class AttachmentSystem : IDisposable
     private void Collect(in TableView view) => _removed.AddRange(view.Entities);
 
     // The place in the parent's space. False while the model is being read: the entity stays where it is until it is known.
-    private bool TryPlace(Entity entity, Entity parent, uint joint, out Trs place)
+    internal bool TryPlace(Entity entity, Entity parent, uint joint, out Trs place)
     {
         place = Trs.Identity;
         if (joint == 0 || parent.IsNull || !_world.TryGet(parent, out ModelRenderer renderer) || renderer.Model == 0)
