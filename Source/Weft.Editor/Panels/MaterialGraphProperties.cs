@@ -9,6 +9,7 @@ using Weft.Content.Materials;
 using Weft.Core.Assets;
 using Weft.DevTools;
 using Weft.Editor.Graphs;
+using Weft.Editor.Icons;
 using Weft.Editor.Inspector;
 using Weft.Host.Editing;
 using Weft.Interop;
@@ -290,8 +291,8 @@ internal static unsafe class MaterialGraphProperties
 
         if (has)
         {
-            Ui.SameLine();
-            if (Gui.SmallButton($"x##clr_{def.Name}_{node.Id}"))
+            Gui.SameLine(0f);
+            if (EditorUi.ToolButton(ctx.Icons, IconId.Close, $"clr_{def.Name}_{node.Id}", "Clear", tint: EditorTheme.TextMuted))
             {
                 model.RemoveProperty(node.Id, def.Name);
             }

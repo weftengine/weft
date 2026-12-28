@@ -581,7 +581,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
             return;
         }
 
-        Ui.SetNextWindow(new Vector2(260f, 200f), new Vector2(760f, 560f));
+        EditorUi.PlaceDialog(760f, 560f);
         bool open = true;
         if (Ui.Begin($"Generated code - {VfsPath.FileName(model.Path)}###{id}_code", ref open))
         {
@@ -613,6 +613,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
             }
         }
 
+        EditorUi.EscapeCloses(ref open);
         Ui.End();
         _showCode = open;
     }

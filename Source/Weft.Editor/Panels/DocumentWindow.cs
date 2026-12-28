@@ -33,7 +33,7 @@ internal sealed class DocumentWindow(string id)
         }
         else
         {
-            Ui.SetNextWindow(new Vector2(160f, 120f), new Vector2(1100f, 720f));
+            EditorUi.PlaceDialog(1100f, 720f);
         }
 
         if (_focusNext)
