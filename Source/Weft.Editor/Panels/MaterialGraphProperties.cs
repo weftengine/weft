@@ -279,6 +279,20 @@ internal static unsafe class MaterialGraphProperties
             Gui.Tooltip(resolved);
         }
 
+        AcceptDrop(ctx, model, node, def);
+        if (has)
+        {
+            Gui.SameLine(0f);
+            if (EditorUi.ToolButton(ctx.Icons, IconId.Close, $"clr_{def.Name}_{node.Id}", "Clear", tint: EditorTheme.TextMuted))
+            {
+                model.RemoveProperty(node.Id, def.Name);
+            }
+        }
+    }
+
+    // A file of the property's type that is dropped on the widget drawn last becomes the property.
+    private static void AcceptDrop(EditorContext ctx, GraphEditorModel model, ContentGraphNode node, MaterialPropertyDef def)
+    {
         if (Gui.BeginDropTarget())
         {
             if (Gui.AcceptText("ASSET") is { } dropped && AssetKinds.TypeOfPath(dropped) == def.AssetType)
@@ -288,15 +302,35 @@ internal static unsafe class MaterialGraphProperties
 
             Gui.EndDropTarget();
         }
+    }
 
-        if (has)
+    /// <summary>The path of the texture that <paramref name="node"/> samples, or null when it names none or the file is missing.</summary>
+    internal static string? TextureOf(EditorContext ctx, ContentGraphNode node) =>
+        TextureProperty(node) is { } def && node.FindProperty(def.Name) is { IsRef: true, Ref.IsEmpty: false } property ? ctx.Project.Session.World.Assets?.Resolve(property.Ref) : null;
+
+    private static MaterialPropertyDef? TextureProperty(ContentGraphNode node) =>
+        MaterialGraphRegistry.Find(node.Type)?.Properties.FirstOrDefault(static p => p.Kind == MaterialPropertyKind.Asset && p.AssetType == "texture");
+
+    /// <summary>Draws the texture that <paramref name="node"/> samples in a square: larger while the pointer rests on it, and a texture dropped on it takes its place.</summary>
+    internal static void DrawPicture(EditorContext ctx, GraphEditorModel model, ContentGraphNode node, float side)
+    {
+        if (TextureProperty(node) is not { } def || TextureOf(ctx, node) is not { } path)
         {
-            Gui.SameLine(0f);
-            if (EditorUi.ToolButton(ctx.Icons, IconId.Close, $"clr_{def.Name}_{node.Id}", "Clear", tint: EditorTheme.TextMuted))
-            {
-                model.RemoveProperty(node.Id, def.Name);
-            }
+            return;
         }
+
+        Vector2 min = Gui.CursorScreen;
+        Vector2 max = min + new Vector2(side, side);
+        ImDrawList* draw = ImGui.GetWindowDrawList();
+        if (!AssetPictures.Draw(draw, ctx.Thumbnails, path, min, side))
+        {
+            ImGui.ImDrawListAddRectFilled(draw, Gui.V(min), Gui.V(max), EditorTheme.TileWell, 0f, ImDrawFlags.None);    // its picture is on its way
+        }
+
+        ImGui.ImDrawListAddRect(draw, Gui.V(min), Gui.V(max), GraphStyle.NodeOutline, 0f, 1f, ImDrawFlags.None);
+        ImGui.Dummy(Gui.V(new Vector2(side, side)));    // no button: the node is dragged by its picture too
+        AssetPictures.Tooltip(ctx.Thumbnails, path, path);
+        AcceptDrop(ctx, model, node, def);
     }
 
     /// <summary>The reference to the file at <paramref name="path"/>, with its UID when the project knows one.</summary>

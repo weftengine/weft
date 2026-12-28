@@ -712,4 +712,53 @@ public sealed unsafe class PanelInteractionTests : IDisposable
         Frame(Draw);
         Assert.Equal(whole, Pan());
     }
+
+    [Fact]
+    public void ANodeWithATextureShowsItBesideItsOutputsAndIsNoLargerForIt()
+    {
+        _rig.Write("game/shaders/water.vshd", MaterialGraphRegistry.CreateDefaultGraph(AssetUid.New()).ToXml());
+        _rig.Write("game/textures/waves.png", "an image");
+        var model = new GraphEditorModel(_rig.Project.Session.Files!, "res://shaders/water.vshd");
+        Content.Graphs.GraphNode node = model.AddNode("texture.sample", 0f, 0f);
+        Content.Graphs.GraphNode Node() => model.Document.FindNode(node.Id)!;
+        var sides = new List<float>();
+        using var canvas = new GraphCanvas(GraphKind.Material, new GraphCanvasHooks
+        {
+            HasPicture = n => MaterialGraphProperties.TextureOf(_context, n) is not null,
+            DrawPicture = (n, side) =>
+            {
+                sides.Add(side);
+                MaterialGraphProperties.DrawPicture(_context, model, n, side);
+            },
+        });
+        void Draw()
+        {
+            _ = Ui.Begin("Graph");
+            canvas.Draw(_context, model);
+            Ui.End();
+        }
+
+        int Framed()
+        {
+            // A frame goes around the node as it is drawn: its size says the node's.
+            canvas.Select(node.Id);
+            Frame(Draw);
+            Frame(Draw);
+            canvas.FrameSelection(model);
+            return model.Document.Groups.Count - 1;
+        }
+
+        Frame(Draw);
+        int before = Framed();
+        Assert.Empty(sides);                                    // it names no texture
+        Assert.Null(MaterialGraphProperties.TextureOf(_context, Node()));
+
+        model.SetProperty(node.Id, Content.Graphs.GraphProperty.Asset("texture", AssetRef.FromPath("res://textures/waves.png")));
+        Assert.Equal("res://textures/waves.png", MaterialGraphProperties.TextureOf(_context, Node()));
+        int after = Framed();
+        Assert.NotEmpty(sides);
+        Assert.All(sides, side => Assert.InRange(side, 48f, 120f));
+        Assert.Equal(model.Document.Groups[before].Width, model.Document.Groups[after].Width);
+        Assert.Equal(model.Document.Groups[before].Height, model.Document.Groups[after].Height);
+    }
 }

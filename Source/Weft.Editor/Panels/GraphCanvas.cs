@@ -29,6 +29,12 @@ internal sealed class GraphCanvasHooks
     /// <summary>Draws the node's own properties under its pins, in the width it is given.</summary>
     public Action<ContentGraphNode, float>? DrawNodeBody { get; init; }
 
+    /// <summary>Whether a node shows a picture: it goes in the room under its inputs, beside its outputs.</summary>
+    public Func<ContentGraphNode, bool>? HasPicture { get; init; }
+
+    /// <summary>Draws the picture of a node at the cursor, in a square with the side it is given.</summary>
+    public Action<ContentGraphNode, float>? DrawPicture { get; init; }
+
     /// <summary>What the header of a node says, when it is not the name of its type (null).</summary>
     public Func<ContentGraphNode, string?>? Title { get; init; }
 
@@ -620,6 +626,11 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
         {
             bool tall = r < ins.Count && valueWidths[r] > 0f;
             float inWidth = 0f;
+            if (r == ins.Count && hooks.HasPicture?.Invoke(node) == true)
+            {
+                DrawPictureBeside(node, outs, r, width);
+            }
+
             if (r < ins.Count)
             {
                 (ContentGraphPin pin, int index) = ins[r];
@@ -691,6 +702,28 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
             Nodes.SetNodeGridSpacePos(nid, node.X, node.Y);
             _placed.Add(node.Id);
         }
+    }
+
+    // The picture of a node in the room that is left of its outputs from the row `from` down, which has no inputs: the node is no larger for it.
+    private void DrawPictureBeside(ContentGraphNode node, List<(ContentGraphPin Pin, int Index)> outs, int from, float width)
+    {
+        float labels = 0f;
+        for (int r = from; r < outs.Count; r++)
+        {
+            labels = MathF.Max(labels, TextWidth(outs[r].Pin.Name));
+        }
+
+        float line = ImGui.GetTextLineHeightWithSpacing();
+        float height = ((outs.Count - from) * line) - ImGui.GetStyle()->ItemSpacing.Y;
+        float side = MathF.Floor(MathF.Min(height, width - labels - Gui.Scaled(12f)));
+        if (side < Gui.Scaled(32f))
+        {
+            return;
+        }
+
+        ImVec2 cursor = ImGui.GetCursorScreenPos();
+        hooks.DrawPicture?.Invoke(node, side);
+        ImGui.SetCursorScreenPos(cursor);
     }
 
     private static int PinId(int node, int pinIndex) => (node * PinsPerNode) + pinIndex;

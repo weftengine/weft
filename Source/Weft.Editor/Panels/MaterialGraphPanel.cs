@@ -35,6 +35,8 @@ public sealed unsafe class MaterialGraphPanel() : GraphPanelBase("Visual shader"
         PinValueWidth = MaterialGraphProperties.PinValueWidth,
         DrawPinValue = (node, pin) => MaterialGraphProperties.DrawPinValue(Model!, node, pin),
         DrawNodeBody = DrawNodeBody,
+        HasPicture = node => MaterialGraphProperties.TextureOf(Ctx!, node) is not null,
+        DrawPicture = (node, side) => MaterialGraphProperties.DrawPicture(Ctx!, Model!, node, side),
     };
 
     /// <inheritdoc/>
