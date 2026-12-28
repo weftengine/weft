@@ -886,7 +886,7 @@ public class CommandTests
         {
             var files = new Weft.Content.FileSystem.VirtualFileSystem();
             files.Mount("res://", packed);
-            string[] cooked = ["res://packages/core/scenes/start.wscn", "res://packages/core/prefabs/crate.wprf", "res://packages/core/prefabs/lid.wprf", "res://packages/core/anims/walk.wagh", "res://packages/core/models/people.wskl", "res://packages/core/data/crates.xml", "res://imported/assets.xml"];
+            string[] cooked = ["res://packages/core/scenes/start.wscn", "res://packages/core/prefabs/crate.wprf", "res://packages/core/prefabs/lid.wprf", "res://packages/core/anims/walk.wagh", "res://packages/core/anims/legs.wagh", "res://packages/core/models/people.wskl", "res://packages/core/data/crates.xml", "res://imported/assets.xml"];
             foreach (string path in files.EnumerateFiles("res://", recursive: true))
             {
                 bool isDocument = path.EndsWith(".wscn", StringComparison.Ordinal) || path.EndsWith(".wprf", StringComparison.Ordinal) || path.EndsWith(".wagh", StringComparison.Ordinal) || path.EndsWith(".wmat", StringComparison.Ordinal) || path.EndsWith(".wskl", StringComparison.Ordinal) || (path.StartsWith("res://packages/core/data/", StringComparison.Ordinal) && path.EndsWith(".xml", StringComparison.Ordinal));

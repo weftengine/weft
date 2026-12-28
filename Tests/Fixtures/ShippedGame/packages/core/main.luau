@@ -45,15 +45,16 @@ local crate = assert(defs.get("Crate", "fixture"), "the definition is loaded")
 local file = assert(xml.load("mod://core/data/crates.xml"))
 assert(fs.write_text("user://def.txt", file.children[1].attrs.id .. " weighs " .. crate.weight .. ", " .. #crate.Tag .. " tags, read from " .. file.name))
 
--- One file with a walk and no mesh moves three characters that have its skeleton: by the Animator of a scene, from a script and in an animation graph. A clip that does not load, or does not fit the skeleton, never gets to its end.
+-- One file with a walk and no mesh moves three characters that have its skeleton: by the Animator of a scene, from a script and in an animation graph that the scene names: it stands until a script sets a flag and a trigger, and its walk is in a graph that it uses. A clip that does not load, or does not fit the skeleton, never gets to its end.
 assert(world:load_scene_file("mod://core/scenes/characters.wscn"))
 local Animator = world:component("Animator")
 local knight, squire, giant = world:lookup("knight"), world:lookup("squire"), world:lookup("giant")
 assert(animation:play(squire, "uid://7c8k4x27vxwd5#Walk", false))
-assert(animation:set_graph(giant, "mod://core/anims/walk.wagh"))
-local stepped, walked = false, false
+assert(animation:set_flag(giant, "ready", true) and animation:set_trigger(giant, "go"), "the graph has its parameters before the model is read")
+local off, stepped, walked = false, false, false
 animation.event_fired:connect(function(entity, event)
-	stepped = stepped or (entity == giant and event == "Step")
+	off = off or (entity == giant and event == "Off")
+	stepped = stepped or (entity == giant and off and event == "Step")
 end)
 -- What a character holds goes with it. The squire gets a cap here, on a joint. The knight's hat is in the scene, on a socket of the skeleton (models/people.wskl) that the knight's import settings name: it is there
 -- once the game has been imported, as it is in a pack.
@@ -75,6 +76,7 @@ end
 world:system("Walked", { Animator }, function(entity)
 	if entity == knight and not walked and stepped and ended(knight) and ended(squire) then
 		walked = true
+		assert(animation:state(giant) == "Walk" and animation:get_flag(giant, "ready") and not animation:get_flag(giant, "go"), "the transition used the trigger")
 		assert(fs.write_text("user://animation.txt", "one walk, three characters"))
 		held(cap, squire, "Head")
 		assert(fs.write_text("user://held.txt", "a cap on the squire's head"))

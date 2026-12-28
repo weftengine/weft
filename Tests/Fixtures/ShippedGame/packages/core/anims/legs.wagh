@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AnimationGraph version="2" uid="uid://3m8w5t7q2x9kc">
+  <Node id="n1" type="clip.sample" x="100" y="100">
+    <Pin name="out" direction="out" type="pose"/>
+    <Ref name="clip" ref="mod://core/anims/walk.glb#Walk|uid://7c8k4x27vxwd5"/>
+    <Event at="0.02" name="Step"/>
+  </Node>
+  <Node id="n2" type="output.pose" x="400" y="100">
+    <Pin name="in" direction="in" type="pose"/>
+  </Node>
+  <Link from="n1" fromPin="out" to="n2" toPin="in"/>
+</AnimationGraph>

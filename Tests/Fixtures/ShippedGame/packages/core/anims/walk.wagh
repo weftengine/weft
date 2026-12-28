@@ -1,14 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
 <AnimationGraph version="2" uid="uid://5h7q9c2v4n8zd">
+  <Parameter name="ready" type="boolean"/>
+  <Parameter name="go" type="trigger"/>
   <Node id="n1" type="state.machine" x="100" y="100">
     <Pin name="out" direction="out" type="pose"/>
-    <Property name="default" value="walk"/>
+    <Property name="default" value="stand"/>
     <Graph>
-      <Node id="walk" type="state" x="0" y="0">
-        <Property name="name" value="Walk"/>
+      <Node id="stand" type="state" x="0" y="0">
+        <Property name="name" value="Stand"/>
+        <Property name="speed" value="0"/>
         <Ref name="clip" ref="mod://core/anims/walk.glb#Walk"/>
-        <Event at="0.02" name="Step"/>
       </Node>
+      <Node id="walk" type="state" x="300" y="0">
+        <Property name="name" value="Walk"/>
+        <Event at="enter" name="Off"/>
+        <Graph>
+          <Node id="n1" type="graph.use" x="0" y="0">
+            <Pin name="out" direction="out" type="pose"/>
+            <Ref name="graph" ref="mod://core/anims/legs.wagh"/>
+          </Node>
+          <Node id="n2" type="output.pose" x="300" y="0">
+            <Pin name="in" direction="in" type="pose"/>
+          </Node>
+          <Link from="n1" fromPin="out" to="n2" toPin="in"/>
+        </Graph>
+      </Node>
+      <Transition from="stand" to="walk" duration="0.05">
+        <Condition parameter="go"/>
+        <Condition parameter="ready"/>
+      </Transition>
     </Graph>
   </Node>
   <Node id="n2" type="output.pose" x="400" y="100">
