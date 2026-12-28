@@ -391,10 +391,10 @@ public sealed unsafe class InspectorEditor(EditorProject project)
         return Finish(parts, $"Remove {info.Name}");
     }
 
-    /// <summary>Puts the default of the component (<see cref="ComponentDefaults"/>, or zeros) on every target that has it, as one step. False for a tag, or when they already have it.</summary>
+    /// <summary>Puts the default of the component (what a behaviour's script declares, <see cref="ComponentDefaults"/>, or zeros) on every target that has it, as one step. False for a tag, or when they already have it.</summary>
     public bool ResetComponent(IReadOnlyList<Entity> targets, Entity component, ComponentInfo info)
     {
-        byte[]? value = ComponentDefaults.ValueFor(info);
+        byte[]? value = DefaultsOf(info);
         if (value is null)
         {
             return false;
@@ -406,7 +406,7 @@ public sealed unsafe class InspectorEditor(EditorProject project)
     /// <summary>Puts the default of one field back on every target that has the component, as one step; the other fields keep their values.</summary>
     public bool ResetField(IReadOnlyList<Entity> targets, Entity component, ComponentInfo info, FieldDef field)
     {
-        byte[]? value = ComponentDefaults.ValueFor(info);
+        byte[]? value = DefaultsOf(info);
         if (value is null)
         {
             return false;
@@ -416,8 +416,11 @@ public sealed unsafe class InspectorEditor(EditorProject project)
     }
 
     /// <summary>True when <paramref name="value"/>, the bytes of a field, are its default, or the component has none.</summary>
-    public static bool IsDefault(ComponentInfo info, FieldDef field, ReadOnlySpan<byte> value) =>
-        ComponentDefaults.ValueFor(info) is not { } defaults || value.SequenceEqual(defaults.AsSpan(field.Offset, field.Kind.SizeOf()));
+    public bool IsDefault(ComponentInfo info, FieldDef field, ReadOnlySpan<byte> value) =>
+        DefaultsOf(info) is not { } defaults || value.SequenceEqual(defaults.AsSpan(field.Offset, field.Kind.SizeOf()));
+
+    // What a new one starts as: what its script declares for a behaviour, else what is registered for the component, else zeros. Null for a tag.
+    private byte[]? DefaultsOf(ComponentInfo info) => project.World.BehaviourDefaults(info) ?? ComponentDefaults.ValueFor(info);
 
     private bool Reset(IReadOnlyList<Entity> targets, Entity component, ComponentInfo info, IReadOnlyList<FieldDef> fields, int offset, ReadOnlySpan<byte> value, string name)
     {

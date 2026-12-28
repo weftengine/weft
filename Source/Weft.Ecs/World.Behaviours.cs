@@ -26,6 +26,13 @@ public sealed unsafe partial class World
     /// <summary>Raised when <see cref="UpdateBehaviourComponent"/> has made a new component for a module and moved everything of the old one to it. Arguments: the old component, the new one.</summary>
     public event Action<Entity, Entity>? BehaviourComponentReplaced;
 
+    /// <summary>The bytes a new behaviour of the component <paramref name="info"/> starts as: what its module declares. Null for a component that is no behaviour, or whose module has not been read (<see cref="UpdateBehaviourComponent"/>).</summary>
+    public byte[]? BehaviourDefaults(ComponentInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        return info.IsBehaviour && _behaviourDefaults.TryGetValue(info.Name, out byte[]? defaults) && defaults.Length == info.Size ? (byte[])defaults.Clone() : null;
+    }
+
     /// <summary>
     /// Makes the behaviour component of a module match what the module says now. A component of that name that does not exist is defined. One with the same fields (names and kinds) only takes the
     /// new hints for an inspector and the module's reference. One with other fields is replaced: a new component is made, every entity that had the old one gets the new one with the values of the fields

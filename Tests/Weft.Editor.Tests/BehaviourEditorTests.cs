@@ -46,6 +46,32 @@ public sealed class BehaviourEditorTests
     }
 
     [Fact]
+    public void ResettingABehaviourGoesBackToWhatItsScriptDeclares()
+    {
+        using var rig = new InspectorRig();
+        rig.Write("game/packages/scene/spinner.luau", Spinner);
+        Entity e = rig.World.CreateEntity("e");
+        rig.Select([e]);
+        Assert.True(rig.Editor.AddBehaviour([e], "res://packages/scene/spinner.luau", out string? error), error);
+        Entity id = rig.World.FindComponent("SceneSpinner");
+        ComponentInfo info = rig.World.GetComponentInfo(id)!;
+        FieldDef speed = info.FindField("speed")!;
+        float Speed() => System.BitConverter.ToSingle(rig.Peek(e, id, info.Size), speed.Offset);
+
+        rig.DrawKeeping(e, info: info, id: id);
+        Assert.Empty(rig.Ui.Arrows);                                                            // a new one is at its defaults: 90 and true, not zeros
+        Assert.False(rig.Editor.ResetComponent([e], id, info));
+
+        rig.Project.History.Execute(Weft.Host.Editing.FieldEditCommands.SetBytes(rig.Project.WorldRef, [e], id, speed.Offset, System.BitConverter.GetBytes(5f), "Set speed")!);
+        rig.Ui.NextFrame();
+        rig.DrawKeeping(e, info: info, id: id);
+        Assert.Equal(["speed"], rig.Ui.Arrows);
+        Assert.True(rig.Editor.ResetField([e], id, info, speed));
+        Assert.Equal(90f, Speed());
+        Assert.Null(rig.World.BehaviourDefaults(rig.World.GetComponentInfo(rig.World.FindComponent("Transform"))!));
+    }
+
+    [Fact]
     public void AScriptThatIsNotABehaviourIsRefusedWithAReasonAndNothingIsAdded()
     {
         using var rig = new InspectorRig();

@@ -72,7 +72,7 @@ public sealed class InspectorView(EditorProject project, DrawerTable? drawers = 
 
             ui.PushId(field.Name);
             ui.BeginOverridden(overridden);
-            ui.BeginResettable(editable && (mixed[index] || !InspectorEditor.IsDefault(info, field, bytes.AsSpan(field.Offset, size))));
+            ui.BeginResettable(editable && (mixed[index] || !_editor.IsDefault(info, field, bytes.AsSpan(field.Offset, size))));
             ui.BeginDisabled(!editable);
             bool changed = choice.Field!(new FieldEdit(info, field, bytes.AsSpan(field.Offset, size), mixed[index], project, ui, FieldLabels.Humanize(field.Name), active));
             bool done = ui.ItemDeactivatedAfterEdit || (changed && !ui.ItemActive);
