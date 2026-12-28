@@ -23,11 +23,6 @@ public static class IkSolver
         Vector3 t = to / MathF.Sqrt(toLenSq);
         float dot = Vector3.Dot(f, t);
 
-        if (dot >= 0.999999f)
-        {
-            return Quaternion.Identity;
-        }
-
         if (dot <= -0.999999f)
         {
             Vector3 ortho = MathF.Abs(f.X) < 0.9f ? Vector3.UnitX : Vector3.UnitY;

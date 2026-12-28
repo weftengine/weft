@@ -13,6 +13,7 @@ namespace Weft.Editor.Skeletons;
 internal static unsafe class SkeletonOverlay
 {
     private const uint ConstraintColor = 0xFFE07AC8;
+    private const uint ColliderColor = 0xFFC8D26E;
 
     /// <summary>A joint, or after them a socket, in the picture.</summary>
     /// <param name="At">Where it is on the screen.</param>
@@ -65,6 +66,15 @@ internal static unsafe class SkeletonOverlay
             }
         }
 
+        // What stops the springs: strong for the marked joint, faint for the others.
+        foreach (SkeletonCollider collider in skeleton.Colliders)
+        {
+            if (skeleton.FindJoint(collider.Joint) is >= 0 and var joint)
+            {
+                Outline(draw, points[joint].Place, collider, joint == marked ? ColliderColor : (ColliderColor & 0x00FFFFFF) | 0x70000000, view, corner, side);
+            }
+        }
+
         // What the marked joint goes by.
         if ((uint)marked < (uint)joints && points[marked].Seen)
         {
@@ -109,6 +119,40 @@ internal static unsafe class SkeletonOverlay
 
         Vector3 color = Vector3.Lerp(new Vector3(90, 95, 105), new Vector3(255, 150, 40), Math.Clamp(weights[joint], 0f, 1f));
         return 0xFF000000 | ((uint)color.Z << 16) | ((uint)color.Y << 8) | (uint)color.X;
+    }
+
+    /// <summary>The circle that a sphere is in the picture: its middle and its radius, for a picture as in <see cref="PointsOf"/>. False for one that the camera is in, or that is behind it.</summary>
+    public static bool TryCircle(Vector3 middle, float radius, in ThumbnailView view, Vector2 corner, float side, out Vector2 at, out float size)
+    {
+        float distance = Vector3.Distance(view.Position, middle);
+        bool seen = view.TryProject(middle, out at) && distance > radius;
+        at = corner + (at * side);
+        size = seen ? radius / (MathF.Sqrt((distance * distance) - (radius * radius)) * MathF.Tan(ThumbnailFraming.VerticalFov * 0.5f)) * 0.5f * side : 0f;
+        return seen;
+    }
+
+    private static void Outline(ImDrawList* draw, in JointPlace joint, SkeletonCollider collider, uint color, in ThumbnailView view, Vector2 corner, float side)
+    {
+        Vector3 from = joint.Position + Vector3.Transform(collider.Position, joint.Rotation);
+        if (!TryCircle(from, collider.Radius, view, corner, side, out Vector2 a, out float sizeA))
+        {
+            return;
+        }
+
+        ImGui.ImDrawListAddCircle(draw, Gui.V(a), sizeA, color, 32, Gui.Scaled(1.5f), ImDrawFlags.None);
+        if (collider.End is not { } end || !TryCircle(joint.Position + Vector3.Transform(end, joint.Rotation), collider.Radius, view, corner, side, out Vector2 b, out float sizeB))
+        {
+            return;
+        }
+
+        ImGui.ImDrawListAddCircle(draw, Gui.V(b), sizeB, color, 32, Gui.Scaled(1.5f), ImDrawFlags.None);
+        if (Vector2.Distance(a, b) > 0.5f)
+        {
+            Vector2 along = Vector2.Normalize(b - a);
+            var across = new Vector2(-along.Y, along.X);
+            Line(draw, a + (across * sizeA), b + (across * sizeB), color, Gui.Scaled(1.5f));
+            Line(draw, a - (across * sizeA), b - (across * sizeB), color, Gui.Scaled(1.5f));
+        }
     }
 
     // As long on the screen whatever the distance: they say which way the joint is turned.

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A .wskl file: a skeleton that several models share: its joints with their reference pose, what each is in a person, the sockets things hang from, the masks of a part of the body and the constraints by which a joint is moved by another. Version 1. -->
+<!-- A .wskl file: a skeleton that several models share: its joints with their reference pose, what each is in a person, the sockets things hang from, the masks of a part of the body, the constraints by which a joint is moved by another, and the springs and colliders of what swings. Version 1. -->
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
   <xs:simpleType name="AssetUid">
     <xs:restriction base="xs:string">
@@ -96,6 +96,13 @@
       <xs:maxInclusive value="1"/>
     </xs:restriction>
   </xs:simpleType>
+  <xs:simpleType name="Thickness">
+    <xs:annotation><xs:documentation>In metres.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:float">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="1000"/>
+    </xs:restriction>
+  </xs:simpleType>
   <xs:simpleType name="ConstraintKind">
     <xs:annotation><xs:documentation>Twist: a share of the turn of the source about the bone they are on. Follow: moves and turns along with the source, as if it hung from it. FollowRotation, FollowPosition: one of the two. Aim: keeps the side pointed at the source that points at it in the rest pose.</xs:documentation></xs:annotation>
     <xs:restriction base="xs:string">
@@ -167,6 +174,45 @@
               <xs:annotation><xs:documentation>The joint that it goes by; not one that hangs from it.</xs:documentation></xs:annotation>
             </xs:attribute>
             <xs:attribute name="weight" type="Share" default="1"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Collider" minOccurs="0" maxOccurs="256">
+          <xs:annotation><xs:documentation>What the springs do not go through: a sphere on a joint, or with an end a capsule. In metres, along the axes of the joint.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="joint" type="Name" use="required"/>
+            <xs:attribute name="radius" type="Thickness" use="required"/>
+            <xs:attribute name="position" type="xs:vector3" default="0 0 0"/>
+            <xs:attribute name="end" type="xs:vector3">
+              <xs:annotation><xs:documentation>The middle of the other end, for a capsule.</xs:documentation></xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Spring" minOccurs="0" maxOccurs="1024">
+          <xs:annotation><xs:documentation>A joint that swings with all that hangs from it: a ponytail, a tail, an antenna. One farther down says how it goes on from there.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="joint" type="Name" use="required"/>
+            <xs:attribute name="frequency" default="3">
+              <xs:annotation><xs:documentation>How many times it swings in a second.</xs:documentation></xs:annotation>
+              <xs:simpleType><xs:restriction base="xs:float"><xs:minInclusive value="0.1"/><xs:maxInclusive value="30"/></xs:restriction></xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="damping" default="0.3">
+              <xs:annotation><xs:documentation>How soon it comes to rest: 0 swings on and on, 1 goes back without swinging.</xs:documentation></xs:annotation>
+              <xs:simpleType><xs:restriction base="xs:float"><xs:minInclusive value="0"/><xs:maxInclusive value="10"/></xs:restriction></xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="gravity" default="1">
+              <xs:annotation><xs:documentation>How much of its weight it feels when the body leans.</xs:documentation></xs:annotation>
+              <xs:simpleType><xs:restriction base="xs:float"><xs:minInclusive value="-10"/><xs:maxInclusive value="10"/></xs:restriction></xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="radius" type="Thickness" default="0.02">
+              <xs:annotation><xs:documentation>How thick it is for the colliders, in metres.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="limit" default="0">
+              <xs:annotation><xs:documentation>How far each joint turns from the animation at most, in degrees; 0 is no limit.</xs:documentation></xs:annotation>
+              <xs:simpleType><xs:restriction base="xs:float"><xs:minInclusive value="0"/><xs:maxInclusive value="180"/></xs:restriction></xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="tip" type="xs:vector3" default="0 0 0">
+              <xs:annotation><xs:documentation>Where the last joint ends, in metres along its axes; without it, it goes on as the one before.</xs:documentation></xs:annotation>
+            </xs:attribute>
           </xs:complexType>
         </xs:element>
       </xs:sequence>

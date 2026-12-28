@@ -97,6 +97,9 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         /// <summary>Whether <see cref="CurrentPose"/> has the constraints of the skeleton in it: not when a pose modifier has the last word.</summary>
         public bool IsConstrained;
 
+        /// <summary>How its hair swings.</summary>
+        public SpringMotion? Springs;
+
         /// <summary>The ground under its feet.</summary>
         public FeetOf? Feet;
 
@@ -468,43 +471,40 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             ReachGoals(state);
         }
 
-        // The modifier works on a copy, so that what the clips do not animate is not left as it put it.
-        if (PoseModifier is { } modifier && modifier.Wants(entity))
+        // What the skeleton has its joints do. A part of the way is gone once for each pose: a constraint would take a pose that is kept farther each time.
+        (JointConstraints? constraints, JointSprings? springs) = _world.TryGet(entity, out ModelRenderer renderer) ? _models.MovedJointsOf(renderer.Model) : default;
+        bool isModified = PoseModifier is { } modifier && modifier.Wants(entity);
+        if (!isModified && !state.IsConstrained)
         {
-            AnimationPose output = state.ModifiedPose ??= AnimationPose.FromRestPose(skin, state.CurrentPose.MorphWeightCount);
+            constraints?.Apply(state.CurrentPose, skin, state.WorldScratch);
+            state.IsConstrained = true;
+        }
+
+        AnimationPose output = state.CurrentPose;
+        if (isModified || springs is not null)
+        {
+            // These work on a copy, so that what the clips do not animate is not left as they put it.
+            output = state.ModifiedPose ??= AnimationPose.FromRestPose(skin, state.CurrentPose.MorphWeightCount);
             if (output.JointCount != state.CurrentPose.JointCount)
             {
                 output = state.ModifiedPose = AnimationPose.FromRestPose(skin, state.CurrentPose.MorphWeightCount);
             }
 
             output.CopyFrom(state.CurrentPose);
+        }
+
+        if (isModified)
+        {
             state.CurrentPose.ComputeWorldMatrices(skin, state.WorldScratch);
-            modifier.Modify(entity, skin, output, state.WorldScratch, float.IsFinite(deltaSeconds) ? Math.Max(deltaSeconds, 0f) : 0f);
+            PoseModifier!.Modify(entity, skin, output, state.WorldScratch, float.IsFinite(deltaSeconds) ? Math.Max(deltaSeconds, 0f) : 0f);
             if (!state.IsConstrained)
             {
-                Constrain(state, output);
+                constraints?.Apply(output, skin, state.WorldScratch);
             }
-
-            output.ComputeSkinningMatrices(skin, state.SkinMatrices, state.WorldScratch);
-            return;
         }
 
-        if (!state.IsConstrained)
-        {
-            Constrain(state, state.CurrentPose);
-            state.IsConstrained = true;
-        }
-
-        state.CurrentPose.ComputeSkinningMatrices(skin, state.SkinMatrices, state.WorldScratch);
-    }
-
-    // Has the joints that go by others do so, once for each pose: some go a part of the way, and would go farther each time.
-    private void Constrain(EntityAnimState state, AnimationPose pose)
-    {
-        if (_world.TryGet(state.Entity, out ModelRenderer renderer) && SkeletonOf(state, renderer.Model) is { Constraints.Count: > 0 })
-        {
-            _models.ConstraintsOf(renderer.Model)?.Apply(pose, state.Skin, state.WorldScratch);
-        }
+        Swing(state, springs, output, deltaSeconds);
+        output.ComputeSkinningMatrices(skin, state.SkinMatrices, state.WorldScratch);
     }
 
     /// <summary>Returns the evaluated skinning matrices for <paramref name="entity"/>, or empty if none.</summary>

@@ -77,6 +77,21 @@ public sealed partial record SkeletonAsset
         return below;
     }
 
+    /// <summary>The spring that the joint number <paramref name="joint"/> swings by: its own, or that of the nearest joint above it that has one. Null for a joint that does not swing.</summary>
+    public SkeletonSpring? SpringOver(int joint)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(joint);
+        for (; joint >= 0; joint = Joints[joint].Parent)
+        {
+            if (Springs.FirstOrDefault(s => s.Joint == Joints[joint].Name) is { } spring)
+            {
+                return spring;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// <paramref name="mask"/> with <paramref name="weight"/> of the joint number <paramref name="joint"/> in it, and of everything that hangs from it when <paramref name="below"/> is true; nothing else changes. What earlier lines said
     /// about those joints is taken out where it does not count any more, so that a mask that is edited for a while stays as short as one that is written by hand.
@@ -117,7 +132,7 @@ public sealed partial record SkeletonAsset
     }
 
     /// <summary>
-    /// The skeleton with the joints and the reference pose of <paramref name="skin"/>, for a model that has changed since: joints of the same name keep what they are in a person, and the sockets, the masks and the constraints stay, but for what
+    /// The skeleton with the joints and the reference pose of <paramref name="skin"/>, for a model that has changed since: joints of the same name keep what they are in a person, and the sockets, the masks, the constraints and the springs stay, but for what
     /// is about joints that are gone.
     /// </summary>
     /// <exception cref="ContentException">No skeleton can be made from the skin (<see cref="FromSkin"/>).</exception>
@@ -135,6 +150,8 @@ public sealed partial record SkeletonAsset
             Sockets = [.. Sockets.Where(s => s.Node.Length == 0 || names.Contains(s.Node))],
             Masks = [.. Masks.Select(m => m with { Parts = [.. m.Parts.Where(p => names.Contains(p.Joint))] })],
             Constraints = [.. Constraints.Where(c => made.FindJoint(c.Joint) is >= 0 and var joint && made.FindJoint(c.Source) is >= 0 and var source && !made.Below(joint).Contains(source))],
+            Springs = [.. Springs.Where(s => names.Contains(s.Joint))],
+            Colliders = [.. Colliders.Where(c => names.Contains(c.Joint))],
         };
     }
 }

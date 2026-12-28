@@ -299,6 +299,41 @@ public sealed class ClipPreviewTests : IDisposable
     }
 
     [Fact]
+    public void WhatSwingsIsSeenToSwingWhenTheModelIsShaken()
+    {
+        const string Joints = "<Joint name=\"Hips\"/><Joint name=\"Chest\" parent=\"Hips\" position=\"0 1 0\"/>";
+        _rig.Write("game/person.wskl", $"<Skeleton version=\"1\">{Joints}</Skeleton>");
+        Write("hero.gltf", Rig(s_person, mesh: true));
+        _preview.Show("res://person.wskl");
+        _preview.AtRest = true;
+        Look("res://person.wskl");
+        Assert.Null(_preview.Problem);
+        _preview.Shake();
+        Assert.Equal(0f, Most(), 5); // nothing swings
+
+        _preview.Edited = SkeletonAsset.Parse($"<Skeleton version=\"1\">{Joints}<Spring joint=\"Chest\" frequency=\"2\" tip=\"0 0.5 0\"/></Skeleton>", "person.wskl");
+        Assert.Equal(0f, Most(), 3); // as it was made, until it is shaken
+        _preview.Shake();
+        Assert.InRange(Most(), 0.05f, 1f);
+        _ = Most();
+        _ = Most();
+        Assert.Equal(0f, Most(), 2); // and at rest again
+
+        // How far the chest turns to a side in the two seconds that come.
+        float Most()
+        {
+            float most = 0f;
+            for (int i = 0; i < 120; i++)
+            {
+                Step(1f / 60f);
+                most = MathF.Max(most, MathF.Abs(_preview.Joints[1].M21));
+            }
+
+            return most;
+        }
+    }
+
+    [Fact]
     public void ASkeletonThatNoModelHasSaysSo()
     {
         _rig.Write("game/tail.wskl", "<Skeleton version=\"1\"><Joint name=\"Tail\"/></Skeleton>");

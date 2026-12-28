@@ -132,8 +132,8 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         /// <summary>What <see cref="SkeletonOf"/> found, and when (<see cref="SkeletonLibrary.Version"/>).</summary>
         public (AssetRef Reference, int Version, SkeletonAsset? Skeleton)? FoundSkeleton { get; set; }
 
-        /// <summary>What <see cref="ConstraintsOf"/> made, as <see cref="Humanoid"/>.</summary>
-        public (SkinData Skin, SkeletonAsset? Skeleton, Animation.JointConstraints Found)? Constraints { get; set; }
+        /// <summary>What <see cref="MovedJointsOf"/> made, as <see cref="Humanoid"/>.</summary>
+        public (SkinData Skin, SkeletonAsset Skeleton, Animation.JointConstraints? Constraints, Animation.JointSprings? Springs)? MovedJoints { get; set; }
 
         /// <summary>What a worker read, until the render thread has made the model from it.</summary>
         public ModelData? Decoded { get; set; }
@@ -1018,20 +1018,22 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         return known.Map;
     }
 
-    /// <summary>The constraints of the skeleton of model <paramref name="id"/>, for the joints of its skin; null when it has none.</summary>
-    internal Animation.JointConstraints? ConstraintsOf(uint id)
+    /// <summary>What the skeleton of model <paramref name="id"/> does with the joints of its skin, whatever is played: its constraints and its springs. Null for what it has none of.</summary>
+    internal (Animation.JointConstraints? Constraints, Animation.JointSprings? Springs) MovedJointsOf(uint id)
     {
-        if (SkeletonOf(id) is not { Constraints.Count: > 0 } skeleton || AnimationDataOf(id) is not { Skins: [{ } skin, ..] } || !_models.TryGetValue(id, out Entry? entry))
+        if (SkeletonOf(id) is not { } skeleton || AnimationDataOf(id) is not { Skins: [{ } skin, ..] } || !_models.TryGetValue(id, out Entry? entry))
         {
-            return null;
+            return default;
         }
 
-        if (entry.Constraints is not { } known || !ReferenceEquals(known.Skin, skin) || !ReferenceEquals(known.Skeleton, skeleton))
+        if (entry.MovedJoints is not { } known || !ReferenceEquals(known.Skin, skin) || !ReferenceEquals(known.Skeleton, skeleton))
         {
-            entry.Constraints = known = (skin, skeleton, new Animation.JointConstraints(skeleton.Constraints, skin));
+            var constraints = new Animation.JointConstraints(skeleton.Constraints, skin);
+            var springs = new Animation.JointSprings(skeleton.Springs, skeleton.Colliders, skin);
+            entry.MovedJoints = known = (skin, skeleton, constraints.Count > 0 ? constraints : null, springs.Count > 0 ? springs : null);
         }
 
-        return known.Found;
+        return (known.Constraints, known.Springs);
     }
 
     /// <summary>

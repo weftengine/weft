@@ -51,6 +51,15 @@ public sealed class SharedClipSessionTests : IDisposable
     private static float X(ScriptSession session, Entity entity) => session.Animation.GetSkinMatrices(entity).Span[0].Translation.X;
 
     [Fact]
+    public void WhatSwingsOnACharacterFeelsTheGravityOfThePhysics()
+    {
+        using ScriptSession session = Start();
+        session.Physics.Gravity = new Vector3(0f, -1.6f, 0f);
+        session.Progress(1f / 60f);
+        Assert.Equal(session.Physics.Gravity, session.Animation.Gravity);
+    }
+
+    [Fact]
     public void ASceneNamesTheClipAndFindsItWhereItsFileWent()
     {
         string saved;

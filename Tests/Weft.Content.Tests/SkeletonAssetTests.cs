@@ -32,6 +32,10 @@ public sealed class SkeletonAssetTests
           <Mask name="Nothing"/>
           <Constraint joint="Tail" kind="Twist" source="Hand &amp; glove" weight="-0.5"/>
           <Constraint joint="Tail" kind="FollowRotation" source="Hips"/>
+          <Collider joint="Hips" radius="0.2" position="0 0.1 0"/>
+          <Collider joint="Hand &amp; glove" radius="0.05" end="0 0.2 0"/>
+          <Spring joint="Tail" frequency="2.5" damping="0.4" gravity="0.5" radius="0.03" limit="60" tip="0 0 -0.2"/>
+          <Spring joint="Armature|Spine"/>
         </Skeleton>
         """;
 
@@ -62,6 +66,9 @@ public sealed class SkeletonAssetTests
         Assert.Equal([new SkeletonMaskPart("Armature|Spine"), new SkeletonMaskPart("Hand & glove", 0.5f, false)], skeleton.Masks[0].Parts);
         Assert.Empty(skeleton.Masks[1].Parts);
         Assert.Equal([new SkeletonConstraint("Tail", SkeletonConstraintKind.Twist, "Hand & glove", -0.5f), new SkeletonConstraint("Tail", SkeletonConstraintKind.FollowRotation, "Hips")], skeleton.Constraints);
+        Assert.Equal([new SkeletonCollider("Hips", 0.2f, new Vector3(0, 0.1f, 0)), new SkeletonCollider("Hand & glove", 0.05f, Vector3.Zero, new Vector3(0, 0.2f, 0))], skeleton.Colliders);
+        Assert.Equal([new SkeletonSpring("Tail", 2.5f, 0.4f, 0.5f, 0.03f, 60f, new Vector3(0, 0, -0.2f)), new SkeletonSpring("Armature|Spine")], skeleton.Springs);
+        Assert.Equal([null, "Armature|Spine", "Tail", "Armature|Spine"], Enumerable.Range(0, 4).Select(joint => skeleton.SpringOver(joint)?.Joint));
 
         // The spine is turned a quarter about Z: what hangs along its X is above it.
         JointPlace hand = skeleton.ReferencePlaces()[3];
@@ -79,6 +86,8 @@ public sealed class SkeletonAssetTests
             Assert.Equal(skeleton.Joints, again.Joints);
             Assert.Equal(skeleton.Sockets, again.Sockets);
             Assert.Equal(skeleton.Constraints, again.Constraints);
+            Assert.Equal(skeleton.Colliders, again.Colliders);
+            Assert.Equal(skeleton.Springs, again.Springs);
             Assert.Equal(skeleton.Masks.Select(m => m.Name), again.Masks.Select(m => m.Name));
             Assert.Equal(skeleton.Masks.SelectMany(m => m.Parts), again.Masks.SelectMany(m => m.Parts));
             Assert.Equal(text, again.ToXml());
@@ -117,6 +126,18 @@ public sealed class SkeletonAssetTests
     [InlineData("<Joint name=\"a\"/><Joint name=\"b\"/><Constraint joint=\"a\" kind=\"Twist\" source=\"b\" weight=\"NaN\"/>", "weight")]
     [InlineData("<Joint name=\"a\"/><Joint name=\"b\"/><Constraint joint=\"a\" kind=\"Spin\" source=\"b\"/>", "kind")]
     [InlineData("<Joint name=\"a\"/><Joint name=\"b\"/><Constraint joint=\"a\" kind=\"Aim\"/>", "source")]
+    [InlineData("<Joint name=\"a\"/><Spring joint=\"b\"/>", "the spring is on 'b'")]
+    [InlineData("<Joint name=\"a\"/><Spring/>", "joint")]
+    [InlineData("<Joint name=\"a\"/><Spring joint=\"a\"/><Spring joint=\"a\"/>", "two springs on 'a'")]
+    [InlineData("<Joint name=\"a\"/><Spring joint=\"a\" frequency=\"0\"/>", "frequency")]
+    [InlineData("<Joint name=\"a\"/><Spring joint=\"a\" damping=\"-1\"/>", "damping")]
+    [InlineData("<Joint name=\"a\"/><Spring joint=\"a\" gravity=\"NaN\"/>", "gravity")]
+    [InlineData("<Joint name=\"a\"/><Spring joint=\"a\" limit=\"181\"/>", "limit")]
+    [InlineData("<Joint name=\"a\"/><Spring joint=\"a\" tip=\"1e30 0 0\"/>", "too large")]
+    [InlineData("<Joint name=\"a\"/><Collider joint=\"b\" radius=\"1\"/>", "the collider is on 'b'")]
+    [InlineData("<Joint name=\"a\"/><Collider joint=\"a\"/>", "radius")]
+    [InlineData("<Joint name=\"a\"/><Collider joint=\"a\" radius=\"-1\"/>", "radius")]
+    [InlineData("<Joint name=\"a\"/><Collider joint=\"a\" radius=\"1\" end=\"1 2\"/>", "end")]
     public void WhatBreaksARuleIsRefusedWithWhatIsWrong(string content, string mention) => Assert.Contains(mention, Refusal(Doc(content)), StringComparison.Ordinal);
 
     [Fact]
@@ -324,7 +345,7 @@ public sealed class SkeletonAssetTests
     [Fact]
     public void AModelThatChangedGivesItsJointsAndTheRestStays()
     {
-        SkeletonAsset old = SkeletonAsset.Parse(Doc("<Joint name='Hips' role='Spine'/><Joint name='Hand' parent='Hips'/><Joint name='Tail' parent='Hips'/><Socket name='palm' joint='Hand'/><Socket name='tip' joint='Tail'/><Socket name='over'/><Mask name='all'><Part joint='Hips'/><Part joint='Tail' weight='0'/></Mask><Constraint joint='Tail' kind='Aim' source='Hand'/><Constraint joint='Hand' kind='Aim' source='Tail'/>"), "a.wskl") with { Uid = AssetUid.New() };
+        SkeletonAsset old = SkeletonAsset.Parse(Doc("<Joint name='Hips' role='Spine'/><Joint name='Hand' parent='Hips'/><Joint name='Tail' parent='Hips'/><Socket name='palm' joint='Hand'/><Socket name='tip' joint='Tail'/><Socket name='over'/><Mask name='all'><Part joint='Hips'/><Part joint='Tail' weight='0'/></Mask><Constraint joint='Tail' kind='Aim' source='Hand'/><Constraint joint='Hand' kind='Aim' source='Tail'/><Collider joint='Hips' radius='1'/><Collider joint='Tail' radius='1'/><Spring joint='Tail'/><Spring joint='Hand'/>"), "a.wskl") with { Uid = AssetUid.New() };
         var skin = new SkinData("skin", [new SkeletonJoint("Hips", -1, Matrix4x4.Identity, new Vector3(0, 2, 0), Quaternion.Identity, Vector3.One), new SkeletonJoint("Hand", 0, Matrix4x4.Identity, Vector3.UnitX, Quaternion.Identity, Vector3.One), new SkeletonJoint("Hat", 0, Matrix4x4.Identity, Vector3.UnitY, Quaternion.Identity, Vector3.One)]);
         SkeletonAsset now = old.WithJointsOf(skin);
         Assert.Equal(old.Uid, now.Uid);
@@ -334,6 +355,8 @@ public sealed class SkeletonAssetTests
         Assert.Equal(["palm", "over"], now.Sockets.Select(s => s.Name));
         Assert.Equal([new SkeletonMaskPart("Hips")], now.Masks.Single().Parts);
         Assert.Empty(now.Constraints);
+        Assert.Equal("Hips", now.Colliders.Single().Joint);
+        Assert.Equal("Hand", now.Springs.Single().Joint);
         Assert.Equal(now.ToXml(), SkeletonAsset.Parse(now.ToXml(), "a.wskl").ToXml());
     }
 

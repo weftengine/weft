@@ -124,7 +124,7 @@ end
 
 ## Skeletons that models share (`.wskl`)
 
-A `.wskl` file is a skeleton of its own: the joints with the pose they rest in, the sockets, masks (parts of the body with a name), [constraints](ik.md#joints-that-go-by-other-joints) (joints that move with others), and what each joint is in a person. The models that name it all get its sockets, so a `grip` is placed once for every character.
+A `.wskl` file is a skeleton of its own: the joints with the pose they rest in, the sockets, masks (parts of the body with a name), [constraints](ik.md#joints-that-go-by-other-joints) (joints that move with others), [springs](ik.md#hair-tails-and-antennas-that-swing) (hair and tails that swing), and what each joint is in a person. The models that name it all get its sockets, so a `grip` is placed once for every character.
 
 1. Right-click a model in the [Assets panel](../editor/assets-panel.md) and choose **New skeleton from this model**. The model uses it from then on, and its own sockets move to it.
 2. Give it to the other models: the **Skeleton** field of their [import settings](../assets/import.md#model-settings).
@@ -143,10 +143,11 @@ Double-click a `.wskl` (or click **Open in Skeleton Editor** in the Inspector). 
 - **The picture:** click a joint or a socket to select it. Drag to turn around the character, drag with the right or middle button to move, use the wheel to come nearer. `F` looks at what is selected; click on nothing and press `F` to see everything again.
 - **Sockets:** select a joint and click **Add a socket**, then name and place it. Renaming a socket does not change what hangs from its old name. To see a thing in place, attach it in the scene: it follows while you edit.
 - **Constraints**: have the selected joint [go by another one](ik.md#joints-that-go-by-other-joints), such as a twist joint by the hand. A line in the picture leads to the joint it goes by, and the tree says which it is.
+- **Swing** and **Colliders**: have [hair, a tail or an antenna swing](ik.md#hair-tails-and-antennas-that-swing), and keep it out of the body. **Shake** moves the model to and fro to see it.
 - **Masks**, for the [layers of a graph](animation-graphs.md#blending): choose one under **Shown** to colour its joints, and tick joints in the tree. **Weight** puts a part of a joint in it, and **With children** says whether a change is for the joints below too.
 - **Person:** what each joint is in a person (*Left hand*, *Head*). **Find by name** knows the names of the usual tools; correct a joint with **In a person**.
 - **Seen on:** the model in the picture, and a **Clip** to see sockets and masks in motion.
-- **Take its joints** is for a model you have exported again with other joints or another rest pose: the skeleton gets them, and keeps its sockets, its masks and what the joints are.
+- **Take its joints** is for a model you have exported again with other joints or another rest pose: the skeleton gets them, and keeps all the rest.
 
 ## Luau `animation` API
 
@@ -169,6 +170,7 @@ Double-click a `.wskl` (or click **Open in Skeleton Editor** in the Inspector). 
 | `animation:set_two_bone_ik(entity, root, mid, tip, target, pole, weight)` | For a script that places the goal itself, instead of an [IkGoal](ik.md) component: bends a limb so that `tip` is at `target`. `mid` is below `root` and `tip` below `mid`; twist bones between them are fine. Returns `false` for joints that are not such a chain. |
 | `animation:set_look_at_ik(entity, joint, target, localForward, maxAngleRad, weight)` | For a script that turns one joint itself, instead of a [LookAt](ik.md#look-at-something) component. |
 | `animation:clear_ik(entity)` | Removes active IK constraints from `entity`. |
+| `animation:reset_springs(entity)` | Has the hair and all else that [swings](ik.md#hair-tails-and-antennas-that-swing) hang still at once, for a cut to a place near by. |
 
 ## Animation graphs (`.wagh`)
 
@@ -176,7 +178,7 @@ For a character that walks, runs and jumps, let a graph play the clips: states w
 
 ## Reaching and looking
 
-A hand holds the grip of a rifle, a foot is on a pedal, the head turns to whoever comes in, the feet stand on the steps of a staircase: the components `IkGoal`, `LookAt` and `FootIk` do it on top of the clips, without a script. See [Reaching and looking](ik.md).
+A hand holds the grip of a rifle, a foot is on a pedal, the head turns to whoever comes in, the feet stand on the steps of a staircase: the components `IkGoal`, `LookAt` and `FootIk` do it on top of the clips, without a script. Hair and tails swing by themselves. See [Reaching and looking](ik.md).
 
 ## Actions
 

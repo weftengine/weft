@@ -195,7 +195,7 @@ public sealed class SkeletonEditorModelTests : IDisposable
         var ui = new FakeInspectorUi();
         _model.SelectJoint(3);
         view.Draw(ui, _model, [], null);
-        Assert.Equal(["Joint", "Constraints", "Masks", "Person"], ui.Headings);
+        Assert.Equal(["Joint", "Constraints", "Swing", "Colliders", "Masks", "Person"], ui.Headings);
         Assert.Contains("Hangs from Hips", ui.Texts);
         Assert.Contains(ui.Texts, text => text.StartsWith("Not a person's yet", StringComparison.Ordinal));
 
@@ -294,6 +294,74 @@ public sealed class SkeletonEditorModelTests : IDisposable
         }
 
         Assert.Empty(File.Constraints);
+
+        FakeInspectorUi Draw(Action<FakeInspectorUi> does)
+        {
+            var ui = new FakeInspectorUi();
+            does(ui);
+            view.Draw(ui, _model, [], null);
+            return ui;
+        }
+    }
+
+    [Fact]
+    public void AJointIsMadeToSwingInItsSection()
+    {
+        var view = new SkeletonInspectorView();
+        _model.SelectJoint(1); // the spine, with the hand on it
+        _ = Draw(ui => ui.Pressed.Add("Have it swing"));
+        Assert.Equal([new SkeletonSpring("Spine")], File.Springs);
+        foreach ((string field, double[] to) in new (string, double[])[] { ("Frequency", [2]), ("Damping", [0.5]), ("Gravity", [0.25]), ("Limit", [40]), ("Thickness", [0.05]), ("Tip", [0, 0.1, 0]) })
+        {
+            _ = Draw(ui => ui.DragTo[field] = to);
+        }
+
+        var spring = new SkeletonSpring("Spine", 2f, 0.5f, 0.25f, 0.05f, 40f, new Vector3(0f, 0.1f, 0f));
+        Assert.Equal([spring], File.Springs);
+        Assert.False(view.Shake);
+        _ = Draw(ui => ui.Pressed.Add("spring/Shake"));
+        Assert.True(view.Shake);
+
+        _model.SelectJoint(2);
+        FakeInspectorUi ui = Draw(ui => ui.Pressed.Add("Swing another way from here"));
+        Assert.Contains("Swings with Spine.", ui.Texts);
+        Assert.False(view.Shake);
+        Assert.Equal([spring, spring with { Joint = "Hand", Tip = Vector3.Zero }], File.Springs);
+        _ = Draw(ui => ui.Pressed.Add("spring/Stop swinging"));
+        Assert.Equal([spring], File.Springs);
+
+        FakeInspectorUi Draw(Action<FakeInspectorUi> does)
+        {
+            var ui = new FakeInspectorUi();
+            does(ui);
+            view.Draw(ui, _model, [], null);
+            return ui;
+        }
+    }
+
+    [Fact]
+    public void WhatStopsTheSpringsIsPutOnAJoint()
+    {
+        var view = new SkeletonInspectorView();
+        _model.SelectJoint(0); // the hips
+        _ = Draw(ui => ui.Pressed.Add("Add a collider"));
+        SkeletonCollider made = Assert.Single(File.Colliders);
+        Assert.Equal(("Hips", Vector3.Zero, null), (made.Joint, made.Position, made.End));
+        Assert.True(made.Radius > 0f);
+        _ = Draw(ui => ui.DragTo["Radius"] = [0.2]);
+        _ = Draw(ui => ui.DragTo["Position"] = [0.1, 0, 0]);
+        _ = Draw(ui => ui.ToggleTo["Capsule"] = true);
+        Assert.Equal([new SkeletonCollider("Hips", 0.2f, new Vector3(0.1f, 0f, 0f), File.Joints[1].Position)], File.Colliders); // to the joint after it
+        _ = Draw(ui => ui.DragTo["End"] = [0, 0.3, 0]);
+        Assert.Equal(new Vector3(0f, 0.3f, 0f), File.Colliders[0].End);
+        _ = Draw(ui => ui.ToggleTo["Capsule"] = false);
+        Assert.Null(File.Colliders[0].End);
+
+        Assert.Empty(Draw(_ => { }).Errors);
+        Assert.True(_model.AddSpring());
+        Assert.Contains(Draw(_ => { }).Errors, text => text.Contains("stop nothing", StringComparison.Ordinal));
+        _ = Draw(ui => ui.Pressed.Add("collider 0/Remove the collider"));
+        Assert.Empty(File.Colliders);
 
         FakeInspectorUi Draw(Action<FakeInspectorUi> does)
         {

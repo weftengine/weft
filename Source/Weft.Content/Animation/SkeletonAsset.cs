@@ -34,7 +34,7 @@ public sealed record SkeletonMask(string Name, IReadOnlyList<SkeletonMaskPart> P
 
 /// <summary>
 /// A skeleton document (<c>.wskl</c>): the joints that several models have in common, by name, with the pose they are in when nothing moves them (the reference pose), what each is in a person
-/// (<see cref="Humanoid"/>), the sockets that things hang from, the masks that name a part of the body and the constraints by which a joint is moved by another. <see cref="FromSkin"/> makes one from the skeleton of a model.
+/// (<see cref="Humanoid"/>), the sockets that things hang from, the masks that name a part of the body, the constraints by which a joint is moved by another, and the springs and colliders of what swings. <see cref="FromSkin"/> makes one from the skeleton of a model.
 /// <para>
 /// The reference pose is in metres and has no scales: what the units and the axes of the tool that a model was made in left in its skeleton (an armature scaled by 0.01) is taken out, so that models of the same character from two tools
 /// have the same skeleton. Read with <see cref="Parse(ReadOnlySpan{byte}, string)"/> or <see cref="Load"/>, which check the document against the embedded <c>Animation/skeleton.xsd</c> and the rules a schema cannot say, and refuse more
@@ -78,6 +78,12 @@ public sealed partial record SkeletonAsset
 
     /// <summary>The joints that are moved by others. Their order does not matter, but for those of one joint: a later one goes on from what an earlier one has done.</summary>
     public IReadOnlyList<SkeletonConstraint> Constraints { get; init; } = [];
+
+    /// <summary>The joints that swing, with what hangs from them.</summary>
+    public IReadOnlyList<SkeletonSpring> Springs { get; init; } = [];
+
+    /// <summary>What does not let through what swings.</summary>
+    public IReadOnlyList<SkeletonCollider> Colliders { get; init; } = [];
 
     /// <summary>Which joint of <see cref="Joints"/> is what in a person, from their <see cref="ReferenceJoint.Role"/>s.</summary>
     public HumanoidMap Humanoid => new(Joints.Index().Where(j => j.Item.Role is not null).Select(j => KeyValuePair.Create(j.Item.Role!.Value, j.Index)));
@@ -305,17 +311,22 @@ public sealed partial record SkeletonAsset
         var sockets = new List<ImportSocket>();
         var masks = new List<SkeletonMask>();
         var constraints = new List<SkeletonConstraint>();
+        var springs = new List<SkeletonSpring>();
+        var colliders = new List<SkeletonCollider>();
         foreach (XmlNode node in document.Root.Children)
         {
-            if (node.Name == "Constraint")
-            {
-                constraints.Add(ConstraintOf(node));
-                continue;
-            }
-
-            string name = Name(node, "name", origin)!;
+            string name = Name(node, "name", origin) ?? "";
             switch (node.Name)
             {
+                case "Constraint":
+                    constraints.Add(ConstraintOf(node));
+                    break;
+                case "Spring":
+                    springs.Add(SpringOf(node));
+                    break;
+                case "Collider":
+                    colliders.Add(new SkeletonCollider(Known(node, "collider"), Number(node, "radius", 0f), Position(node, origin), node.Attribute("end") is null ? null : Position(node, origin, "end")));
+                    break;
                 case "Joint":
                     int parent = -1;
                     if (Name(node, "parent", origin) is { } above && !byName.TryGetValue(above, out parent))
@@ -369,7 +380,34 @@ public sealed partial record SkeletonAsset
             Sockets = sockets,
             Masks = masks,
             Constraints = constraints,
+            Springs = springs,
+            Colliders = colliders,
         };
+
+        string Known(XmlNode node, string what)
+        {
+            string joint = Name(node, "joint", origin)!;
+            return byName.ContainsKey(joint) ? joint : throw Wrong(node, origin, $"the {what} is on '{joint}', which is not a joint of the skeleton");
+        }
+
+        SkeletonSpring SpringOf(XmlNode node)
+        {
+            string joint = Known(node, "spring");
+            if (springs.Exists(s => s.Joint == joint))
+            {
+                throw Wrong(node, origin, $"there are two springs on '{joint}'");
+            }
+
+            var usual = new SkeletonSpring(joint);
+            return new SkeletonSpring(
+                joint,
+                Number(node, "frequency", usual.Frequency),
+                Number(node, "damping", usual.Damping),
+                Number(node, "gravity", usual.Gravity),
+                Number(node, "radius", usual.Radius),
+                Number(node, "limit", usual.LimitDegrees),
+                Position(node, origin, "tip"));
+        }
 
         SkeletonConstraint ConstraintOf(XmlNode node)
         {
@@ -423,15 +461,17 @@ public sealed partial record SkeletonAsset
     // The schema has checked that these are numbers, and how many.
     private static float[] Numbers(string text) => [.. text.Split([' ', ',', '\t', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries).Select(n => (float)double.Parse(n, NumberStyles.Float, CultureInfo.InvariantCulture))];
 
-    private static Vector3 Position(XmlNode node, string origin)
+    private static float Number(XmlNode node, string attribute, float usual) => node.Attribute(attribute) is { } text ? Numbers(text)[0] : usual;
+
+    private static Vector3 Position(XmlNode node, string origin, string attribute = "position")
     {
-        if (node.Attribute("position") is not { } text)
+        if (node.Attribute(attribute) is not { } text)
         {
             return Vector3.Zero;
         }
 
         var position = new Vector3(Numbers(text));
-        return float.IsFinite(position.LengthSquared()) ? position : throw Wrong(node, origin, $"the position '{text}' is too large");
+        return float.IsFinite(position.LengthSquared()) ? position : throw Wrong(node, origin, $"the {attribute} '{text}' is too large");
     }
 
     private static Quaternion Rotation(XmlNode node, string origin)
@@ -520,6 +560,43 @@ public sealed partial record SkeletonAsset
             root.Children.Add(node);
         }
 
+        foreach (SkeletonCollider collider in Colliders)
+        {
+            var node = new XmlNode("Collider");
+            node.SetAttribute("joint", collider.Joint);
+            node.SetAttribute("radius", Text(collider.Radius));
+            Place(node, collider.Position, Quaternion.Identity);
+            if (collider.End is { } end)
+            {
+                node.SetAttribute("end", Text(end));
+            }
+
+            root.Children.Add(node);
+        }
+
+        foreach (SkeletonSpring spring in Springs)
+        {
+            var node = new XmlNode("Spring");
+            var usual = new SkeletonSpring(spring.Joint);
+            node.SetAttribute("joint", spring.Joint);
+            node.SetAttribute("frequency", Text(spring.Frequency));
+            node.SetAttribute("damping", Text(spring.Damping));
+            foreach ((string attribute, float value, float is0) in new[] { ("gravity", spring.Gravity, usual.Gravity), ("radius", spring.Radius, usual.Radius), ("limit", spring.LimitDegrees, usual.LimitDegrees) })
+            {
+                if (value != is0)
+                {
+                    node.SetAttribute(attribute, Text(value));
+                }
+            }
+
+            if (spring.Tip != Vector3.Zero)
+            {
+                node.SetAttribute("tip", Text(spring.Tip));
+            }
+
+            root.Children.Add(node);
+        }
+
         return root;
     }
 
@@ -538,7 +615,7 @@ public sealed partial record SkeletonAsset
     {
         if (position != Vector3.Zero)
         {
-            node.SetAttribute("position", $"{Text(position.X)} {Text(position.Y)} {Text(position.Z)}");
+            node.SetAttribute("position", Text(position));
         }
 
         if (rotation != Quaternion.Identity)
@@ -546,6 +623,8 @@ public sealed partial record SkeletonAsset
             node.SetAttribute("rotation", $"{Text(rotation.X)} {Text(rotation.Y)} {Text(rotation.Z)} {Text(rotation.W)}");
         }
     }
+
+    private static string Text(Vector3 v) => $"{Text(v.X)} {Text(v.Y)} {Text(v.Z)}";
 
     private static string Text(float value) => value.ToString("R", CultureInfo.InvariantCulture);
 }

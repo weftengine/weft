@@ -124,7 +124,7 @@ public sealed unsafe class SkeletonPanel
     private void DrawBody(EditorContext ctx, SkeletonEditorModel model, ClipPreview preview)
     {
         preview.Show(model.Path);
-        preview.Constraints = model.Skeleton!.Constraints;
+        preview.Edited = model.Skeleton;
         if (_clip is { } clip && AssetPart.TrySplit(clip, out string file, out string name))
         {
             preview.ClipsFrom = file;
@@ -164,6 +164,11 @@ public sealed unsafe class SkeletonPanel
         {
             ImGui.PushTextWrapPos(0f);
             _view.Draw(_ui, model, preview.BodySkeleton.IsEmpty ? [] : preview.BodySockets, preview.Body is { } body ? VfsPath.FileName(body) : null);
+            if (_view.Shake)
+            {
+                preview.Shake();
+            }
+
             DrawModel(ctx, model, preview);
             ImGui.PopTextWrapPos();
         }
@@ -284,6 +289,11 @@ public sealed unsafe class SkeletonPanel
             {
                 Aside($"goes by {constraint.Source}");
             }
+        }
+
+        if (model.Skeleton.Springs.Any(spring => spring.Joint == one.Name))
+        {
+            Aside("swings");
         }
 
         Gui.PopId();
@@ -466,7 +476,7 @@ public sealed unsafe class SkeletonPanel
         }
 
         _ui.EndDisabled();
-        _ui.Tooltip("For a model that has changed: the skeleton gets the joints of the model it is seen on and the pose they rest in. What the joints are in a person, the sockets, the masks and the constraints stay.");
+        _ui.Tooltip("For a model that has changed: the skeleton gets the joints of the model it is seen on and the pose they rest in. What the joints are in a person, the sockets, the masks, the constraints and what swings stay.");
         string[] users = [.. catalog.KnownUsersOf(model.Path, model.Skeleton!.Uid)];
         _ui.Text(users.Length == 0 ? "No model names this skeleton in its import settings yet." : $"Used by {string.Join(", ", users.Select(VfsPath.FileName))}.");
     }

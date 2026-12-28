@@ -24,6 +24,9 @@ public sealed class SkeletonInspectorView
     private (string Field, string Text)? _typed; // a name that is being typed: it is given when that ends, not letter by letter
     private bool _below = true;
 
+    /// <summary>Whether the button that shakes the model was pressed in this frame.</summary>
+    public bool Shake { get; private set; }
+
     /// <summary>What a person reads for a role.</summary>
     public static string NameOf(HumanoidRole role) => s_roleNames[(int)role + 1];
 
@@ -36,6 +39,7 @@ public sealed class SkeletonInspectorView
         ArgumentNullException.ThrowIfNull(ui);
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(bodySockets);
+        Shake = false;
         if (model.Skeleton is not { } skeleton)
         {
             return;
@@ -59,6 +63,8 @@ public sealed class SkeletonInspectorView
         {
             DrawJoint(ui, model, skeleton);
             DrawConstraints(ui, model, skeleton);
+            DrawSpring(ui, model, skeleton);
+            DrawColliders(ui, model, skeleton);
         }
 
         DrawMask(ui, model, skeleton);
@@ -168,6 +174,140 @@ public sealed class SkeletonInspectorView
         }
     }
 
+    private void DrawSpring(IInspectorUi ui, SkeletonEditorModel model, SkeletonAsset skeleton)
+    {
+        if (model.Joint < 0)
+        {
+            return;
+        }
+
+        ui.Heading("Swing");
+        string joint = skeleton.Joints[model.Joint].Name;
+        SkeletonSpring? spring = skeleton.SpringOver(model.Joint);
+        if (spring is null || spring.Joint != joint)
+        {
+            if (spring is not null)
+            {
+                ui.Text($"Swings with {spring.Joint}.");
+                ShakeButton(ui);
+            }
+
+            if (ui.Button(spring is null ? "Have it swing" : "Swing another way from here", IconId.New))
+            {
+                _ = model.AddSpring();
+            }
+
+            ui.Tooltip("The joint swings with all that hangs from it when the body moves, on every character with this skeleton: a ponytail, a tail, an antenna.");
+            return;
+        }
+
+        ui.PushId("spring");
+        Number(ui, model, "Frequency", spring.Frequency, 0.05, SkeletonSpring.LeastFrequency, double.NaN, "%.2f", to => _ = model.SetSpring(spring with { Frequency = to }));
+        ui.Tooltip("How many times it swings in a second: 1 or 2 for long, heavy hair, 10 for a stiff antenna.");
+        Number(ui, model, "Damping", spring.Damping, 0.01, 0, double.NaN, "%.2f", to => _ = model.SetSpring(spring with { Damping = to }));
+        ui.Tooltip("How soon it comes to rest: 0 swings on and on, 1 goes back without swinging.");
+        Number(ui, model, "Gravity", spring.Gravity, 0.01, double.NaN, double.NaN, "%.2f", to => _ = model.SetSpring(spring with { Gravity = to }));
+        ui.Tooltip("How much of its weight it feels when the body leans. Upright, it hangs as it was made.");
+        Number(ui, model, "Limit", spring.LimitDegrees, 0.5, 0, 180, "%.0f", to => _ = model.SetSpring(spring with { LimitDegrees = to }));
+        ui.Tooltip("How far each joint turns from the animation at most, in degrees. 0 is no limit.");
+        Number(ui, model, "Thickness", spring.Radius, 0.001, 0, double.NaN, "%.3f", to => _ = model.SetSpring(spring with { Radius = to }));
+        ui.Tooltip("The radius it has for the colliders, in metres.");
+        Place(ui, model, "Tip", spring.Tip, to => _ = model.SetSpring(spring with { Tip = to }));
+        ui.Tooltip("Where the last joint ends, in metres along its axes. With zeros, it goes on as the bone before it does; a single joint needs one when nothing hangs from it.");
+        ShakeButton(ui);
+        ui.SameLine();
+        if (ui.Button("Stop swinging", IconId.Delete))
+        {
+            _ = model.RemoveSpring(joint);
+        }
+
+        ui.PopId();
+    }
+
+    private void ShakeButton(IInspectorUi ui)
+    {
+        Shake |= ui.Button("Shake", IconId.Refresh);
+        ui.Tooltip("Moves the model to and fro, to see how it swings.");
+    }
+
+    private static void DrawColliders(IInspectorUi ui, SkeletonEditorModel model, SkeletonAsset skeleton)
+    {
+        if (model.Joint < 0)
+        {
+            return;
+        }
+
+        ui.Heading("Colliders");
+        string joint = skeleton.Joints[model.Joint].Name;
+        bool any = false;
+        for (int i = 0; i < skeleton.Colliders.Count; i++)
+        {
+            SkeletonCollider collider = skeleton.Colliders[i];
+            if (collider.Joint != joint)
+            {
+                continue;
+            }
+
+            any = true;
+            ui.PushId($"collider {i}");
+            int index = i;
+            Number(ui, model, "Radius", collider.Radius, 0.002, 0, double.NaN, "%.3f", to => _ = model.SetCollider(index, collider with { Radius = to }));
+            Place(ui, model, "Position", collider.Position, to => _ = model.SetCollider(index, collider with { Position = to }));
+            ui.Tooltip("Its middle, or that of one end of a capsule, in metres along the axes of the joint.");
+            bool capsule = collider.End is not null;
+            if (ui.Toggle("Capsule", ref capsule, mixed: false))
+            {
+                // To the next joint: what it is mostly for is a neck, an arm, a back.
+                Vector3 next = skeleton.Joints.FirstOrDefault(j => j.Parent == model.Joint)?.Position ?? collider.Position + (Vector3.UnitY * collider.Radius * 2f);
+                _ = model.SetCollider(index, collider with { End = capsule ? next : null });
+            }
+
+            ui.Tooltip("Goes on to another end: for a neck, an arm, a back.");
+            if (collider.End is { } end)
+            {
+                Place(ui, model, "End", end, to => _ = model.SetCollider(index, collider with { End = to }));
+                ui.Tooltip("The middle of the other end, in metres along the axes of the joint.");
+            }
+
+            if (ui.Button("Remove the collider", IconId.Delete))
+            {
+                _ = model.RemoveCollider(index);
+                ui.PopId();
+                return; // the others have other numbers now
+            }
+
+            ui.PopId();
+        }
+
+        if (any && skeleton.SpringOver(model.Joint) is not null)
+        {
+            ui.ErrorText("This joint swings itself: its colliders stop nothing.");
+        }
+
+        if (ui.Button("Add a collider", IconId.New))
+        {
+            _ = model.AddCollider();
+        }
+
+        ui.Tooltip("What swings does not go through it: a sphere on the head for the hair, a capsule along the back for a cape.");
+    }
+
+    private static void Number(IInspectorUi ui, SkeletonEditorModel model, string label, float now, double speed, double min, double max, string format, Action<float> set)
+    {
+        Span<double> value = [now];
+        bool changed = ui.Drag(label, value, speed, min, max, format, mixed: false);
+        float to = (float)value[0];
+        Gesture(ui, model, changed, () => set(to));
+    }
+
+    private static void Place(IInspectorUi ui, SkeletonEditorModel model, string label, Vector3 now, Action<Vector3> set)
+    {
+        Span<double> value = [now.X, now.Y, now.Z];
+        bool changed = ui.Drag(label, value, 0.002, double.NaN, double.NaN, "%.3f", mixed: false);
+        var to = new Vector3((float)value[0], (float)value[1], (float)value[2]);
+        Gesture(ui, model, changed, () => set(to));
+    }
+
     private void DrawSocket(IInspectorUi ui, SkeletonEditorModel model, SkeletonAsset skeleton, ImportSocket socket)
     {
         ui.Heading("Socket");
@@ -191,10 +331,7 @@ public sealed class SkeletonInspectorView
                 break;
         }
 
-        Span<double> position = [socket.Position.X, socket.Position.Y, socket.Position.Z];
-        bool moved = ui.Drag("Position", position, 0.002, double.NaN, double.NaN, "%.3f", mixed: false);
-        var at = new Vector3((float)position[0], (float)position[1], (float)position[2]);
-        Gesture(ui, model, moved, () => _ = model.SetSocket(socket with { Position = at }));
+        Place(ui, model, "Position", socket.Position, at => _ = model.SetSocket(socket with { Position = at }));
         ui.Tooltip("In metres, along the axes of the joint.");
         Span<double> angles = FieldCodec.AnglesOf(socket.Rotation);
         bool turned = ui.Drag("Rotation", angles, 0.5, double.NaN, double.NaN, "%.1f", mixed: false);

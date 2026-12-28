@@ -259,6 +259,53 @@ public sealed class SkeletonEditorModel : AssetFileModel
     /// <summary>Takes the constraint number <paramref name="index"/> out.</summary>
     public bool RemoveConstraint(int index) => Edit(s => s with { Constraints = [.. s.Constraints.Where((_, i) => i != index)] });
 
+    /// <summary>Has the selected joint swing, with what hangs from it. On a joint that swings with one above it already, the spring begins as that one is.</summary>
+    public bool AddSpring()
+    {
+        if (Joint is not (>= 0 and int joint) || Skeleton is not { } skeleton)
+        {
+            return false;
+        }
+
+        string name = skeleton.Joints[joint].Name;
+        return Edit(s => s with { Springs = [.. s.Springs, s.SpringOver(joint) is { } above ? above with { Joint = name, Tip = Vector3.Zero } : new SkeletonSpring(name)] });
+    }
+
+    /// <summary>Changes the spring that is on the same joint as <paramref name="spring"/>.</summary>
+    public bool SetSpring(SkeletonSpring spring)
+    {
+        ArgumentNullException.ThrowIfNull(spring);
+        return Edit(s => s with { Springs = [.. s.Springs.Select(old => old.Joint == spring.Joint ? spring : old)] });
+    }
+
+    /// <summary>Takes the spring on the joint <paramref name="joint"/> out.</summary>
+    public bool RemoveSpring(string joint) => Edit(s => s with { Springs = [.. s.Springs.Where(old => old.Joint != joint)] });
+
+    /// <summary>Puts a sphere on the selected joint that stops what swings, as large as the head of a body of that size.</summary>
+    public bool AddCollider()
+    {
+        if (Joint is not (>= 0 and int joint) || Skeleton is not { } skeleton)
+        {
+            return false;
+        }
+
+        JointPlace[] places = PlacesOf(skeleton, null, []);
+        Vector3 min = places.Aggregate(places[0].Position, (least, place) => Vector3.Min(least, place.Position));
+        Vector3 max = places.Aggregate(places[0].Position, (most, place) => Vector3.Max(most, place.Position));
+        float radius = Vector3.Distance(min, max) is > 0f and var size ? MathF.Round(size * 0.05f, 3) : 0.1f;
+        return Edit(s => s with { Colliders = [.. s.Colliders, new SkeletonCollider(s.Joints[joint].Name, radius)] });
+    }
+
+    /// <summary>Changes the collider number <paramref name="index"/> of the skeleton.</summary>
+    public bool SetCollider(int index, SkeletonCollider collider)
+    {
+        ArgumentNullException.ThrowIfNull(collider);
+        return Edit(s => s with { Colliders = [.. s.Colliders.Select((c, i) => i == index ? collider : c)] });
+    }
+
+    /// <summary>Takes the collider number <paramref name="index"/> out.</summary>
+    public bool RemoveCollider(int index) => Edit(s => s with { Colliders = [.. s.Colliders.Where((_, i) => i != index)] });
+
     /// <summary>Takes the joints and the reference pose of a model (<see cref="SkeletonAsset.WithJointsOf"/>).</summary>
     public bool TakeJoints(SkinData skin)
     {

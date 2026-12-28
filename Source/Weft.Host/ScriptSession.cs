@@ -1312,6 +1312,7 @@ public sealed partial class ScriptSession : IDisposable
 
         using (Profiler.Zone(s_animationZone))
         {
+            Animation.Gravity = Physics.Gravity; // of what swings on the characters
             Animation.Update(scaled);
         }
 

@@ -12,6 +12,7 @@ using Weft.Content.Import;
 using Weft.Core.Assets;
 using Weft.Core.Graphics;
 using Weft.Core.Logging;
+using Weft.Core.Numerics;
 using Weft.Editor.Assets;
 using Weft.Editor.Thumbnails;
 using Weft.Rendering.Animation;
@@ -56,9 +57,14 @@ public sealed class ClipPreview : IDisposable
     private Loaded? _shown;
     private ILiveModel? _model;
     private AnimationClipData? _clip; // the selected one, for the joints of the model
+    private const double ShakeSeconds = 4 / 3.0; // twice to and fro
     private AnimationPose _pose = new(0);
-    private IReadOnlyList<SkeletonConstraint>? _ownConstraints;
+    private SkeletonAsset? _edited;
     private JointConstraints? _constraints; // for the joints of the model, found when they are first needed
+    private SpringMotion? _springs;
+    private (IReadOnlyList<SkeletonSpring> Springs, IReadOnlyList<SkeletonCollider> Colliders) _sprung; // what _springs was made of
+    private float _swung; // the time that what swings has not had yet
+    private float _shaken = float.PositiveInfinity; // since the button
     private Matrix4x4[] _joints = [];
     private Matrix4x4[] _world = [];
     private int _traveller = -1;
@@ -85,9 +91,9 @@ public sealed class ClipPreview : IDisposable
         /// <summary>The skeleton that the body names.</summary>
         public AssetRef Skeleton { get; init; }
 
-        /// <summary>The file of that skeleton, when what it does to the body is shown, and its constraints.</summary>
+        /// <summary>The file of that skeleton, when what it does to the body is shown, and what is in it.</summary>
         public string? SkeletonPath { get; init; }
-        public IReadOnlyList<SkeletonConstraint> Constraints { get; init; } = [];
+        public SkeletonAsset? Worn { get; init; }
     }
 
     /// <summary>A preview over the files of <paramref name="project"/>.</summary>
@@ -203,20 +209,23 @@ public sealed class ClipPreview : IDisposable
     /// <summary>The skeleton that the body names in its import settings, or the empty reference.</summary>
     public AssetRef BodySkeleton => _shown?.Skeleton ?? default;
 
-    /// <summary>The constraints that the joints of the body follow: those of a skeleton that is being edited, or null for those of the skeleton that the body names.</summary>
-    public IReadOnlyList<SkeletonConstraint>? Constraints
+    /// <summary>The skeleton that is being edited, whose constraints and springs the body has; null for those of the skeleton that it names.</summary>
+    public SkeletonAsset? Edited
     {
-        get => _ownConstraints;
+        get => _edited;
         set
         {
-            if (!ReferenceEquals(_ownConstraints, value))
+            if (!ReferenceEquals(_edited, value))
             {
-                _ownConstraints = value;
+                _edited = value;
                 _constraints = null;
                 _dirty = true;
             }
         }
     }
+
+    /// <summary>Shakes the body, for what hangs from it to swing.</summary>
+    public void Shake() => _shaken = 0f;
 
     /// <summary>The way the selected clip takes a character with root motion; null without a clip that plays on the body.</summary>
     public ClipWay? Way { get; private set; }
@@ -499,7 +508,7 @@ public sealed class ClipPreview : IDisposable
         loaded = loaded with { SkeletonPath = skeleton, Version = loaded.Version + SkeletonVersionOf(files, loader, skeleton) };
         try
         {
-            return loaded with { Constraints = SkeletonAsset.Load(files, skeleton).Constraints };
+            return loaded with { Worn = SkeletonAsset.Load(files, skeleton) };
         }
         catch (Exception e) when (e is ContentException or System.IO.IOException or VfsException or UnauthorizedAccessException)
         {
@@ -576,7 +585,7 @@ public sealed class ClipPreview : IDisposable
         _traveller = -1;
         _dirty = true;
         _posed = false;
-        _constraints = null;
+        (_constraints, _springs) = (null, null);
         _problem = _shown?.Problem;
         if (_shown is not { Model: { } model } shown)
         {
@@ -707,8 +716,38 @@ public sealed class ClipPreview : IDisposable
         return depth;
     }
 
+    // What the skeleton has the joints do on top of what plays: its constraints, and its springs.
+    private void Wear(SkinData skin)
+    {
+        if ((_edited ?? _shown?.Worn) is not { } worn)
+        {
+            return;
+        }
+
+        _constraints ??= new JointConstraints(worn.Constraints, skin);
+        _constraints.Apply(_pose, skin, _world);
+        if (_springs is null || !ReferenceEquals(_sprung.Springs, worn.Springs) || !ReferenceEquals(_sprung.Colliders, worn.Colliders))
+        {
+            _springs = new SpringMotion(new JointSprings(worn.Springs, worn.Colliders, skin));
+            _sprung = (worn.Springs, worn.Colliders);
+        }
+
+        // To and fro, sideways: what swings notices, and the picture stands still.
+        double aside = _shaken < ShakeSeconds ? Math.Sin(_shaken * Math.Tau * 1.5) * 0.12 : 0;
+        _springs.Update(_pose, skin, _world, new Trs(new Double3(aside, 0, 0), Quaternion.Identity, Vector3.One), new Vector3(0f, -9.81f, 0f), _swung);
+        _swung = 0f;
+    }
+
     private void Advance(float seconds)
     {
+        float gone = float.IsFinite(seconds) ? Math.Clamp(seconds, 0f, 0.1f) : 0f;
+        _shaken += gone;
+        if (gone > 0f && (_edited ?? _shown?.Worn) is { Springs.Count: > 0 })
+        {
+            _swung += Playing && !AtRest ? gone * MathF.Abs(Speed) : gone; // it comes to rest when the clip is held
+            _dirty = true;
+        }
+
         if (IsGraph)
         {
             if (Playing && Player is not null && float.IsFinite(seconds) && seconds > 0f)
@@ -766,8 +805,7 @@ public sealed class ClipPreview : IDisposable
                 _pose.ResetToRestPose(skin);
             }
 
-            _constraints ??= new JointConstraints(_ownConstraints ?? _shown.Constraints, skin);
-            _constraints.Apply(_pose, skin, _world);
+            Wear(skin);
             _pose.ComputeSkinningMatrices(skin, _joints, _world);
             joints = _joints;
             travelled = AtRest ? default : Travelled();

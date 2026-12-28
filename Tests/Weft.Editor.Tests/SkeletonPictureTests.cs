@@ -80,4 +80,20 @@ public sealed class SkeletonPictureTests
         Assert.Equal(-1, SkeletonOverlay.Nearest(points, points[0].At + new Vector2(12f, 0f), 9f));
         Assert.NotEqual(SkeletonOverlay.ColorOf([0f, 1f], 0), SkeletonOverlay.ColorOf([0f, 1f], 1));
     }
+
+    [Fact]
+    public void ASphereIsACircleThatTouchesItsSideInThePicture()
+    {
+        ThumbnailView view = ThumbnailFraming.For(s_min, s_max);
+        var corner = new Vector2(100f, 50f);
+        Assert.True(SkeletonOverlay.TryCircle(view.Center, 0.2f, view, corner, 400f, out Vector2 at, out float size));
+        Assert.Equal(corner + new Vector2(200f), at, (a, b) => Vector2.Distance(a, b) < 0.01f);
+
+        // The line of sight that touches the sphere leans from the axis by the angle whose sine is the radius over the distance.
+        float distance = Vector3.Distance(view.Position, view.Center);
+        float lean = MathF.Asin(0.2f / distance);
+        Assert.True(view.TryProject(view.Center + (view.Axes.Right * MathF.Tan(lean) * distance), out Vector2 side));
+        Assert.Equal((side.X - 0.5f) * 400f, size, 2);
+        Assert.False(SkeletonOverlay.TryCircle(view.Position, 0.2f, view, corner, 400f, out _, out _));
+    }
 }

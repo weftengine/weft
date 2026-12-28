@@ -6,7 +6,7 @@ A clip was made without knowing where the door handle is, or who comes into the 
 - **LookAt**: the head turns to something, with the neck and the chest.
 - **FootIk**: the feet stand on stairs and slopes.
 
-What every character with a skeleton does, wherever it stands, is said in the skeleton: [joints that go by other joints](#joints-that-go-by-other-joints).
+What every character with a skeleton does, wherever it stands, is said in the skeleton: [joints that go by other joints](#joints-that-go-by-other-joints), and [hair and tails that swing](#hair-tails-and-antennas-that-swing).
 
 ## Have a hand reach for something
 
@@ -171,6 +171,53 @@ In the file, a constraint is one line:
 <Constraint joint="LeftForeArmTwist" kind="Twist" source="LeftHand" weight="0.5"/>
 ```
 
+## Hair, tails and antennas that swing
+
+A ponytail that is stiff while its character runs looks like wood. With a **spring** in the skeleton, a joint swings with all that hangs from it, on every character with the skeleton, whatever plays. It takes no clip and no script.
+
+1. Open the skeleton in the [Skeleton Editor](animation.md#the-skeleton-editor), and select the first joint that is to swing, such as the root of the ponytail.
+2. Under **Swing**, click **Have it swing**. The joints below it swing too.
+3. Click **Shake**, or pick a clip under **Seen on**, and change the numbers until it looks right.
+
+| Field | Description |
+| --- | --- |
+| **Frequency** | How many times it swings in a second. 1 or 2 is long, heavy hair, 10 a stiff antenna. |
+| **Damping** | How soon it comes to rest. 0 swings on and on, 1 goes back without swinging. |
+| **Gravity** | How much of its weight it feels when the body leans. 0 is nothing. |
+| **Limit** | How far each joint turns from the animation at most, in degrees. 0 is no limit. |
+| **Thickness** | The radius it has for the colliders, in metres. |
+| **Tip** | Where the last joint ends, in metres along its axes. With zeros, it goes on as the bone before it does. A single joint, such as an ear, needs a tip. |
+
+- It swings about the pose that the animation gives it, and comes to rest there. Hair that was made to hang is not pulled down a second time.
+- To have the end swing differently from the start, select a joint farther down and click **Swing another way from here**.
+- The entity needs an `Animator`, even when no clip plays.
+- Bones never get longer.
+
+### Keep it out of the body
+
+A **collider** stops what swings: a sphere on the head, a capsule along the back.
+
+1. Select the joint that it is on, such as the head, and click **Add a collider** under **Colliders**. Its outline is in the picture.
+2. Set its **Radius** and **Position**. For a neck or a back, turn on **Capsule** and place its **End**.
+
+These colliders are only for the springs of the same character. The physics does not know them, and the springs do not know the walls. Hair that is inside a collider in the rest pose may stay as deep as it is there. A collider on a joint that swings itself stops nothing.
+
+In the file:
+
+```xml
+<Collider joint="Head" radius="0.11" position="0 0.08 0"/>
+<Collider joint="Spine" radius="0.12" end="0 0.4 0"/>
+<Spring joint="Ponytail" frequency="1.5" damping="0.25" limit="70"/>
+```
+
+### When a character is put elsewhere
+
+A character that is moved more than a metre in one frame takes its hair along without a jerk. For a shorter cut, have it hang still from a script:
+
+```lua
+animation:reset_springs(hero)
+```
+
 ## What comes first
 
-Each frame, a character is posed in this order: its clips and its graph, actions, [root motion](root-motion.md), the feet, looking, reaching, a [ragdoll](../physics/ragdolls.md), the constraints of its skeleton, and last what is [attached](animation.md#things-in-hands-joints-and-sockets) to it. So a hand still finds its goal when the hips go down or the chest turns, and the forearm twists with a hand that a goal has turned.
+Each frame, a character is posed in this order: its clips and its graph, actions, [root motion](root-motion.md), the feet, looking, reaching, a [ragdoll](../physics/ragdolls.md), the constraints of its skeleton, its springs, and last what is [attached](animation.md#things-in-hands-joints-and-sockets) to it. So a hand still finds its goal when the hips go down or the chest turns, and the forearm twists with a hand that a goal has turned.
