@@ -647,18 +647,29 @@ public sealed unsafe class InspectorPanel
         }
 
         EditorIcons? icons = ctx.Icons;
-        Gui.InputText("##filter", ref _filter);
-        foreach (ComponentInfo info in editor.AddCandidates(targets, _filter).Where(info => _filter.Length > 0 || !InspectorEditor.IsPhysicsComponent(info.Name) && !InspectorEditor.IsNavigationComponent(info.Name)))
+        bool appearing = ImGui.IsWindowAppearing();
+        if (appearing)
         {
-            if (IconUi.MenuItem(icons, IconCatalog.ForComponent(info.Name), FieldLabels.Humanize(info.Name) + "##" + info.Name))
+            _filter = "";
+        }
+
+        // Typed in at once, and Enter takes the first that is found: the component or script is one word away.
+        _ = EditorUi.SearchField(icons, "##filter", ref _filter, Gui.Scaled(250f), "Search the components and scripts", focus: appearing);
+        bool searching = _filter.Length > 0;
+        bool takeFirst = searching && Gui.KeyPressed(ImGuiKey.ImGuiKeyEnter);
+        Ui.Spacing();
+        foreach (ComponentInfo info in editor.AddCandidates(targets, _filter).Where(info => searching || !InspectorEditor.IsPhysicsComponent(info.Name) && !InspectorEditor.IsNavigationComponent(info.Name)))
+        {
+            if (IconUi.MenuItem(icons, IconCatalog.ForComponent(info.Name), FieldLabels.Humanize(info.Name) + "##" + info.Name) || takeFirst)
             {
+                takeFirst = false;
                 editor.AddComponent(targets, info);
                 Gui.ClosePopup();
             }
         }
 
         // The physics components, with a shortcut for the usual body.
-        if (_filter.Length == 0 && IconUi.BeginMenu(icons, IconId.Body, "Physics"))
+        if (!searching && IconUi.BeginMenu(icons, IconId.Body, "Physics"))
         {
             foreach (InspectorEditor.PhysicsEntry entry in editor.PhysicsMenu(targets))
             {
@@ -673,7 +684,7 @@ public sealed unsafe class InspectorPanel
         }
 
         // The navigation components.
-        if (_filter.Length == 0 && IconUi.BeginMenu(icons, IconId.Navigation, "Navigation"))
+        if (!searching && IconUi.BeginMenu(icons, IconId.Navigation, "Navigation"))
         {
             foreach (InspectorEditor.NavigationEntry entry in editor.NavigationMenu(targets))
             {
@@ -687,26 +698,38 @@ public sealed unsafe class InspectorPanel
             Gui.EndMenu();
         }
 
-        // The scripts of the game: each is a behaviour (the module's own callbacks and properties) the entity gets.
-        Ui.Separator();
-        if (Gui.BeginMenu("Behaviour"))
+        // The scripts of the game: each is a behaviour (the module's own callbacks and properties) the entity gets. They are among what is found, and in a list of their own while nothing is searched for.
+        if (searching)
         {
-            foreach (string path in editor.BehaviourFiles(_filter))
+            DrawBehaviours(ctx, targets, editor, takeFirst);
+        }
+        else
+        {
+            Ui.Separator();
+            if (IconUi.BeginMenu(icons, IconId.Script, "Behaviour"))
             {
-                if (Gui.MenuItem(path))
-                {
-                    if (!editor.AddBehaviour(targets, path, out string? error) && error is not null)
-                    {
-                        ctx.Message = error;
-                    }
-
-                    Gui.ClosePopup();
-                }
+                DrawBehaviours(ctx, targets, editor, takeFirst: false);
+                Gui.EndMenu();
             }
-
-            Gui.EndMenu();
         }
 
         Gui.EndPopup();
+    }
+
+    private void DrawBehaviours(EditorContext ctx, IReadOnlyList<Entity> targets, InspectorEditor editor, bool takeFirst)
+    {
+        foreach (string path in editor.BehaviourFiles(_filter))
+        {
+            if (IconUi.MenuItem(ctx.Icons, IconId.Script, path) || takeFirst)
+            {
+                takeFirst = false;
+                if (!editor.AddBehaviour(targets, path, out string? error) && error is not null)
+                {
+                    ctx.Message = error;
+                }
+
+                Gui.ClosePopup();
+            }
+        }
     }
 }
