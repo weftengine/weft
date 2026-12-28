@@ -80,6 +80,11 @@ public static class EditorHelpers
                 DrawGiVolume(debug, placement.Position, volume, selectionColor);
             }
 
+            if (world.TryGet(entity, out Light light))
+            {
+                LightGizmos.Draw(debug, light, placement, selectionColor);
+            }
+
             _ = NavigationGizmos.DrawShapes(debug, world, entity, placement, selectionColor);
             _ = JointGizmos.Draw(debug, world, entity, placement, selectionColor);
             if (effects is not null)

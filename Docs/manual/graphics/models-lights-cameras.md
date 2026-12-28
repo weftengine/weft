@@ -42,7 +42,9 @@ A `Light` entity shines along its local `-Z` axis (matching glTF). All intensiti
 | `1` | Point | **candela** | `Range` m (`0` = auto threshold) | Candle `1`, bulb `80`–`800`, streetlamp `3000` |
 | `2` | Spot | **candela** | `Range` m inside cone | Flashlight / torch `500`–`5000` |
 
-Other `Light` fields: `Color` (linear RGB), `CastsShadows` (bool; see [Shadows](shadows.md)), `InnerCone` / `OuterCone` (radians), and `SourceRadius` (metres, default `0`; produces soft penumbras only with [ray-traced shadows](ray-traced-shadows.md)).
+In the editor, **Entity > Light** makes one of each. The Viewport outlines what a selected light reaches: a sphere, or a cone with a second circle where it begins to fade.
+
+Other `Light` fields: `Color` (linear RGB), `CastsShadows` (bool; see [Shadows](shadows.md)), `InnerCone` / `OuterCone` (where a spot light begins to fade and where it ends, as angles from its middle: radians in a script and in a scene file, degrees in the Inspector; an `OuterCone` of `0` is 45°), and `SourceRadius` (metres, default `0`; produces soft penumbras only with [ray-traced shadows](ray-traced-shadows.md)).
 
 ```lua
 local Transform, Light = world:component("Transform"), world:component("Light")

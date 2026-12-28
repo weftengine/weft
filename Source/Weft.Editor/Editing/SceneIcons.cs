@@ -32,7 +32,7 @@ public static class SceneIcons
 
         if (world.TryGet(entity, out Light light))
         {
-            return light.Kind == (byte)LightKind.Directional ? IconId.Sun : IconId.Light;
+            return (LightKind)light.Kind switch { LightKind.Directional => IconId.Sun, LightKind.Spot => IconId.SpotLight, _ => IconId.Light };
         }
 
         if (world.Has<AudioListener>(entity))
@@ -94,7 +94,7 @@ public static class SceneIcons
 
                 if (IconOf(world, entity) is { } icon && world.IsUserEntity(entity))
                 {
-                    Vector3? tint = icon is IconId.Sun or IconId.Light && world.TryGet(entity, out Light light) ? light.Color : null;
+                    Vector3? tint = icon is IconId.Sun or IconId.Light or IconId.SpotLight && world.TryGet(entity, out Light light) ? light.Color : null;
                     icons.Add(new SceneIcon(entity, icon, at.Position, at.Depth, tint));
                 }
             });

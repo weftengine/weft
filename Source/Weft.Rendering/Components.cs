@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using Weft.Reflection;
 
@@ -318,6 +319,10 @@ public struct Animator
 [Component]
 public struct Light
 {
+    /// <summary>A <see cref="Weft.Content.LightKind"/>: 0 directional, 1 point, 2 spot.</summary>
+    [Property(Min = 0, Max = 2, Category = "Light", Enum = typeof(Weft.Content.LightKind))]
+    public byte Kind;
+
     /// <summary>The color, in linear 0 to 1.</summary>
     [Property(Category = "Light", Color = true)]
     public Vector3 Color;
@@ -330,16 +335,13 @@ public struct Light
     [Property(Min = 0, Step = 0.5, Category = "Light")]
     public float Range;
 
-    /// <summary>A spot light's cone, in radians: fully lit inside <see cref="InnerCone"/>, fading to nothing at <see cref="OuterCone"/>.</summary>
+    /// <summary>The angle from the middle of a spot light to where it begins to fade, in radians (the editor shows degrees).</summary>
     [Property(Min = 0, Max = 1.5707964, Step = 0.01, Category = "Spot cone")]
     public float InnerCone;
 
+    /// <summary>The angle from the middle of a spot light to where nothing is lit any more, in radians (the editor shows degrees). 0 is a quarter of pi, 45 degrees.</summary>
     [Property(Min = 0, Max = 1.5707964, Step = 0.01, Category = "Spot cone")]
     public float OuterCone;
-
-    /// <summary>A <see cref="Weft.Content.LightKind"/>: 0 directional, 1 point, 2 spot.</summary>
-    [Property(Min = 0, Max = 2, Category = "Light", Enum = typeof(Weft.Content.LightKind))]
-    public byte Kind;
 
     /// <summary>Whether this light casts shadows.</summary>
     [Property(Category = "Shadows")]
@@ -351,6 +353,12 @@ public struct Light
     /// </summary>
     [Property(Min = 0, Step = 0.01, Category = "Shadows")]
     public float SourceRadius;
+
+    /// <summary>How far the light reaches, in metres: <see cref="Range"/>, or where it falls below the faint threshold. The sun has no end.</summary>
+    public readonly float Reach() => Kind == (byte)Weft.Content.LightKind.Directional ? float.PositiveInfinity : SceneRenderer.EffectiveRadius(Color, Intensity, Range);
+
+    /// <summary><see cref="OuterCone"/> as the renderer takes it: 0 is 45 degrees.</summary>
+    public readonly float OuterAngle() => OuterCone > 0f ? OuterCone : MathF.PI / 4f;
 
     public static Light Point(Vector3 color, float intensity, float range = 0f, bool castsShadows = false) =>
         new() { Color = color, Intensity = intensity, Range = range, Kind = (byte)Weft.Content.LightKind.Point, CastsShadows = castsShadows };
@@ -446,7 +454,7 @@ public struct SkyEnvironment
     [Property(Min = -32, Max = 32, Step = 0.1, Category = "Sky")]
     public float BrightnessStops;
 
-    /// <summary>Turns the environment map about +Y, in radians, counterclockwise seen from above. The atmosphere is turned by the sun.</summary>
+    /// <summary>Turns the environment map about +Y, in radians (the editor shows degrees), counterclockwise seen from above. The atmosphere is turned by the sun.</summary>
     [Property(Step = 0.01, Category = "Environment map")]
     public float Rotation;
 

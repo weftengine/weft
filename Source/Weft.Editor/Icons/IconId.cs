@@ -207,6 +207,9 @@ public enum IconId
     /// <summary>A bulb: a point or spot light.</summary>
     Light,
 
+    /// <summary>A lamp with its shade, and light under it: a spot light.</summary>
+    SpotLight,
+
     /// <summary>A sun: a directional light.</summary>
     Sun,
 

@@ -173,6 +173,7 @@ public sealed class DrawerTable
     {
         var table = new DrawerTable();
         MaterialSlotRows.RegisterIn(table);
+        LightRows.RegisterIn(table);
         PhysicsRows.RegisterIn(table);
         JointRows.RegisterIn(table);
         RagdollRows.RegisterIn(table);

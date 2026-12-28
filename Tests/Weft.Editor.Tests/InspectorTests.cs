@@ -215,14 +215,14 @@ public sealed class InspectorTests
     [Fact]
     public void NumbersAreDrawnAsTheyAlwaysWere()
     {
-        using var rig = new InspectorRig();
+        using var rig = new InspectorRig(new DrawerTable()); // without the rows that a light has of its own
         Entity a = rig.MakeLight("a", 80, 12);
         rig.Select([a]);
 
         rig.DrawKeeping(a);
 
         Assert.Equal(["Light", "Spot cone", "Shadows"], rig.Ui.Headings);                 // grouped by category, in the order they first appear
-        Assert.Equal(["Color", "Intensity", "Range", "Kind", "Inner cone", "Outer cone", "Casts shadows", "Source radius"], rig.Ui.Drawn.Select(w => w.Label));
+        Assert.Equal(["Kind", "Color", "Intensity", "Range", "Inner cone", "Outer cone", "Casts shadows", "Source radius"], rig.Ui.Drawn.Select(w => w.Label));
 
         DrawnWidget intensity = rig.Ui.Single("drag", "Intensity");
         Assert.Equal([80.0], intensity.Numbers);

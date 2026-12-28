@@ -475,24 +475,34 @@ public sealed unsafe class HierarchyPanel
             chosen = () => project.CreateEmpty(parent);
         }
 
-        if (IconUi.MenuItem(icons, IconId.Light, "Point light"))
-        {
-            chosen = () => project.CreatePointLight(parent);
-        }
-
-        if (IconUi.MenuItem(icons, IconId.Sun, "Sun"))
-        {
-            chosen = () => project.CreateSun(parent);
-        }
-
-        if (IconUi.MenuItem(icons, IconId.Sky, "Sky"))
-        {
-            chosen = () => project.CreateSky(parent);
-        }
-
         if (IconUi.MenuItem(icons, IconId.Camera, "Camera"))
         {
             chosen = () => project.CreateCamera(parent);
+        }
+
+        if (IconUi.BeginMenu(icons, IconId.Light, "Light"))
+        {
+            if (IconUi.MenuItem(icons, IconId.Light, "Point light"))
+            {
+                chosen = () => project.CreatePointLight(parent);
+            }
+
+            if (IconUi.MenuItem(icons, IconId.SpotLight, "Spot light"))
+            {
+                chosen = () => project.CreateSpotLight(parent);
+            }
+
+            if (IconUi.MenuItem(icons, IconId.Sun, "Sun"))
+            {
+                chosen = () => project.CreateSun(parent);
+            }
+
+            if (IconUi.MenuItem(icons, IconId.Sky, "Sky"))
+            {
+                chosen = () => project.CreateSky(parent);
+            }
+
+            Gui.EndMenu();
         }
 
         if (IconUi.BeginMenu(icons, IconId.Body, "Physics"))

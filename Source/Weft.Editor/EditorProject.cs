@@ -1533,6 +1533,14 @@ public sealed class EditorProject : IDisposable
     public Entity CreatePointLight(Entity parent = default, Double3 at = default) =>
         Create("Create Point Light", "Point Light", parent, at, e => World.Set(e, Light.Point(Vector3.One, 80f, 12f)));
 
+    /// <summary>A spot light that shines down, from 3 metres up when <paramref name="at"/> does not say where.</summary>
+    public Entity CreateSpotLight(Entity parent = default, Double3 at = default) =>
+        Create("Create Spot Light", "Spot Light", parent, at, e =>
+        {
+            World.Set(e, new Transform(at == default ? new Double3(0, 3, 0) : at, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2f), Vector3.One));
+            World.Set(e, Light.Spot(Vector3.One, 400f, MathF.PI / 9f, MathF.PI / 6f, 12f, castsShadows: true));
+        });
+
     public Entity CreateSun(Entity parent = default) =>
         Create("Create Sun", "Sun", parent, default, e => ScenePresets.Sun(World, e));
 

@@ -83,6 +83,7 @@ public sealed class ProjectTests
         Entity a = project.CreateEmpty();
         Entity b = project.CreateEmpty();
         Entity light = project.CreatePointLight(a, new Double3(0, 3, 0));
+        Entity spot = project.CreateSpotLight();
         Entity sun = project.CreateSun();
         Entity sky = project.CreateSky();
         Entity camera = project.CreateCamera();
@@ -93,6 +94,9 @@ public sealed class ProjectTests
         Assert.Equal(a, rig.World.GetParent(light));
         Assert.Equal(camera, project.Selection);                       // the last one made is selected
         Assert.Equal(80f, rig.World.Get<Light>(light).Intensity);
+        Transform down = rig.World.Get<Transform>(spot);
+        Assert.Equal(new Double3(0, 3, 0), down.Position);
+        Assert.True(Vector3.Distance(-Vector3.UnitY, Vector3.Transform(-Vector3.UnitZ, down.Rotation)) < 1e-5f);
         Assert.InRange(rig.World.Get<Light>(sun).Intensity, 50_000f, 200_000f);   // lux: the exposure is a day's, and one of a few lux is black in it
         Assert.Equal((byte)SkySource.Atmosphere, rig.World.Get<SkyEnvironment>(sky).Source);
         Assert.True(rig.World.Has<MainCamera>(camera));

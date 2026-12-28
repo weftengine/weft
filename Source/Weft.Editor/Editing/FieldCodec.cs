@@ -142,7 +142,9 @@ public static unsafe class FieldCodec
         }
 
         (float pitch, float yaw, float roll) = ToEuler(q);
-        return [pitch * Degrees, yaw * Degrees, roll * Degrees];
+        return [Shown(pitch), Shown(yaw), Shown(roll)];
+
+        static double Shown(float angle) => Math.Round(angle * Degrees, 4) + 0.0; // not -0.0, nor the last bits of what a float cannot hold
     }
 
     /// <summary>The rotation of a pitch, yaw and roll in degrees; <see cref="AnglesOf"/> gives the same three back for it, however far past a turn they are.</summary>

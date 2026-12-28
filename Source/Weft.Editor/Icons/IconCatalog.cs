@@ -176,6 +176,7 @@ public static class IconCatalog
         new(IconId.Debugger, "debugger", IconColor.Plain),
         new(IconId.EntityEmpty, "entity", IconColor.Plain),
         new(IconId.Light, "light", IconColor.Light),
+        new(IconId.SpotLight, "spot-light", IconColor.Light),
         new(IconId.Sun, "sun", IconColor.Light),
         new(IconId.Camera, "camera", IconColor.Camera),
         new(IconId.MainCamera, "main-camera", IconColor.Camera),
@@ -398,7 +399,7 @@ public static class IconCatalog
             return (LightKind)light.Kind switch
             {
                 LightKind.Directional => (IconId.Sun, "Sun"),
-                LightKind.Spot => (IconId.Light, "Spot light"),
+                LightKind.Spot => (IconId.SpotLight, "Spot light"),
                 _ => (IconId.Light, "Point light"),
             };
         }

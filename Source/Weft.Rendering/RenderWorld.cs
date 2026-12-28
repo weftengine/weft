@@ -384,7 +384,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
             return;
         }
 
-        into.Lights.Add(SceneRenderer.ToGpu(kind, (Vector3)(placement.Position - _camera), direction, light.Color, light.Intensity, light.Range, light.InnerCone, light.OuterCone, light.SourceRadius));
+        into.Lights.Add(SceneRenderer.ToGpu(kind, (Vector3)(placement.Position - _camera), direction, light.Color, light.Intensity, light.Range, light.InnerCone, light.OuterAngle(), light.SourceRadius));
         into.LightCastsShadows.Add(light.CastsShadows);
     }
 
