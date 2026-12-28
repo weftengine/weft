@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Weft.Native.Luau;
 using Weft.Native.Tests;
@@ -55,7 +54,7 @@ public sealed unsafe class SessionGlobalsTests : IDisposable
     public void TheDescriptionsNameMethodsThatExist()
     {
         ScriptSession.RegisterLibraries();
-        RuntimeHelpers.RunClassConstructor(typeof(LuauVm).TypeHandle); // registers the methods written by hand
+        using var vm = new LuauVm(); // the first one registers the methods written by hand
         foreach (HostGlobal global in ScriptSession.Globals.Where(g => g.Name != "world"))
         {
             ClassInfo info = TypeRegistry.GetClass(global.Type);
