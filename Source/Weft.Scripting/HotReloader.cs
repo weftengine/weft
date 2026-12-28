@@ -89,6 +89,32 @@ public sealed class HotReloader : IDisposable
     /// </summary>
     public Func<IReadOnlyList<string>, Action, bool>? DeferImport { get; set; }
 
+    /// <summary>
+    /// Says that the host imported these assets (<c>res://</c>) by itself, for a change that <see cref="Poll"/> does not see or finds done: they are loaded again as if they had changed (<see cref="AssetsChanged"/>,
+    /// <see cref="ShadersChanged"/>, <see cref="DocumentsChanged"/>).
+    /// </summary>
+    public void NotifyImported(IReadOnlyList<string> paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        List<string> assets = [.. paths.Where(static p => s_assetExtensions.Contains(Path.GetExtension(p).ToLowerInvariant())).SelectMany(a => (IEnumerable<string>)[a, .. _files.ViewsOf(a)])];
+        List<string> shaders = [.. paths.Where(static p => AssetFormats.Slang.Matches(p))];
+        List<string> documents = [.. paths.Where(AuthoredAssets.IsAuthored)];
+        if (assets.Count > 0)
+        {
+            AssetsChanged?.Invoke(assets);
+        }
+
+        if (shaders.Count > 0)
+        {
+            ShadersChanged?.Invoke(shaders);
+        }
+
+        if (documents.Count > 0)
+        {
+            DocumentsChanged?.Invoke(documents);
+        }
+    }
+
     private static readonly ProfilerSite s_reloadZone = Profiler.Site("Hot reload");
 
     /// <summary>Reloads what changed since the last call (and has been quiet for the debounce time).</summary>

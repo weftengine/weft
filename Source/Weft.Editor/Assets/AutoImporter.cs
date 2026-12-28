@@ -25,9 +25,9 @@ public sealed class AutoImporter(EditorProject project)
     private const string LogCategory = "Import";
 
     private readonly List<string> _pending = [];                              // what changed and has no job yet (virtual paths, once each)
-    private readonly List<(Action After, ScriptSession Session)> _afters = []; // what the hot reloader raises once the pending files are imported
+    private readonly List<(Action After, IReadOnlyList<string> Paths, ScriptSession Session)> _afters = []; // what the hot reloader raises once the pending files are imported
     private ImportJob? _job;
-    private List<(Action After, ScriptSession Session)> _jobAfters = [];
+    private List<(Action After, IReadOnlyList<string> Paths, ScriptSession Session)> _jobAfters = [];
     private readonly Dictionary<string, AssetStamp> _settled = new(StringComparer.Ordinal); // what an ended job imported or tried to, as the files were when it read them (see Settle)
 
     /// <summary>Files wait for a job: something changed that no import has taken yet.</summary>
@@ -117,7 +117,7 @@ public sealed class AutoImporter(EditorProject project)
         }
 
         Note(candidates);
-        _afters.Add((after, project.Session));
+        _afters.Add((after, candidates, project.Session));
         return true;
     }
 
@@ -169,7 +169,7 @@ public sealed class AutoImporter(EditorProject project)
         if (_pending.Count == 0)
         {
             // Nothing is left to import: what waited for it is done now.
-            List<(Action After, ScriptSession Session)> waiting = [.. _afters];
+            List<(Action After, IReadOnlyList<string> Paths, ScriptSession Session)> waiting = [.. _afters];
             _afters.Clear();
             RunAfters(waiting);
             return;
@@ -191,7 +191,7 @@ public sealed class AutoImporter(EditorProject project)
     {
         ImportJobReport report = job.Report!;
         _job = null;
-        List<(Action After, ScriptSession Session)> afters = _jobAfters;
+        List<(Action After, IReadOnlyList<string> Paths, ScriptSession Session)> afters = _jobAfters;
         _jobAfters = [];
         project.ReleaseJob();   // the lists and statuses look at the files again
 
@@ -211,11 +211,13 @@ public sealed class AutoImporter(EditorProject project)
         }
 
         RunAfters(afters);
+        HashSet<string> told = [.. afters.SelectMany(static a => a.Paths)];
+        project.Session.Reloader?.NotifyImported([.. report.Imported.Where(path => !told.Contains(path))]);
     }
 
-    private void RunAfters(List<(Action After, ScriptSession Session)> afters)
+    private void RunAfters(List<(Action After, IReadOnlyList<string> Paths, ScriptSession Session)> afters)
     {
-        foreach ((Action after, ScriptSession session) in afters)
+        foreach ((Action after, _, ScriptSession session) in afters)
         {
             if (ReferenceEquals(session, project.Session))    // what asked was a session that is gone (Play, Stop): nothing is left to tell
             {

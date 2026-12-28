@@ -323,6 +323,31 @@ public sealed class AutoImporterTests
     }
 
     [Fact]
+    public void WhatIsImportedAgainIsLoadedAgainWhoeverAskedForIt()
+    {
+        NativeRequirements.Require(typeof(Stbi).Assembly, "stb_image");
+        NativeRequirements.Require(typeof(KtxApi).Assembly, "ktx");
+        using var rig = new ProjectRig();
+        File.WriteAllBytes(Path.Combine(Game(rig), "a.png"), TestAssets.Png(10));
+        File.WriteAllBytes(Path.Combine(Game(rig), "b.png"), TestAssets.Png(20));
+        EditorProject project = rig.Project;
+        Assert.Empty(new AssetImporter(project.Session.Files!, project.Importers).Run().Failed);
+        var heard = new List<string>();
+        project.Session.Reloader!.AssetsChanged += heard.AddRange;
+
+        Assert.True(project.TryStartReimport("res://a.png", out string? problem), problem);
+        Settle(project);
+        Assert.Contains("res://a.png", heard);
+        Assert.DoesNotContain("res://b.png", heard);
+
+        // The editor's own write, which the import takes before the file watcher has seen it.
+        File.WriteAllBytes(Path.Combine(Game(rig), "b.png"), TestAssets.Png(30));
+        project.NoteWritten("res://b.png");
+        Settle(project);
+        Assert.Contains("res://b.png", heard);
+    }
+
+    [Fact]
     public void AModelIsImportedAgainWhenOnlyItsBufferChanged()
     {
         using var rig = new ProjectRig();

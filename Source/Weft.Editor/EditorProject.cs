@@ -1039,6 +1039,7 @@ public sealed class EditorProject : IDisposable
         }
 
         ReleaseJob();
+        Session.Reloader?.NotifyImported(report.Imported);
     }
 
     /// <summary>Forgets the ended job (its report was taken).</summary>
