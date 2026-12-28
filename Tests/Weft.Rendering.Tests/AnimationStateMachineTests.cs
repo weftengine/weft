@@ -355,7 +355,7 @@ public class AnimationStateMachineTests
             <AnimationGraph version="2"><Parameter name="speed" type="number"/>
               <Node id="w" type="clip.sample"><Pin name="out" direction="out"/><Property name="clip" value="Walk"/>{walk}</Node>
               <Node id="r" type="clip.sample"><Pin name="out" direction="out"/><Property name="clip" value="{runClip}"/>{run}</Node>
-              <Node id="b" type="{blend}"><Pin name="a" direction="in"/><Pin name="b" direction="in"/><Pin name="out" direction="out"/><Property name="param" value="speed"/><Property name="thresholds" value="0,1"/><Property name="sync" value="true"/></Node>
+              <Node id="b" type="{blend}"><Pin name="a" direction="in"/><Pin name="b" direction="in"/><Pin name="out" direction="out"/><Property name="param" value="speed"/><Property name="thresholds" value="0,1"/><Property name="points" value="0 0, 1 0"/><Property name="sync" value="true"/></Node>
               <Node id="o" type="output.pose"><Pin name="in" direction="in"/></Node>
               <Link from="w" fromPin="out" to="b" toPin="a"/><Link from="r" fromPin="out" to="b" toPin="b"/><Link from="b" fromPin="out" to="o" toPin="in"/>
             </AnimationGraph>
@@ -366,6 +366,7 @@ public class AnimationStateMachineTests
     [Theory]
     [InlineData("blend.lerp")]
     [InlineData("blend.1d")]
+    [InlineData("blend.2d")]
     public void AWalkAndARunThatAreBlendedKeepTheirStepsTogether(string blend)
     {
         AnimationGraphInstance graph = Strides(blend);

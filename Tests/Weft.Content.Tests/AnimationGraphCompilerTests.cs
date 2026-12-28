@@ -112,6 +112,35 @@ public class AnimationGraphCompilerTests
         Assert.Contains("threshold", problem.Message, System.StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("0 0, 1.5 -2, 0 1", null)]
+    [InlineData("0 0, unlinked, 0 1", null)] // what is at an input that is not linked does not matter
+    [InlineData("0 0, 1 0", "2 points")]
+    [InlineData("0 0, 1 0, 1", "'1'")]
+    [InlineData("0 0, 1 0, 1 NaN", "'1 NaN'")]
+    [InlineData("0 1, 1 0, 0 1", "(0 1)")]
+    public void ABlendOverTwoParametersHasAPointForEachLinkedInput(string points, string? problem)
+    {
+        string blend = "<Node id=\"b\" type=\"blend.2d\"><Pin name=\"p0\" direction=\"in\"/><Pin name=\"p1\" direction=\"in\"/><Pin name=\"p2\" direction=\"in\"/><Pin name=\"out\" direction=\"out\"/>"
+            + $"<Property name=\"param\" value=\"speed\"/><Property name=\"paramY\" value=\"speed\"/><Property name=\"points\" value=\"{points}\"/></Node>"
+            + "<Node id=\"c\" type=\"clip.sample\"><Pin name=\"out\" direction=\"out\"/><Property name=\"clip\" value=\"Run\"/></Node>"
+            + Out + "<Link from=\"c\" fromPin=\"out\" to=\"b\" toPin=\"p0\"/><Link from=\"c\" fromPin=\"out\" to=\"b\" toPin=\"p2\"/><Link from=\"b\" fromPin=\"out\" to=\"o\" toPin=\"in\"/>";
+
+        AnimationGraphCompileResult result = Compile(blend);
+
+        if (problem is not null)
+        {
+            Assert.Contains(problem, Assert.Single(result.Problems).Message, System.StringComparison.Ordinal);
+            Assert.Equal("b", result.Problems[0].Node);
+            return;
+        }
+
+        CompiledAnimNode node = result.Graph!.Nodes.Single(static n => n.Type == AnimationGraphRegistry.Blend2D);
+        Assert.Equal([System.Numerics.Vector2.Zero, System.Numerics.Vector2.UnitY], node.Plane!.Points);
+        Assert.Equal((0, 0), (node.Parameter, node.ParameterY));
+        Assert.Contains("'sped'", Assert.Single(Compile(blend.Replace("paramY\" value=\"speed", "paramY\" value=\"sped", System.StringComparison.Ordinal)).Problems).Message, System.StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ALongChainOfNodesIsRefusedAndNotWalkedToTheEndOfTheStack()
     {

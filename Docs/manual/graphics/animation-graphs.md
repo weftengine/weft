@@ -64,6 +64,7 @@ When several could begin, the first one does. The arrows next to a transition's 
 | **Sample Clip** | Plays a clip. Type the name of one of the model's (`Walk`), pick one of [any file](animation.md#clips-of-other-files), or drop it on the field. |
 | **Blend** | Mixes two poses by a parameter from 0 to 1, or by a fixed share. |
 | **Blend 1D** | Mixes poses along a parameter: each has a value where it plays alone. A free input appears when the last one is linked, so there are as many as you need. |
+| **Blend 2D** | Mixes poses over two parameters, such as how fast a character goes ahead and aside: each pose has a point where it plays alone, and between three points all three are mixed. |
 | **Layer Blend** | Puts a pose over another, for the whole body or a **Part of the body**: the upper body waves while the legs walk. The part is a [mask](animation.md#skeletons-that-models-share-wskl) of the model's skeleton (`UpperBody`), as much as the mask has of each joint, or a joint with those below it. |
 | **State Machine** | Plays one of its states. |
 | **Sub-graph** | Plays another `.wagh`, to use one in several graphs. Its parameters join by name: one of the same name is the same. |

@@ -110,6 +110,9 @@ public sealed record CompiledAnimNode(string Id, string Type, int[] InputNodeInd
     /// <summary>The index of the parameter that a blend follows, or -1.</summary>
     public int Parameter { get; init; } = -1;
 
+    /// <summary>The index of the second parameter that a <c>blend.2d</c> node follows, or -1.</summary>
+    public int ParameterY { get; init; } = -1;
+
     /// <summary>The weight of a blend that follows no parameter.</summary>
     public float Weight { get; init; }
 
@@ -130,6 +133,9 @@ public sealed record CompiledAnimNode(string Id, string Type, int[] InputNodeInd
 
     /// <summary>Where the parameter has each input of a <c>blend.1d</c> node.</summary>
     public IReadOnlyList<float> Thresholds { get; init; } = [];
+
+    /// <summary>Where the two parameters have the inputs of a <c>blend.2d</c> node: a point for each one that is linked, in the order of the pins.</summary>
+    public BlendPlane? Plane { get; init; }
 
     /// <summary>The states of a <c>state.machine</c> node.</summary>
     public IReadOnlyList<AnimationStateDef> States { get; init; } = [];

@@ -49,6 +49,7 @@ public sealed class AnimationGraphInstance
         Clip,
         Lerp,
         Blend1D,
+        Blend2D,
         Layer,
         StateMachine,
     }
@@ -100,14 +101,20 @@ public sealed class AnimationGraphInstance
         public uint Frame;
         public Play? Play;
 
-        /// <summary>The two nodes that a blend mixes, -1 for none, and how much of the second.</summary>
+        /// <summary>The two nodes that a blend mixes, -1 for none, and how much of the second. Then a third, over those two.</summary>
         public int A = -1;
         public int B = -1;
         public float Mix;
+        public int C = -1;
+        public float MixC;
+
+        /// <summary>The one of them that shows most.</summary>
+        public int Loudest => MixC > (1f - MixC) * MathF.Max(Mix, 1f - Mix) ? C : Mix > 0.5f ? B : A;
 
         public int InputA = -1;
         public int InputB = -1;
         public int Parameter = -1;
+        public int ParameterY = -1;
         public float Weight;
 
         /// <summary>Whether a blend plays its inputs in step, and how much it has played, in lengths.</summary>
@@ -120,7 +127,10 @@ public sealed class AnimationGraphInstance
         public bool Adds;
         public bool FromRest;
         public bool InCharacter;
+
+        /// <summary>The inputs of a blend of many that are linked: by where the parameter has each, or as the points of its plane are.</summary>
         public (float Threshold, int Node)[] Entries = [];
+        public BlendPlane? Plane;
         public Machine? Machine;
     }
 
@@ -242,6 +252,7 @@ public sealed class AnimationGraphInstance
                 AnimationGraphRegistry.Clip => NodeKind.Clip,
                 AnimationGraphRegistry.Blend => NodeKind.Lerp,
                 AnimationGraphRegistry.Blend1D => NodeKind.Blend1D,
+                AnimationGraphRegistry.Blend2D => NodeKind.Blend2D,
                 AnimationGraphRegistry.Layer => NodeKind.Layer,
                 AnimationGraphRegistry.Machine => NodeKind.StateMachine,
                 _ => NodeKind.Other,
@@ -250,13 +261,15 @@ public sealed class AnimationGraphInstance
             InputA = Input(0),
             InputB = Input(1),
             Parameter = node.Parameter,
+            ParameterY = node.ParameterY,
             Weight = node.Weight,
             Sync = node.Sync && node.Type != AnimationGraphRegistry.Layer,
             MaskName = node.Mask,
             Adds = node.Adds,
             FromRest = node.FromRest,
             InCharacter = node.InCharacter,
-            Entries = [.. node.InputNodeIndices.Zip(node.Thresholds, static (input, threshold) => (Threshold: threshold, Node: input)).Where(static entry => entry.Node >= 0).OrderBy(static entry => entry.Threshold)],
+            Plane = node.Plane,
+            Entries = node.Plane is not null ? [.. node.InputNodeIndices.Where(static input => input >= 0).Select(static input => (0f, input))] : [.. node.InputNodeIndices.Zip(node.Thresholds, static (input, threshold) => (Threshold: threshold, Node: input)).Where(static entry => entry.Node >= 0).OrderBy(static entry => entry.Threshold)],
             Machine = node.Type == AnimationGraphRegistry.Machine ? new Machine(node) : null,
         };
     }
@@ -576,7 +589,7 @@ public sealed class AnimationGraphInstance
                 Advance(node.Play!, dt, heard);
                 break;
 
-            case NodeKind.Lerp or NodeKind.Blend1D:
+            case NodeKind.Lerp or NodeKind.Blend1D or NodeKind.Blend2D:
                 float length = Length(index);
                 node.Position += length > 0f ? dt / length : 0f;
                 AdvanceInputs(node, length > 0f, dt, heard);
@@ -597,8 +610,7 @@ public sealed class AnimationGraphInstance
     private void AdvanceInputs(Node node, bool inStep, float dt, bool heard)
     {
         Weigh(node);
-        int loud = node.Mix > 0.5f ? node.B : node.A;
-        AdvanceInput(node, loud, inStep, dt, heard);
+        AdvanceInput(node, node.Loudest, inStep, dt, heard);
         AdvanceInput(node, node.InputA, inStep, dt, heard: false);
         AdvanceInput(node, node.InputB, inStep, dt, heard: false);
         foreach ((_, int input) in node.Entries)
@@ -654,9 +666,10 @@ public sealed class AnimationGraphInstance
         }
 
         Weigh(node);
-        float a = node.Mix < 1f ? Length(node.A) : 0f;
-        float b = node.Mix > 0f ? Length(node.B) : 0f;
-        return a <= 0f ? b : b <= 0f ? a : a + ((b - a) * node.Mix);
+        float two = Between(node.Mix < 1f ? Length(node.A) : 0f, node.Mix > 0f ? Length(node.B) : 0f, node.Mix);
+        return Between(node.MixC < 1f ? two : 0f, node.MixC > 0f ? Length(node.C) : 0f, node.MixC);
+
+        static float Between(float a, float b, float mix) => a <= 0f ? b : b <= 0f ? a : a + ((b - a) * mix);
     }
 
     // What a blend mixes with the parameter as it is. Without its first pose it is the second alone; a layer with nothing under it is over the rest pose.
@@ -664,13 +677,23 @@ public sealed class AnimationGraphInstance
     {
         if (node.Kind == NodeKind.Blend1D)
         {
-            (node.A, node.B, node.Mix) = Place(node.Entries, node.Parameter >= 0 ? _values[node.Parameter] : 0f);
+            (node.A, node.B, node.Mix) = Place(node.Entries, ValueOf(node.Parameter));
+            return;
+        }
+
+        if (node.Kind == NodeKind.Blend2D)
+        {
+            BlendPlace place = node.Plane!.Place(new Vector2(ValueOf(node.Parameter), ValueOf(node.ParameterY)));
+            int Input(int point) => point >= 0 ? node.Entries[point].Node : -1;
+            (node.A, node.B, node.C, node.Mix, node.MixC) = (Input(place.A), Input(place.B), Input(place.C), place.MixB, place.MixC);
             return;
         }
 
         (node.A, node.B) = (node.InputA, node.InputB);
         node.Mix = node.A < 0 && node.Kind != NodeKind.Layer ? 1f : node.B < 0 ? 0f : Math.Clamp(node.Parameter >= 0 ? _values[node.Parameter] : node.Weight, 0f, 1f);
     }
+
+    private float ValueOf(int parameter) => parameter >= 0 ? _values[parameter] : 0f;
 
     // The two inputs of a 1D blend the parameter is between, and how far.
     private static (int A, int B, float Mix) Place((float Threshold, int Node)[] entries, float x)
@@ -936,8 +959,8 @@ public sealed class AnimationGraphInstance
         {
             NodeKind.Clip => node.Play!.Progress,
             NodeKind.StateMachine => node.Machine is { Active: >= 0 } machine ? Progress(machine.States[machine.Active]) : 0,
-            NodeKind.Lerp or NodeKind.Blend1D when node.Sync && Length(index) > 0f => node.Position,
-            NodeKind.Lerp or NodeKind.Blend1D => Progress(node.Mix > 0.5f ? node.B : node.A),
+            NodeKind.Lerp or NodeKind.Blend1D or NodeKind.Blend2D when node.Sync && Length(index) > 0f => node.Position,
+            NodeKind.Lerp or NodeKind.Blend1D or NodeKind.Blend2D => Progress(node.Loudest),
             _ => Progress(node.A),
         };
     }
@@ -984,7 +1007,13 @@ public sealed class AnimationGraphInstance
                 Pose(node.Machine!, pose);
                 break;
 
-            case NodeKind.Lerp or NodeKind.Blend1D or NodeKind.Layer:
+            case NodeKind.Lerp or NodeKind.Blend1D or NodeKind.Blend2D or NodeKind.Layer:
+                if (node.MixC >= 1f)
+                {
+                    Pose(node.C, pose);
+                    break;
+                }
+
                 if (node.Mix <= 0f)
                 {
                     Pose(node.A, pose);
@@ -1011,6 +1040,14 @@ public sealed class AnimationGraphInstance
                         PoseBlender.Blend(pose, other, node.Mix, pose, node.Mask, RootJointIndex);
                     }
 
+                    _spareUsed--;
+                }
+
+                if (node.MixC > 0f)
+                {
+                    AnimationPose third = Spare();
+                    Pose(node.C, third);
+                    PoseBlender.Blend(pose, third, node.MixC, pose, null, RootJointIndex);
                     _spareUsed--;
                 }
 

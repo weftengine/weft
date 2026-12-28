@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Graphs;
@@ -340,6 +341,10 @@ public static class AnimationGraphCompiler
 
                 break;
 
+            case AnimationGraphRegistry.Blend2D:
+                compiled = compiled with { Parameter = Parameter(work, node, path), ParameterY = Parameter(work, node, path, "paramY"), Plane = Plane(work, Text(node, "points"), path, inputs), Sync = Flag(node, "sync") };
+                break;
+
             case AnimationGraphRegistry.Machine:
                 compiled = Machine(work, node, path, compiled, ref depth);
                 break;
@@ -499,7 +504,7 @@ public static class AnimationGraphCompiler
     private static float Number(Work work, GraphNode node, string path, string name, float usual)
     {
         string text = Text(node, name);
-        if (float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float value) && float.IsFinite(value))
+        if (TryNumber(text, out float value))
         {
             return value;
         }
@@ -513,9 +518,9 @@ public static class AnimationGraphCompiler
     }
 
     // The parameter that a blend follows, or -1.
-    private static int Parameter(Work work, GraphNode node, string path)
+    private static int Parameter(Work work, GraphNode node, string path, string property = "param")
     {
-        string name = Text(node, "param");
+        string name = Text(node, property);
         if (name.Length == 0)
         {
             return -1;
@@ -541,7 +546,7 @@ public static class AnimationGraphCompiler
         var result = new float[parts.Length];
         for (int i = 0; i < parts.Length; i++)
         {
-            if (!float.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out result[i]))
+            if (!TryNumber(parts[i], out result[i]))
             {
                 work.Problems.Add(new AnimationGraphProblem(path, $"invalid threshold '{parts[i]}'."));
             }
@@ -549,4 +554,43 @@ public static class AnimationGraphCompiler
 
         return result;
     }
+
+    // The points of the inputs that are linked: "0 0, 0 1.5" has one for each input, across and up.
+    private static BlendPlane Plane(Work work, string text, string path, int[] inputs)
+    {
+        string[] parts = text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var points = new List<Vector2>();
+        for (int i = 0; i < inputs.Length; i++)
+        {
+            if (inputs[i] < 0)
+            {
+                continue;
+            }
+
+            if (i >= parts.Length)
+            {
+                work.Problems.Add(new AnimationGraphProblem(path, $"The blend has {parts.Length} points, and an input after those is linked: it would never play."));
+                break;
+            }
+
+            string[] numbers = parts[i].Split(' ', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (numbers.Length != 2 || !TryNumber(numbers[0], out float x) || !TryNumber(numbers[1], out float y))
+            {
+                work.Problems.Add(new AnimationGraphProblem(path, $"The point '{parts[i]}' is not two numbers."));
+                continue;
+            }
+
+            points.Add(new Vector2(x, y));
+        }
+
+        var plane = new BlendPlane(points);
+        if (plane.Twins is { } twins)
+        {
+            work.Problems.Add(new AnimationGraphProblem(path, string.Create(CultureInfo.InvariantCulture, $"Two inputs are at the same point ({points[twins.First].X} {points[twins.First].Y}): the second would never play.")));
+        }
+
+        return plane;
+    }
+
+    private static bool TryNumber(string text, out float value) => float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && float.IsFinite(value);
 }

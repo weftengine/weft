@@ -39,6 +39,9 @@ public static class AnimationGraphRegistry
     /// <summary>A blend of poses along one parameter: as many as its node has inputs.</summary>
     public const string Blend1D = "blend.1d";
 
+    /// <summary>A blend of poses over two parameters, each at its point of a plane: as many as its node has inputs.</summary>
+    public const string Blend2D = "blend.2d";
+
     /// <summary>A pose over another, for the whole body or a part.</summary>
     public const string Layer = "blend.layer";
 
@@ -105,6 +108,16 @@ public static class AnimationGraphRegistry
                 new("out", GraphPinDirection.Out),
             ],
             new Dictionary<string, string> { ["param"] = "speed", ["thresholds"] = "0,1", ["sync"] = "true" }),
+        new(
+            Blend2D,
+            "Blend 2D",
+            "Blending",
+            [
+                new("p0", GraphPinDirection.In),
+                new("p1", GraphPinDirection.In),
+                new("out", GraphPinDirection.Out),
+            ],
+            new Dictionary<string, string> { ["param"] = "", ["paramY"] = "", ["points"] = "0 0, 0 1", ["sync"] = "true" }),
         new(
             Layer,
             "Layer Blend",
