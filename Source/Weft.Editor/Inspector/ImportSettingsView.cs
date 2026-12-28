@@ -430,7 +430,7 @@ public static class ImportSettingsView
         ui.Heading("Information");
         foreach ((string label, string value) in model.InfoRows)
         {
-            ui.Text($"{label}: {value}");
+            ui.Row(label, value);
         }
     }
 }

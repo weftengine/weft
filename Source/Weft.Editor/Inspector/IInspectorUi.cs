@@ -36,6 +36,9 @@ public interface IInspectorUi
     /// <summary>A line of text.</summary>
     void Text(string text);
 
+    /// <summary>A value that is only shown, in the column of the fields, with its label in the column of the labels. A long one goes on in the next lines.</summary>
+    void Row(string label, string value) => Text($"{label}: {value}");
+
     /// <summary>A tooltip for the last widget, shown while it is hovered.</summary>
     void Tooltip(string text);
 

@@ -106,7 +106,6 @@ public sealed unsafe class AssetInspectorPanel
         if (AssetFormats.VisualShader.Matches(path))
         {
             ImGui.PushTextWrapPos(0f);
-            Ui.TextColored(EditorTheme.TextMutedColor.ToVector4(), "Visual shader (.vshd).");
             EditorTheme.PushAccentButton();
             bool btnBold = EditorFonts.PushBold();
             if (IconUi.Button(ctx.Icons, IconId.OpenExternal, "Open in Visual Shader Editor", new Vector2(-1f, Gui.Scaled(28f))))
@@ -123,7 +122,6 @@ public sealed unsafe class AssetInspectorPanel
         if (AssetFormats.AnimationGraph.Matches(path))
         {
             ImGui.PushTextWrapPos(0f);
-            Ui.TextColored(EditorTheme.TextMutedColor.ToVector4(), "Animation graph (.wagh).");
             EditorTheme.PushAccentButton();
             bool btnBold = EditorFonts.PushBold();
             if (IconUi.Button(ctx.Icons, IconId.OpenExternal, "Open in Animation Graph Editor", new Vector2(-1f, Gui.Scaled(28f))))
@@ -140,7 +138,7 @@ public sealed unsafe class AssetInspectorPanel
         if (AssetFormats.Skeleton.Matches(path))
         {
             ImGui.PushTextWrapPos(0f);
-            Ui.TextColored(EditorTheme.TextMutedColor.ToVector4(), "Skeleton (.wskl): the joints that models have in common, with their sockets and masks.");
+            Ui.TextColored(EditorTheme.TextMutedColor.ToVector4(), "The joints that models have in common, with their sockets and masks.");
             EditorTheme.PushAccentButton();
             bool btnBold = EditorFonts.PushBold();
             if (IconUi.Button(ctx.Icons, IconId.OpenExternal, "Open in Skeleton Editor", new Vector2(-1f, Gui.Scaled(28f))))

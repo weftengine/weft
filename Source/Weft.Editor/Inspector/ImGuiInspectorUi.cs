@@ -57,6 +57,14 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     }
 
     /// <inheritdoc />
+    public void Row(string label, string value)
+    {
+        _ = Gui.BeginField(label);
+        ImGui.AlignTextToFramePadding();
+        Text(value);
+    }
+
+    /// <inheritdoc />
     public void Tooltip(string text) => Gui.Tooltip(text);
 
     /// <inheritdoc />
