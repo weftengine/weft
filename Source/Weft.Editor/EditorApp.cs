@@ -791,6 +791,7 @@ public static unsafe partial class EditorApp
                 if (debugging.IsPaused)
                 {
                     Ui.Text($"Paused in the debugger ({debugging.PauseReason}) while the game starts.");
+                    ImGui.Spacing();
                     if (Gui.Button("Continue"))
                     {
                         debugging.Continue();
@@ -800,6 +801,7 @@ public static unsafe partial class EditorApp
                 {
                     Ui.Text($"Waiting for a debugger on port {debugging.ListeningPort}.");
                     Ui.Text("Attach from your editor: the game starts once the debugger has set its breakpoints.");
+                    ImGui.Spacing();
                     if (Gui.Button("Start without waiting"))
                     {
                         debugging.StopWaiting();
@@ -1373,6 +1375,7 @@ public static unsafe partial class EditorApp
             Gui.Tooltip("The game's scripts start once a debugger has attached and set its breakpoints, so that code that runs at startup can stop.");
             Gui.Disabled(held || (debugging.Listen && project.IsPlaying), () =>
             {
+                ImGui.AlignTextToFramePadding();
                 Ui.Text("Port");
                 Gui.SameLine();
                 ImGui.SetNextItemWidth(Gui.Scaled(70f));
