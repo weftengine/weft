@@ -118,6 +118,55 @@ public sealed unsafe class PanelInteractionTests : IDisposable
     }
 
     [Fact]
+    public void InTheListOfAnAssetFieldEnterTakesTheFirstThatIsFoundAndEscapeLeavesIt()
+    {
+        foreach (string name in (string[])["bark", "bricks", "moss"])
+        {
+            _rig.Write($"game/textures/{name}.png", "");
+        }
+
+        _rig.Project.NotifyAssetsChanged();
+        Weft.Editor.Assets.AssetPicker picker = _rig.Project.Catalog.PickerFor("texture");
+        string? picked = null;
+        bool open = true;
+        void Draw()
+        {
+            Assert.True(Ui.Begin("Fields"));
+            if (open)
+            {
+                open = false;
+                picker.Open();
+                Gui.OpenPopup("pick");
+            }
+
+            picked = Weft.Editor.Inspector.AssetPictures.DrawPicker(picker, null, null) ?? picked;
+            Ui.End();
+        }
+
+        Assert.True(System.Threading.SpinWait.SpinUntil(() => picker.Results.Count == 3 && !picker.Loading, 10_000));
+        for (int i = 0; i < 3; i++)
+        {
+            Frame(Draw);
+        }
+
+        Type("br", Draw);
+        Press(ImGuiKey.ImGuiKeyEnter, Draw);
+        Assert.Equal("res://textures/bricks.png", picked);
+        Assert.False(Gui.AnyPopupOpen());
+
+        picked = null;
+        open = true;
+        Frame(Draw);
+        Frame(Draw);
+        Press(ImGuiKey.ImGuiKeyEnter, Draw);
+        Assert.Null(picked);                    // nothing was searched for: there is no first match
+        Assert.True(Gui.AnyPopupOpen());
+        Press(ImGuiKey.ImGuiKeyEscape, Draw);
+        Assert.False(Gui.AnyPopupOpen());
+        Assert.Null(picked);
+    }
+
+    [Fact]
     public void EscapeClosesADialogAndTheListThatIsOpenOverItFirst()
     {
         bool open = true, opened = false, inside = false;

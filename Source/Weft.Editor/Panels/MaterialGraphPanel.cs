@@ -7,6 +7,7 @@ using Weft.Content.Materials;
 using Weft.DevTools;
 using Weft.Editor.Assets;
 using Weft.Editor.Graphs;
+using Weft.Editor.Inspector;
 using Weft.Editor.Icons;
 using Weft.Editor.Preview;
 using Weft.Native.CImGui;
@@ -183,51 +184,12 @@ public sealed unsafe class MaterialGraphPanel() : GraphPanelBase("Visual shader"
         if (_openAssetPicker)
         {
             _openAssetPicker = false;
-            Gui.OpenPopup("PickNodeAsset");
+            Gui.OpenPopup("pick");
         }
 
-        if (!Gui.BeginPopup("PickNodeAsset"))
+        if (_pickingAsset is { } picking && AssetPictures.DrawPicker(ctx.Project.Catalog.PickerFor(picking.Property.AssetType!), ctx.Icons, ctx.Thumbnails) is { } picked)
         {
-            return;
+            model.SetProperty(picking.NodeId, GraphProperty.Asset(picking.Property.Name, MaterialGraphProperties.RefOf(ctx, picked)));
         }
-
-        if (_pickingAsset is not { } picking)
-        {
-            ImGui.EndPopup();
-            return;
-        }
-
-        AssetPicker picker = ctx.Project.Catalog.PickerFor(picking.Property.AssetType!);
-        ImGui.SetNextItemWidth(Gui.Scaled(260f));
-        string filter = picker.Filter;
-        if (Gui.SearchField("##asset_filter", ref filter))
-        {
-            picker.Filter = filter;
-        }
-
-        IReadOnlyList<CatalogEntry> results = picker.Results;
-        string what = picker.Label.ToLowerInvariant();
-        if (results.Count == 0)
-        {
-            Ui.Text(picker.Loading ? $"Listing {what} files..." : $"No matching {what} files.");
-        }
-        else if (Gui.BeginChild("##asset_list", Gui.Scaled(260f, 220f)))
-        {
-            for (int i = 0; i < results.Count; i++)
-            {
-                CatalogEntry entry = results[i];
-                if (Gui.Selectable($"{entry.Name}##{i}", false))
-                {
-                    model.SetProperty(picking.NodeId, GraphProperty.Asset(picking.Property.Name, MaterialGraphProperties.RefOf(ctx, entry.Path)));
-                    Gui.ClosePopup();
-                }
-
-                Gui.Tooltip(entry.Path);
-            }
-
-            Gui.EndChild();
-        }
-
-        ImGui.EndPopup();
     }
 }

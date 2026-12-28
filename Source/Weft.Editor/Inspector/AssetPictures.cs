@@ -57,7 +57,7 @@ internal static unsafe class AssetPictures
     }
 
     /// <summary>
-    /// The popup <c>pick</c> of an asset field, when it is open: a filter box and the files that match, with their pictures when they are of a kind that has them. The rows go through a clipper, so that only those on the screen cost
+    /// The popup <c>pick</c> of an asset field, when it is open: a search field (Enter takes the first that is found) and the files that match, with their pictures when they are of a kind that has them. The rows go through a clipper, so that only those on the screen cost
     /// anything. Returns the path chosen this frame.
     /// </summary>
     public static string? DrawPicker(AssetPicker picker, EditorIcons? icons, ThumbnailService? thumbnails)
@@ -69,14 +69,18 @@ internal static unsafe class AssetPictures
 
         string? picked = null;
         Ui.Text($"Pick {Plural.A(picker.Label.ToLowerInvariant())}");
-        ImGui.SetNextItemWidth(Gui.Scaled(420));
         string filter = picker.Filter;
-        if (Gui.SearchField("##filter", ref filter))
+        if (EditorUi.PopupSearch(icons, ref filter, Gui.Scaled(420f), "Search by name or folder", out bool take))
         {
             picker.Filter = filter;
         }
 
         IReadOnlyList<CatalogEntry> results = picker.Results;
+        if (take && results.Count > 0)
+        {
+            picked = results[0].Path;
+        }
+
         if (picker.Loading)
         {
             Ui.Text("Listing the assets...");
@@ -103,7 +107,7 @@ internal static unsafe class AssetPictures
                 {
                     CatalogEntry entry = results[i];
                     Vector2 at = Gui.CursorScreen;
-                    if (Gui.Selectable($"##{i}", new Vector2(0f, height)))
+                    if (Gui.Selectable($"##{i}", new Vector2(0f, height), selected: i == 0 && picker.Filter.Length > 0))
                     {
                         picked = entry.Path;
                     }

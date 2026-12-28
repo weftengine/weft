@@ -290,8 +290,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
 
         string? picked = null;
         Ui.Text(title);
-        ImGui.SetNextItemWidth(Gui.Scaled(320));
-        Gui.SearchField("##filter", ref _nameFilter);
+        _ = EditorUi.PopupSearch(Icons, ref _nameFilter, Gui.Scaled(320f), "Search", out bool take);
         if (Gui.BeginChild("##list", Gui.Scaled(320, 320)))
         {
             bool any = false;
@@ -303,6 +302,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
                     continue;
                 }
 
+                bool first = !any && _nameFilter.Length > 0;
                 any = true;
                 float indent = _nameFilter.Length > 0 ? 0f : row.Depth * ImGui.GetFontSize() * 0.75f;
                 if (indent > 0f)
@@ -310,7 +310,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
                     ImGui.Indent(indent);
                 }
 
-                if (Gui.Selectable($"{row.Name}##{i}", false))
+                if (Gui.Selectable($"{row.Name}##{i}", first) || (first && take))
                 {
                     picked = row.Name;
                 }

@@ -297,6 +297,26 @@ public static unsafe class EditorUi
         return changed;
     }
 
+    /// <summary>
+    /// The field that the list of a popup is searched with: it is typed in as soon as the popup is there, and Escape closes the popup, where in a field alone it would only leave the field. True when the text changed.
+    /// </summary>
+    /// <param name="icons">The icons, or null.</param>
+    /// <param name="filter">What is searched for.</param>
+    /// <param name="width">The width of the field.</param>
+    /// <param name="hint">What is searched, shown while the field is empty.</param>
+    /// <param name="take">Enter was pressed with something typed: the first row that matches is chosen, which the list shows highlighted.</param>
+    public static bool PopupSearch(EditorIcons? icons, ref string filter, float width, string hint, out bool take)
+    {
+        bool changed = SearchField(icons, "##filter", ref filter, width, hint, focus: ImGui.IsWindowAppearing());
+        if (Gui.KeyPressed(ImGuiKey.ImGuiKeyEscape) && ImGui.IsWindowFocused(ImGuiFocusedFlags.ChildWindows))
+        {
+            Gui.ClosePopup();
+        }
+
+        take = filter.Length > 0 && (Gui.KeyPressed(ImGuiKey.ImGuiKeyEnter) || Gui.KeyPressed(ImGuiKey.ImGuiKeyKeypadEnter));
+        return changed;
+    }
+
     // ---- Small texts --------------------------------------------------------------------------------------------------------------
 
     /// <summary>A short word with an icon, as high as a field: how something is (<i>Compiles</i>, <i>2 errors</i>). Both have the color <paramref name="color"/>, 0 for grey.</summary>

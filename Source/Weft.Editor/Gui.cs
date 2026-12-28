@@ -82,11 +82,11 @@ public static unsafe class Gui
     }
 
     /// <summary>A row of a list of the size <paramref name="size"/>, for a list that draws what is in it itself.</summary>
-    public static bool Selectable(string label, Vector2 size)
+    public static bool Selectable(string label, Vector2 size, bool selected = false)
     {
         fixed (byte* text = Utf8.ToZeroTerminated(label))
         {
-            return ImGui.SelectableBool(text, false, ImGuiSelectableFlags.None, V(size));
+            return ImGui.SelectableBool(text, selected, ImGuiSelectableFlags.None, V(size));
         }
     }
 
@@ -408,23 +408,6 @@ public static unsafe class Gui
         {
             return ImGui.BeginPopup(text, ImGuiWindowFlags.None);
         }
-    }
-
-    /// <summary>The field that a popup is searched with: it is typed in as soon as the popup is there, and Escape closes the popup, where in a field alone it would only leave the field.</summary>
-    public static bool SearchField(string id, ref string text)
-    {
-        if (ImGui.IsWindowAppearing())
-        {
-            ImGui.SetKeyboardFocusHere(0);
-        }
-
-        bool changed = InputText(id, ref text);
-        if (KeyPressed(ImGuiKey.ImGuiKeyEscape) && ImGui.IsWindowFocused(ImGuiFocusedFlags.ChildWindows))
-        {
-            ClosePopup();
-        }
-
-        return changed;
     }
 
     /// <summary>The popup that a right click on the last item (or, with <paramref name="id"/> null, the window's empty space) opens.</summary>
