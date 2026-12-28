@@ -29,12 +29,19 @@ public static class ImportSettingsView
         ArgumentNullException.ThrowIfNull(model);
         if (!model.HasImporter)
         {
-            ui.Text("No importer takes this file: the game uses it as it is, and it has no import settings.");
             DrawText(ui, model);
             return;
         }
 
-        ui.Heading("Import settings");
+        if (ui.BeginSection("import", "Import settings", true))
+        {
+            DrawSettings(ui, model);
+            ui.EndSection();
+        }
+    }
+
+    private static void DrawSettings(IInspectorUi ui, ImportSettingsModel model)
+    {
         if (model.LoadProblem is { } problem)
         {
             ui.ErrorText(problem);
@@ -427,10 +434,14 @@ public static class ImportSettingsView
     {
         ArgumentNullException.ThrowIfNull(ui);
         ArgumentNullException.ThrowIfNull(model);
-        ui.Heading("Information");
-        foreach ((string label, string value) in model.InfoRows)
+        if (ui.BeginSection("info", "Information", true))
         {
-            ui.Row(label, value);
+            foreach ((string label, string value) in model.InfoRows)
+            {
+                ui.Row(label, value);
+            }
+
+            ui.EndSection();
         }
     }
 }

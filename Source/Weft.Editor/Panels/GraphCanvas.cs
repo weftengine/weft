@@ -454,7 +454,7 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
             ImGui.ImDrawListAddRectFilled(draw, Gui.V(min), Gui.V(max), GraphStyle.FrameFill, GraphStyle.FrameRounding, ImDrawFlags.None);
             ImGui.ImDrawListAddRectFilled(draw, Gui.V(min), Gui.V(new Vector2(max.X, min.Y + titleHeight)), GraphStyle.FrameTitleFill, GraphStyle.FrameRounding, ImDrawFlags.RoundTop);
             ImGui.ImDrawListAddRect(draw, Gui.V(min), Gui.V(max), GraphStyle.FrameOutline, GraphStyle.FrameRounding, 1f, ImDrawFlags.None);
-            DrawText(draw, min + new Vector2(Gui.Scaled(10f), (titleHeight - ImGui.GetTextLineHeight()) * 0.5f), GraphStyle.HeaderText, group.Title);
+            Gui.DrawText(draw, min + new Vector2(Gui.Scaled(10f), (titleHeight - ImGui.GetTextLineHeight()) * 0.5f), GraphStyle.HeaderText, group.Title);
             ImGui.ImDrawListAddTriangleFilled(draw, Gui.V(max + new Vector2(-grip * 0.7f, -3f)), Gui.V(max + new Vector2(-3f, -3f)), Gui.V(max + new Vector2(-3f, -grip * 0.7f)), GraphStyle.FrameOutline);
 
             Gui.PushId(i);
@@ -690,14 +690,6 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
     }
 
     private static float TextWidth(string text) => IconUi.TextWidth(text);
-
-    private static void DrawText(ImDrawList* draw, Vector2 at, uint color, string text)
-    {
-        fixed (byte* bytes = Utf8.ToZeroTerminated(text))
-        {
-            ImGui.ImDrawListAddTextVec2(draw, Gui.V(at), color, bytes, null);
-        }
-    }
 
     // ---- What happened on the canvas ---------------------------------------------------------------------------------------------------
 

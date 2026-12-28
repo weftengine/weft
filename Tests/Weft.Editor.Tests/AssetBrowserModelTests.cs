@@ -629,4 +629,23 @@ public sealed class AssetBrowserModelTests
         Assert.Equal(AssetTemplates.All[0], AssetTemplates.Find("scene"));
         Assert.Null(AssetTemplates.Find("nothing"));
     }
+
+    [Theory]
+    [InlineData("scenes/a.wscn", "Open scene", true)]
+    [InlineData("props/a.wprf", "Open prefab", true)]
+    [InlineData("a.vshd", "Open in Visual Shader Editor", false)]
+    [InlineData("a.wagh", "Open in Animation Graph Editor", false)]
+    [InlineData("a.wskl", "Open in Skeleton Editor", false)]
+    [InlineData("a.wcur", "Open in Curve Editor", false)]
+    [InlineData("a.luau", "Open in its default application", false)]
+    [InlineData("a.wmat", null, false)]
+    [InlineData("a.png", null, false)]
+    public void ARowSaysWhatOpeningItDoes(string file, string? label, bool inPlace)
+    {
+        AssetFormat? format = AssetFormats.Find("res://" + file);
+        var row = new BrowserEntry("res://" + file, file, BrowserRowKind.File, format, "", BrowserEntry.IconOf(format), 0, true);
+
+        Assert.Equal(label, row.OpenLabel);
+        Assert.Equal(inPlace, row.OpensInPlaceOfTheScene);
+    }
 }

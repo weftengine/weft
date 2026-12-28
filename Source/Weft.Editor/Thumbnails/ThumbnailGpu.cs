@@ -188,7 +188,7 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
                 scene.MaterialOverride = materialOverride;
             }
             BeforeDrawing?.Invoke(scene);
-            ulong number = Draw(renderer, scene, ThumbnailFraming.For(scene.BoundsMin, scene.BoundsMax), image, index);
+            ulong number = Draw(renderer, scene, ThumbnailFraming.For(model, scene.BoundsMin, scene.BoundsMax), image, index);
             submitted = true;
             _drawn.Add((scene, materialOverride, number)); // freed a few calls from now (FreeFinished), by WaitIdle or by Dispose: the frame that drew it may still be running
             return new GpuThumbnail(_device, image, index);

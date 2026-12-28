@@ -110,68 +110,10 @@ public sealed unsafe class MaterialGraphPanel() : GraphPanelBase("Visual shader"
     private void DrawPreview(EditorContext ctx, GraphEditorModel model)
     {
         Gui.SeparatorText("Preview");
-        string[] shapes = ["Sphere", "Cube", "Plane"];
-        for (int i = 0; i < shapes.Length; i++)
-        {
-            if (i > 0)
-            {
-                Gui.SameLine();
-            }
-
-            bool active = (int)_preview.Shape == i;
-            if (active)
-            {
-                EditorTheme.PushAccentButton();
-            }
-
-            if (Gui.Button($"{shapes[i]}##shape{i}") && !active)
-            {
-                _preview.Shape = (PreviewShape)i;
-                _preview.Invalidate();
-            }
-
-            if (active)
-            {
-                EditorTheme.PopAccentButton();
-            }
-        }
-
         bool settled = !ImGui.IsAnyItemActive() && !Gui.MouseDown(ImGuiMouseButton.Left);
         _preview.Update(ctx, ctx.Project, model, ImGui.GetTime(), settled);
-
         float side = Math.Min(Gui.Available.X, Gui.Scaled(Thumbnails.ThumbnailGpuSource.PreviewSize));
-        Vector2 at = Gui.CursorScreen;
-        Gui.InvisibleButton("##preview_image", new Vector2(side, side));
-        if (ImGui.IsItemActive())
-        {
-            ImVec2 delta = ImGui.GetIONil()->MouseDelta;
-            _preview.Yaw += delta.X * 0.012f;
-            _preview.Pitch = Math.Clamp(_preview.Pitch + (delta.Y * 0.012f), -1.4f, 1.4f);
-            _preview.Invalidate();
-        }
-
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.None))
-        {
-            ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeAll);
-        }
-
-        ImDrawList* draw = ImGui.GetWindowDrawList();
-        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + new Vector2(side, side)), GraphStyle.PreviewBackground, 4f, ImDrawFlags.None);
-        if (_preview.Texture is { } texture)
-        {
-            ImGui.ImDrawListAddImage(draw, new ImTextureRef { TexID = texture.Index }, Gui.V(at), Gui.V(at + new Vector2(side, side)), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 }, 0xFFFFFFFF);
-        }
-
-        string note = _preview.Problem is { } problem ? problem
-            : ctx.ThumbnailGpu?.GetPreview() is null ? "No preview: the renderer is not available."
-            : _preview.Texture is null ? "Drawing the material..."
-            : _preview.Busy ? "Updating..."
-            : "Drag to turn the object.";
-        ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
-        ImGui.PushTextWrapPos(0f);
-        Ui.Text(note);
-        ImGui.PopTextWrapPos();
-        ImGui.PopStyleColor(1);
+        ShapePreviewView.Draw(ctx, _preview, new Vector2(side, side));
     }
 
     // ---- Properties ---------------------------------------------------------------------------------------------------------------------

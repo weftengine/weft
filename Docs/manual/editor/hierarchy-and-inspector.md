@@ -36,8 +36,10 @@ The Inspector shows the selected entity's name, ID, and components.
 ![The Inspector for the ToyCar: Transform, Model renderer and a behaviour](../../assets/screenshots/getting-started/first-game-behaviour.png){ width="345" }
 
 - **Editing fields**: drag a number to scrub, or **double-click** (or **Ctrl+click**) to type a value. Every edit is an undo step, in a material file too: its edits are written to the file at once, and **Undo** writes back what it held.
-- **Asset fields**: drag an asset from the [Assets panel](assets-panel.md) onto a field, click the field to pick from a list, or click **×** to clear.
+- **Asset fields**: drag an asset from the [Assets panel](assets-panel.md) onto a field, click the field to pick from a list, or click **×** to clear. Images, materials and models show what they look like, in the list and in the field; hold the pointer over a field to see it larger.
 - **Add component**: click **Add component** at the bottom to attach built-in components, **Physics** (`Rigidbody`, `Collider`), or **Behaviour** scripts from your packages.
+
+![The list Pick a texture: a search box, then bricks.png, checker.png, concrete.png and wood.png with their pictures](../../assets/screenshots/editor/asset-picker.png){ width="434" }
 
 ![The Add component menu, with a search field and Behaviour at the bottom](../../assets/screenshots/editor/add-component-menu.png){ width="260" }
 

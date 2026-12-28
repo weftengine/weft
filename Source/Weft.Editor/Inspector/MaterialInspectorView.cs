@@ -55,12 +55,21 @@ public static class MaterialInspectorView
 
         ui.BeginDisabled(model.ReadOnly);
 
-        DrawDocumentSection(ui, model, catalog, assets, navigateToAsset);
-        DrawSurfaceSection(ui, model);
-        DrawTexturesSection(ui, model, catalog, assets, navigateToAsset);
+        Section(ui, "material", "Material", open: true, () => DrawDocumentSection(ui, model, catalog, assets, navigateToAsset));
+        Section(ui, "surface", "Surface", open: true, () => DrawSurfaceSection(ui, model));
+        Section(ui, "textures", "Textures", open: true, () => DrawTexturesSection(ui, model, catalog, assets, navigateToAsset));
         DrawAdvancedLayers(ui, model, catalog, assets, navigateToAsset);
 
         ui.EndDisabled();
+    }
+
+    private static void Section(IInspectorUi ui, string id, string title, bool open, Action draw)
+    {
+        if (ui.BeginSection(id, title, open))
+        {
+            draw();
+            ui.EndSection();
+        }
     }
 
     /// <summary>The picker of a material's shader: Slang files and visual shaders (an animation graph is no shader).</summary>
@@ -77,50 +86,44 @@ public static class MaterialInspectorView
         AssetDatabase? assets,
         Action<string>? navigateToAsset)
     {
-        ui.Heading("Material");
-
         AssetFileFields.Slot(ui, "Shader", model.Shader, ShaderPicker(catalog), assets, overridden: false, model.SetShader, () => model.SetShader(default), navigateToAsset);
         AssetFileFields.Slot(ui, "Parent", model.Parent, catalog.PickerFor("material"), assets, overridden: false, model.SetParent, () => model.SetParent(default), navigateToAsset);
 
         bool alphaOverridden = model.HasParent && model.IsAlphaModeOverridden;
-        ui.BeginOverridden(alphaOverridden);
+        AssetFileFields.Begin(ui, alphaOverridden, alphaOverridden || (!model.HasParent && model.AlphaMode != AlphaMode.Opaque));
         int modeIndex = (int)model.AlphaMode;
         int picked = ui.Combo("Alpha mode", s_alphaModes[Math.Clamp(modeIndex, 0, s_alphaModes.Length - 1)], s_alphaModes, modeIndex);
-        ui.EndOverridden(alphaOverridden);
+        AssetFileFields.End(ui, "alphaMode", alphaOverridden, model.ResetAlphaMode);
         if (picked >= 0 && picked != modeIndex)
         {
             model.SetAlphaMode((AlphaMode)picked);
         }
 
-        AssetFileFields.Reset(ui, "alphaMode", alphaOverridden, model.ResetAlphaMode);
-
         if (model.AlphaMode == AlphaMode.Mask)
         {
-            DrawFloat(ui, model, "Alpha cutoff", "alphaCutoff_attr", model.AlphaCutoff, 0.01, 0, 1, model.IsAlphaCutoffOverridden, model.SetAlphaCutoff, model.ResetAlphaCutoff);
+            bool ownCutoff = model.IsAlphaCutoffOverridden;
+            DrawFloat(ui, model, "Alpha cutoff", "alphaCutoff_attr", model.AlphaCutoff, 0.01, 0, 1, model.HasParent && ownCutoff, model.SetAlphaCutoff, model.ResetAlphaCutoff, ownCutoff && (model.HasParent || model.AlphaCutoff != MaterialAsset.DefaultAlphaCutoff));
         }
 
         bool doubleOverridden = model.HasParent && model.IsDoubleSidedOverridden;
-        ui.BeginOverridden(doubleOverridden);
+        AssetFileFields.Begin(ui, doubleOverridden, doubleOverridden || (!model.HasParent && model.DoubleSided));
         bool doubleSided = model.DoubleSided;
         if (ui.Toggle("Double sided", ref doubleSided, mixed: false))
         {
             model.SetDoubleSided(doubleSided);
         }
 
-        ui.EndOverridden(doubleOverridden);
-        AssetFileFields.Reset(ui, "doubleSided", doubleOverridden, model.ResetDoubleSided);
+        AssetFileFields.End(ui, "doubleSided", doubleOverridden, model.ResetDoubleSided);
     }
 
     private static void DrawSurfaceSection(IInspectorUi ui, MaterialInspectorModel model)
     {
-        ui.Heading("Surface");
-
         Vector4 baseColor = model.GetColor4("baseColor", Vector4.One);
         var rgb = new Vector3(baseColor.X, baseColor.Y, baseColor.Z);
 
         // The colour and its alpha are one parameter of the file, and two fields here: each is marked and put back on its own.
         bool own = model.HasParent && model.HasOwnParameter("baseColor");
-        Vector4 inherited = own ? model.InheritedColor4("baseColor", Vector4.One) : baseColor;
+        Vector4 inherited = own ? model.InheritedColor4("baseColor", Vector4.One) : model.HasParent ? baseColor : Vector4.One;
         var inheritedRgb = new Vector3(inherited.X, inherited.Y, inherited.Z);
         bool same = baseColor == inherited;
         void Set(Vector4 value) => model.SetColor("baseColor", value);
@@ -136,19 +139,18 @@ public static class MaterialInspectorView
             }
         }
 
-        AssetFileFields.Color(ui, model, "Base color", "baseColor", rgb, own && (same || rgb != inheritedRgb), value => Set(new Vector4(value, baseColor.W)), () => PutBack(new Vector4(inheritedRgb, baseColor.W)));
-        DrawFloat(ui, model, "Alpha", "baseColor_alpha", baseColor.W, 0.01, 0, 1, own && (same || baseColor.W != inherited.W), a => Set(new Vector4(rgb, a)), () => PutBack(new Vector4(rgb, inherited.W)));
+        AssetFileFields.Color(ui, model, "Base color", "baseColor", rgb, own && (same || rgb != inheritedRgb), value => Set(new Vector4(value, baseColor.W)), () => PutBack(new Vector4(inheritedRgb, baseColor.W)), (own && same) || rgb != inheritedRgb);
+        DrawFloat(ui, model, "Alpha", "baseColor_alpha", baseColor.W, 0.01, 0, 1, own && (same || baseColor.W != inherited.W), a => Set(new Vector4(rgb, a)), () => PutBack(new Vector4(rgb, inherited.W)), (own && same) || baseColor.W != inherited.W);
 
         bool hasMrTex = !model.GetTexture("metallicRoughness").IsEmpty;
-        DrawParamFloat(ui, model, "Metallic", "metallic", model.GetFloat("metallic", hasMrTex ? 1f : 0f), 0.01, 0, 1, v => model.SetFloat("metallic", v));
-        DrawParamFloat(ui, model, "Roughness", "roughness", model.GetFloat("roughness", hasMrTex ? 1f : 0.5f), 0.01, 0, 1, v => model.SetFloat("roughness", v));
-        DrawParamFloat(ui, model, "Normal scale", "normalScale", model.GetFloat("normalScale", 1f), 0.02, 0, 4, v => model.SetFloat("normalScale", v));
-        DrawParamFloat(ui, model, "Occlusion strength", "occlusionStrength", model.GetFloat("occlusionStrength", 1f), 0.01, 0, 1, v => model.SetFloat("occlusionStrength", v));
+        DrawParamFloat(ui, model, "Metallic", "metallic", hasMrTex ? 1f : 0f, 0.01, 0, 1, v => model.SetFloat("metallic", v));
+        DrawParamFloat(ui, model, "Roughness", "roughness", hasMrTex ? 1f : 0.5f, 0.01, 0, 1, v => model.SetFloat("roughness", v));
+        DrawParamFloat(ui, model, "Normal scale", "normalScale", 1f, 0.02, 0, 4, v => model.SetFloat("normalScale", v));
+        DrawParamFloat(ui, model, "Occlusion strength", "occlusionStrength", 1f, 0.01, 0, 1, v => model.SetFloat("occlusionStrength", v));
 
-        Vector3 emissive = model.GetColor3("emissive", Vector3.Zero);
-        DrawColor(ui, model, "Emissive", "emissive", emissive, rgb => model.SetVec3("emissive", rgb));
+        DrawColor(ui, model, "Emissive", "emissive", Vector3.Zero, rgb => model.SetVec3("emissive", rgb));
 
-        DrawParamBool(ui, model, "Unlit", "unlit", model.GetBool("unlit", false), v => model.SetBool("unlit", v));
+        DrawParamBool(ui, model, "Unlit", "unlit", v => model.SetBool("unlit", v));
     }
 
     private static void DrawTexturesSection(
@@ -158,7 +160,6 @@ public static class MaterialInspectorView
         AssetDatabase? assets,
         Action<string>? navigateToAsset)
     {
-        ui.Heading("Textures");
         AssetPicker picker = catalog.PickerFor("texture");
         DrawTextureSlot(ui, model, "Base color map", "baseColor", picker, assets, navigateToAsset);
         DrawTextureSlot(ui, model, "Metallic roughness", "metallicRoughness", picker, assets, navigateToAsset);
@@ -176,43 +177,39 @@ public static class MaterialInspectorView
     {
         AssetPicker texturePicker = catalog.PickerFor("texture");
 
-        if (ui.BeginNode("clearcoat", "Clearcoat"))
+        Section(ui, "clearcoat", "Clearcoat", open: false, () =>
         {
-            DrawParamFloat(ui, model, "Clearcoat", "clearcoat", model.GetFloat("clearcoat", 0f), 0.01, 0, 1, v => model.SetFloat("clearcoat", v));
-            DrawParamFloat(ui, model, "Clearcoat roughness", "clearcoatRoughness", model.GetFloat("clearcoatRoughness", 0f), 0.01, 0, 1, v => model.SetFloat("clearcoatRoughness", v));
-            DrawParamFloat(ui, model, "Clearcoat normal scale", "clearcoatNormalScale", model.GetFloat("clearcoatNormalScale", 1f), 0.02, 0, 4, v => model.SetFloat("clearcoatNormalScale", v));
+            DrawParamFloat(ui, model, "Clearcoat", "clearcoat", 0f, 0.01, 0, 1, v => model.SetFloat("clearcoat", v));
+            DrawParamFloat(ui, model, "Clearcoat roughness", "clearcoatRoughness", 0f, 0.01, 0, 1, v => model.SetFloat("clearcoatRoughness", v));
+            DrawParamFloat(ui, model, "Clearcoat normal scale", "clearcoatNormalScale", 1f, 0.02, 0, 4, v => model.SetFloat("clearcoatNormalScale", v));
             DrawTextureSlot(ui, model, "Clearcoat map", "clearcoat", texturePicker, assets, navigateToAsset);
             DrawTextureSlot(ui, model, "Clearcoat roughness map", "clearcoatRoughness", texturePicker, assets, navigateToAsset);
             DrawTextureSlot(ui, model, "Clearcoat normal map", "clearcoatNormal", texturePicker, assets, navigateToAsset);
-            ui.EndNode();
-        }
+        });
 
-        if (ui.BeginNode("sheen", "Sheen"))
+        Section(ui, "sheen", "Sheen", open: false, () =>
         {
-            DrawColor(ui, model, "Sheen color", "sheenColor", model.GetColor3("sheenColor", Vector3.Zero), rgb => model.SetVec3("sheenColor", rgb));
-            DrawParamFloat(ui, model, "Sheen roughness", "sheenRoughness", model.GetFloat("sheenRoughness", 0f), 0.01, 0, 1, v => model.SetFloat("sheenRoughness", v));
+            DrawColor(ui, model, "Sheen color", "sheenColor", Vector3.Zero, rgb => model.SetVec3("sheenColor", rgb));
+            DrawParamFloat(ui, model, "Sheen roughness", "sheenRoughness", 0f, 0.01, 0, 1, v => model.SetFloat("sheenRoughness", v));
             DrawTextureSlot(ui, model, "Sheen color map", "sheenColor", texturePicker, assets, navigateToAsset);
             DrawTextureSlot(ui, model, "Sheen roughness map", "sheenRoughness", texturePicker, assets, navigateToAsset);
-            ui.EndNode();
-        }
+        });
 
-        if (ui.BeginNode("specular", "Specular & IOR"))
+        Section(ui, "specular", "Specular & IOR", open: false, () =>
         {
-            DrawParamFloat(ui, model, "Specular", "specular", model.GetFloat("specular", 1f), 0.01, 0, 1, v => model.SetFloat("specular", v));
-            DrawColor(ui, model, "Specular color", "specularColor", model.GetColor3("specularColor", Vector3.One), rgb => model.SetVec3("specularColor", rgb));
-            DrawParamFloat(ui, model, "IOR", "ior", model.GetFloat("ior", 1.5f), 0.01, 1, 3, v => model.SetFloat("ior", v));
+            DrawParamFloat(ui, model, "Specular", "specular", 1f, 0.01, 0, 1, v => model.SetFloat("specular", v));
+            DrawColor(ui, model, "Specular color", "specularColor", Vector3.One, rgb => model.SetVec3("specularColor", rgb));
+            DrawParamFloat(ui, model, "IOR", "ior", 1.5f, 0.01, 1, 3, v => model.SetFloat("ior", v));
             DrawTextureSlot(ui, model, "Specular map", "specular", texturePicker, assets, navigateToAsset);
             DrawTextureSlot(ui, model, "Specular color map", "specularColor", texturePicker, assets, navigateToAsset);
-            ui.EndNode();
-        }
+        });
 
-        if (ui.BeginNode("anisotropy", "Anisotropy"))
+        Section(ui, "anisotropy", "Anisotropy", open: false, () =>
         {
-            DrawParamFloat(ui, model, "Strength", "anisotropyStrength", model.GetFloat("anisotropyStrength", 0f), 0.01, 0, 1, v => model.SetFloat("anisotropyStrength", v));
-            DrawParamFloat(ui, model, "Rotation", "anisotropyRotation", model.GetFloat("anisotropyRotation", 0f), 0.02, -6.2831855, 6.2831855, v => model.SetFloat("anisotropyRotation", v));
+            DrawParamFloat(ui, model, "Strength", "anisotropyStrength", 0f, 0.01, 0, 1, v => model.SetFloat("anisotropyStrength", v));
+            DrawParamFloat(ui, model, "Rotation", "anisotropyRotation", 0f, 1, -360, 360, v => model.SetFloat("anisotropyRotation", v), degrees: true);
             DrawTextureSlot(ui, model, "Anisotropy map", "anisotropy", texturePicker, assets, navigateToAsset);
-            ui.EndNode();
-        }
+        });
     }
 
     private static void DrawParamFloat(
@@ -220,14 +217,30 @@ public static class MaterialInspectorView
         MaterialInspectorModel model,
         string label,
         string paramName,
-        float value,
+        float usual,
         double speed,
         double min,
         double max,
-        Action<float> apply)
+        Action<float> apply,
+        bool degrees = false)
     {
-        bool overridden = model.HasParent && model.HasOwnParameter(paramName);
-        DrawFloat(ui, model, label, paramName, value, speed, min, max, overridden, apply, () => model.ResetParameter(paramName));
+        // An angle is in radians in the file, and in degrees here.
+        float value = model.GetFloat(paramName, usual);
+        bool own = model.HasOwnParameter(paramName);
+        AssetFileFields.Float(
+            ui,
+            model,
+            label,
+            paramName,
+            degrees ? float.RadiansToDegrees(value) : value,
+            speed,
+            min,
+            max,
+            degrees ? "%.1f°" : "%.3f",
+            model.HasParent && own,
+            v => apply(degrees ? float.DegreesToRadians(v) : v),
+            () => model.ResetParameter(paramName),
+            own && (model.HasParent || value != usual));
     }
 
     private static void DrawFloat(
@@ -241,36 +254,42 @@ public static class MaterialInspectorView
         double max,
         bool overridden,
         Action<float> apply,
-        Action reset) =>
-        AssetFileFields.Float(ui, model, label, id, value, speed, min, max, "%.3f", overridden, apply, reset);
+        Action reset,
+        bool? changed = null) =>
+        AssetFileFields.Float(ui, model, label, id, value, speed, min, max, "%.3f", overridden, apply, reset, changed);
 
     private static void DrawColor(
         IInspectorUi ui,
         MaterialInspectorModel model,
         string label,
         string paramName,
-        Vector3 value,
-        Action<Vector3> apply) =>
-        AssetFileFields.Color(ui, model, label, paramName, value, model.HasParent && model.HasOwnParameter(paramName), apply, () => model.ResetParameter(paramName));
+        Vector3 usual,
+        Action<Vector3> apply)
+    {
+        Vector3 value = model.GetColor3(paramName, usual);
+        bool own = model.HasOwnParameter(paramName);
+        AssetFileFields.Color(ui, model, label, paramName, value, model.HasParent && own, apply, () => model.ResetParameter(paramName), own && (model.HasParent || value != usual));
+    }
 
     private static void DrawParamBool(
         IInspectorUi ui,
         MaterialInspectorModel model,
         string label,
         string paramName,
-        bool value,
         Action<bool> apply)
     {
-        bool overridden = model.HasParent && model.HasOwnParameter(paramName);
-        ui.BeginOverridden(overridden);
+        bool value = model.GetBool(paramName, false);
+        bool own = model.HasOwnParameter(paramName);
+        bool overridden = model.HasParent && own;
+        bool changed = own && (model.HasParent || value);
+        AssetFileFields.Begin(ui, overridden, changed);
         bool current = value;
         if (ui.Toggle(label, ref current, mixed: false))
         {
             apply(current);
         }
 
-        ui.EndOverridden(overridden);
-        AssetFileFields.Reset(ui, paramName, overridden, () => model.ResetParameter(paramName));
+        AssetFileFields.End(ui, paramName, overridden, () => model.ResetParameter(paramName));
     }
 
     private static void DrawTextureSlot(

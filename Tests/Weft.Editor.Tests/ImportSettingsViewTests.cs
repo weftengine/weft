@@ -45,7 +45,7 @@ public sealed class ImportSettingsViewTests
         var ui = new FakeInspectorUi();
         ImportSettingsView.DrawForm(ui, model);
 
-        Assert.Equal(1, ui.Single("toggle", "sRGB colour").Numbers[0]);
+        Assert.Equal(1, ui.Single("toggle", "sRGB color").Numbers[0]);
         DrawnWidget compression = ui.Single("combo", "Compression");
         Assert.Equal(["uastc", "none"], compression.Items);
         Assert.Equal(0, compression.Selected);
@@ -57,7 +57,7 @@ public sealed class ImportSettingsViewTests
         Assert.Equal(0.5, cutoff.Numbers[0]);
         Assert.Equal(model.Fields.Count, ui.Drawn.Count(w => w.Kind is "toggle" or "combo" or "drag" or "text"));
         Assert.Contains(ImportSettingTable.Find("image", "alphaCutoff")!.Help, ui.Tooltips);
-        Assert.Contains("Import settings", ui.Headings);
+        Assert.Contains(ui.Drawn, w => w is { Kind: "node", Text: "Import settings" });
         Assert.Empty(ui.Errors);
         Assert.DoesNotContain(ui.Drawn, w => w.Kind == "button" && w.Label.EndsWith("Reset", StringComparison.Ordinal));   // nothing differs from its default
         Assert.Equal("Re-import", model.ApplyLabel);
@@ -70,7 +70,7 @@ public sealed class ImportSettingsViewTests
         using ProjectRig rig = PngRig();
         var model = new ImportSettingsModel(rig.Project, "res://shade.png");
         var ui = new FakeInspectorUi();
-        ui.ToggleTo["sRGB colour"] = false;
+        ui.ToggleTo["sRGB color"] = false;
         ui.PickIndex["Compression"] = 1;
         ui.DragTo["Mip bias"] = [3.4];
         ImportSettingsView.DrawForm(ui, model);
@@ -192,7 +192,7 @@ public sealed class ImportSettingsViewTests
         var none = new ImportSettingsModel(rig.Project, "res://notes.txt");
         var ui = new FakeInspectorUi();
         ImportSettingsView.DrawForm(ui, none);
-        Assert.Contains(ui.Texts, t => t.StartsWith("No importer takes this file", StringComparison.Ordinal));
+        Assert.Empty(ui.Drawn);                                                                  // there is nothing to set; the information says why
         Assert.DoesNotContain(ui.Drawn, w => w.Kind == "button");
 
         File.WriteAllBytes(Path.Combine(rig.Root, "game", "shade.png"), TestAssets.Png(1));

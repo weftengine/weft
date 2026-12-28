@@ -353,7 +353,7 @@ public sealed class SkeletonInspectorView
         string[] names = [NoMask, .. skeleton.Masks.Select(m => m.Name)];
         int selected = model.Mask is { } shown ? Array.IndexOf(names, shown.Name, 1) : 0;
         int picked = ui.Combo("Shown", names[selected], names, selected);
-        ui.Tooltip("A mask is a part of the body with a name: the joints that a clip moves when it plays on that part only. The one that is shown colours the skeleton, and the boxes in the list put joints in it.");
+        ui.Tooltip("A mask is a part of the body with a name: the joints that a clip moves when it plays on that part only. The one that is shown colors the skeleton, and the boxes in the list put joints in it.");
         if (picked >= 0 && picked != selected)
         {
             model.SelectMask(picked == 0 ? null : names[picked]);

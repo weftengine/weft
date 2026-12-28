@@ -60,6 +60,12 @@ public interface IInspectorUi
     /// <summary>Like <see cref="BeginNode(string, string)"/>, and with <paramref name="defaultOpen"/> the node starts open (the person can still close it): for a few checkboxes that are what the field is.</summary>
     bool BeginNode(string id, string text, bool defaultOpen) => BeginNode(id, text);
 
+    /// <summary>Begins a part of a form under a bar with <paramref name="text"/> that folds it away. True while it is open: draw what is in it, then call <see cref="EndSection"/>.</summary>
+    bool BeginSection(string id, string text, bool defaultOpen = true) => BeginNode(id, text, defaultOpen);
+
+    /// <summary>Ends what <see cref="BeginSection"/> began, when that returned true.</summary>
+    void EndSection() => EndNode();
+
     /// <summary>A bar that is <paramref name="fraction"/> (0 to 1) full, with <paramref name="text"/> on it: how far a job has got. A widget that cannot draw one draws nothing.</summary>
     void Progress(float fraction, string text)
     {

@@ -42,8 +42,10 @@ Selecting an imported asset (`.glb`, `.gltf`, `.png`, `.jpg`, `.ktx2`, `.wav`, `
 
 ![The Max size list: none, 32, 64, 128, 256, 512, 1024, 2048](../../assets/screenshots/assets/import-maxsize.png){ width="345" }
 
-![The Inspector for weft-mark.png: a preview with its channels and mip level, then the settings sRGB colour, Normal map, Compression, Max size, Mip chain, Group, Mip bias, Channels, Keep alpha coverage and Alpha cutoff](../../assets/screenshots/assets/import-texture.png){ width="345" }
+![The Inspector for weft-mark.png: a preview with its channels and mip level, then the settings sRGB color, Normal map, Compression, Max size, Mip chain, Group, Mip bias, Channels, Keep alpha coverage and Alpha cutoff](../../assets/screenshots/assets/import-texture.png){ width="345" }
 
 A model file with animation clips plays them there: see [Looking at clips in the editor](../graphics/animation.md#looking-at-clips-in-the-editor).
 
 See [Asset import](../assets/import.md) for what each setting does.
+
+A scene, prefab, graph, skeleton, curve or script has a button at the top of the Inspector that opens it, as a double click and **Open** in its context menu do.

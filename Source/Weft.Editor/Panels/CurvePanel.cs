@@ -75,6 +75,7 @@ public sealed unsafe class CurvePanel
         if (visible)
         {
             _ui.Icons = ctx.Icons;
+            _ui.Thumbnails = ctx.Thumbnails;
             if (_model is null)
             {
                 Ui.Text("Open a curve (.wcur) in the Asset Browser to edit it.");

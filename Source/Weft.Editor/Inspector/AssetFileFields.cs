@@ -26,16 +26,16 @@ internal static class AssetFileFields
         string format,
         bool overridden,
         Action<float> apply,
-        Action reset)
+        Action reset,
+        bool? changed = null)
     {
         ui.PushId(id);
-        ui.BeginOverridden(overridden);
+        Begin(ui, overridden, changed ?? overridden);
         Span<double> values = [value];
-        bool changed = ui.Drag(label, values, speed, min, max, format, mixed: false);
+        bool edited = ui.Drag(label, values, speed, min, max, format, mixed: false);
         float number = (float)values[0];
-        Gesture(ui, model, changed, () => apply(number));
-        ui.EndOverridden(overridden);
-        Reset(ui, "reset", overridden, reset);
+        Gesture(ui, model, edited, () => apply(number));
+        End(ui, "reset", overridden, reset);
         ui.PopId();
     }
 
@@ -48,16 +48,16 @@ internal static class AssetFileFields
         Vector3 value,
         bool overridden,
         Action<Vector3> apply,
-        Action reset)
+        Action reset,
+        bool? changed = null)
     {
         ui.PushId(id);
-        ui.BeginOverridden(overridden);
+        Begin(ui, overridden, changed ?? overridden);
         Span<float> rgb = [value.X, value.Y, value.Z];
-        bool changed = ui.Color(label, rgb, mixed: false);
+        bool edited = ui.Color(label, rgb, mixed: false);
         var color = new Vector3(rgb[0], rgb[1], rgb[2]);
-        Gesture(ui, model, changed, () => apply(color));
-        ui.EndOverridden(overridden);
-        Reset(ui, "reset", overridden, reset);
+        Gesture(ui, model, edited, () => apply(color));
+        End(ui, "reset", overridden, reset);
         ui.PopId();
     }
 
@@ -70,15 +70,15 @@ internal static class AssetFileFields
         string value,
         bool overridden,
         Action<string> apply,
-        Action reset)
+        Action reset,
+        bool? changed = null)
     {
         ui.PushId(id);
-        ui.BeginOverridden(overridden);
-        bool changed = ui.TextInput(label, ref value, multiline: false);
+        Begin(ui, overridden, changed ?? overridden);
+        bool edited = ui.TextInput(label, ref value, multiline: false);
         string text = value;
-        Gesture(ui, model, changed, () => apply(text));
-        ui.EndOverridden(overridden);
-        Reset(ui, "reset", overridden, reset);
+        Gesture(ui, model, edited, () => apply(text));
+        End(ui, "reset", overridden, reset);
         ui.PopId();
     }
 
@@ -104,9 +104,9 @@ internal static class AssetFileFields
         string? detail = resolved is not null ? resolved : (broken ? $"Missing: {reference}" : null);
         var view = new AssetFieldView(text, detail, broken, Mixed: false, CanShow: resolved is not null);
 
-        ui.BeginOverridden(overridden);
+        Begin(ui, overridden, overridden);
         AssetFieldResult result = ui.AssetReference(label, view, picker);
-        ui.EndOverridden(overridden);
+        End(ui, label, overridden, resetRef);
 
         switch (result.Action)
         {
@@ -121,13 +121,28 @@ internal static class AssetFileFields
                 navigateToAsset?.Invoke(resolved);
                 break;
         }
-
-        Reset(ui, label, overridden, resetRef);
     }
 
-    /// <summary>The context menu entry of a field that overrides its parent's value. <paramref name="id"/> keeps the menu apart from those of the other fields: menus with the same id are one popup, with an entry of each.</summary>
-    public static void Reset(IInspectorUi ui, string id, bool overridden, Action reset)
+    /// <summary>Begins a field: with the mark of one that overrides its parent's value, and with an arrow that puts it back when it has been <paramref name="changed"/>.</summary>
+    public static void Begin(IInspectorUi ui, bool overridden, bool changed)
     {
+        ui.BeginResettable(changed);
+        ui.BeginOverridden(overridden);
+    }
+
+    /// <summary>
+    /// Ends a field: <paramref name="reset"/> is called when its arrow was pressed, or <i>Reset to inherited</i> chosen in the menu of one that overrides its parent's value. <paramref name="id"/> keeps the menu apart from those of the
+    /// other fields: menus with the same id are one popup, with an entry of each.
+    /// </summary>
+    public static void End(IInspectorUi ui, string id, bool overridden, Action reset)
+    {
+        ui.EndOverridden(overridden);
+        if (ui.EndResettable())
+        {
+            reset();
+            return;
+        }
+
         if (!overridden)
         {
             return;

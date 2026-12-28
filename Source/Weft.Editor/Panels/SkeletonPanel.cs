@@ -91,6 +91,7 @@ public sealed unsafe class SkeletonPanel
         if (visible)
         {
             _ui.Icons = ctx.Icons;
+            _ui.Thumbnails = ctx.Thumbnails;
             if (_model is null)
             {
                 Ui.Text("Open a skeleton (.wskl) in the Asset Browser to edit it. New skeleton from this model, in the menu of a model, makes one.");

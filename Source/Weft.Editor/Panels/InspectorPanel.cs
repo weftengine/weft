@@ -97,6 +97,7 @@ public sealed unsafe class InspectorPanel
         }
 
         _ui.Icons = ctx.Icons;
+        _ui.Thumbnails = ctx.Thumbnails;
 
         // One row: the icon, the name and the number of the entity.
         IconUi.Inline(ctx.Icons, IconCatalog.ForEntity(world, entity), field: true);

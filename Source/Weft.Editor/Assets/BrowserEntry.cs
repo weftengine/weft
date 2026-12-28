@@ -144,6 +144,21 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
     /// <summary>The row is a text source people write in an editor of their choice (a script, a Slang shader, an XML, UI or style sheet file, a particle effect, a terrain), which a double click opens in the system's default application for it.</summary>
     public bool IsTextSource => Format is { } format && s_textSources.Contains(format);
 
+    /// <summary>What opening the row does (<see cref="AssetBrowserModel.Open"/>), for a button or a menu that does it; null for a file there is nothing to open with.</summary>
+    public string? OpenLabel =>
+        IsFolder ? "Open folder"
+        : IsScene ? "Open scene"
+        : IsPrefab ? "Open prefab"
+        : IsVisualShader ? "Open in Visual Shader Editor"
+        : IsAnimationGraph ? "Open in Animation Graph Editor"
+        : IsSkeleton ? "Open in Skeleton Editor"
+        : IsCurve ? "Open in Curve Editor"
+        : IsTextSource ? "Open in its default application"
+        : null;
+
+    /// <summary>Opening the row takes the place of the scene that is being edited, which cannot be while the game runs.</summary>
+    public bool OpensInPlaceOfTheScene => IsScene || IsPrefab;
+
     private static readonly AssetFormat[] s_textSources = [AssetFormats.Luau, AssetFormats.Slang, AssetFormats.XmlData, AssetFormats.Rml, AssetFormats.Rcss, AssetFormats.Effect, AssetFormats.Terrain];
 
     /// <summary>The picture of a file with <paramref name="format"/>, or of one no format knows (<paramref name="format"/> null).</summary>

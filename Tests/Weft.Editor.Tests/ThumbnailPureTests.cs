@@ -153,6 +153,30 @@ public sealed class ThumbnailPureTests
     }
 
     [Fact]
+    public void ABallIsFramedByItselfAndNotByTheCornersOfItsBox()
+    {
+        var center = new Vector3(5f, 0f, 0f);
+        var ball = new ModelData
+        {
+            Name = "ball",
+            Meshes = [ProceduralMeshes.Sphere("ball", 1f, 48, 24, 0)],
+            Instances = [new MeshInstance(0, Matrix4x4.CreateScale(2f) * Matrix4x4.CreateTranslation(5f, 0f, 0f))],
+            Materials = [],
+            Textures = [],
+            Lights = [],
+            BoundsMin = center - new Vector3(2f),
+            BoundsMax = center + new Vector3(2f),
+        };
+        ThumbnailView box = ThumbnailFraming.For(ball.BoundsMin, ball.BoundsMax);
+
+        ThumbnailView view = ThumbnailFraming.For(ball, ball.BoundsMin, ball.BoundsMax);
+        Assert.Equal(2f, view.Radius, 1e-3f);
+        Assert.Equal(center, view.Center);
+        Assert.True(Vector3.Distance(view.Position, center) < Vector3.Distance(box.Position, center));
+        Assert.True(view.Near < Vector3.Distance(view.Position, center) - 2f);
+    }
+
+    [Fact]
     public void ABoxThatIsEmptyFlatOrNotANumberStillGetsASensibleCamera()
     {
         foreach ((Vector3 min, Vector3 max) in new[]

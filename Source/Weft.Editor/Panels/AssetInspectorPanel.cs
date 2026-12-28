@@ -41,12 +41,12 @@ public sealed unsafe class AssetInspectorPanel
     {
         EditorProject project = ctx.Project;
         _ui.Icons = ctx.Icons;
+        _ui.Thumbnails = ctx.Thumbnails;
         BrowserEntry? row = project.Browser.Entries.FirstOrDefault(e => e.Path == path);
         DrawHeader(ctx, path, row);
         Ui.Separator();
         if (row is { IsFolder: true })
         {
-            Ui.Text("A folder.");
             return;
         }
 
@@ -70,21 +70,17 @@ public sealed unsafe class AssetInspectorPanel
 
             _materialModel.Update();
             ImGui.PushTextWrapPos(0f);
-            DrawPreview(ctx, path, row);
-            if (!_materialModel.Shader.IsEmpty && _materialModel.Shader.HasPath && AssetFormats.VisualShader.Matches(_materialModel.Shader.Path))
+            if (ctx.MaterialPreview is { } preview && _materialModel.LoadProblem is null)
             {
-                EditorTheme.PushAccentButton();
-                bool btnBold = EditorFonts.PushBold();
-                if (IconUi.Button(ctx.Icons, IconId.OpenExternal, "Edit Visual Shader", new Vector2(-1f, Gui.Scaled(28f))))
-                {
-                    ctx.OpenMaterialGraph?.Invoke(_materialModel.Shader.Path);
-                }
-
-                EditorFonts.Pop(btnBold);
-                EditorTheme.PopAccentButton();
+                preview.Update(ctx, project, _materialModel);
+                ShapePreviewView.Draw(ctx, preview, new Vector2(MathF.Max(64f, Gui.Available.X), Gui.Scaled(240f)));
             }
 
-            Ui.Separator();
+            if (!_materialModel.Shader.IsEmpty && _materialModel.Shader.HasPath && AssetFormats.VisualShader.Matches(_materialModel.Shader.Path) && OpenButton(ctx, "Edit Visual Shader"))
+            {
+                ctx.OpenMaterialGraph?.Invoke(_materialModel.Shader.Path);
+            }
+
             MaterialInspectorView.Draw(_ui, _materialModel, project.Catalog, project.Session.World.Assets, target => project.Browser.Select([target]));
             ImGui.PopTextWrapPos();
             return;
@@ -105,52 +101,13 @@ public sealed unsafe class AssetInspectorPanel
             return;
         }
 
-        if (AssetFormats.VisualShader.Matches(path))
+        if (row?.OpenLabel is { } open && OpenButton(ctx, open, enabled: !row.OpensInPlaceOfTheScene || !project.IsPlaying))
         {
-            ImGui.PushTextWrapPos(0f);
-            EditorTheme.PushAccentButton();
-            bool btnBold = EditorFonts.PushBold();
-            if (IconUi.Button(ctx.Icons, IconId.OpenExternal, "Open in Visual Shader Editor", new Vector2(-1f, Gui.Scaled(28f))))
-            {
-                ctx.OpenMaterialGraph?.Invoke(path);
-            }
-
-            EditorFonts.Pop(btnBold);
-            EditorTheme.PopAccentButton();
-            ImGui.PopTextWrapPos();
-            return;
+            _ = project.Browser.Open(path, ctx.OpenHandlers);
         }
 
-        if (AssetFormats.AnimationGraph.Matches(path))
+        if (AssetFormats.VisualShader.Matches(path) || AssetFormats.AnimationGraph.Matches(path) || AssetFormats.Skeleton.Matches(path))
         {
-            ImGui.PushTextWrapPos(0f);
-            EditorTheme.PushAccentButton();
-            bool btnBold = EditorFonts.PushBold();
-            if (IconUi.Button(ctx.Icons, IconId.OpenExternal, "Open in Animation Graph Editor", new Vector2(-1f, Gui.Scaled(28f))))
-            {
-                ctx.OpenAnimationGraph?.Invoke(path);
-            }
-
-            EditorFonts.Pop(btnBold);
-            EditorTheme.PopAccentButton();
-            ImGui.PopTextWrapPos();
-            return;
-        }
-
-        if (AssetFormats.Skeleton.Matches(path))
-        {
-            ImGui.PushTextWrapPos(0f);
-            Ui.TextColored(EditorTheme.TextMutedColor.ToVector4(), "The joints that models have in common, with their sockets and masks.");
-            EditorTheme.PushAccentButton();
-            bool btnBold = EditorFonts.PushBold();
-            if (IconUi.Button(ctx.Icons, IconId.OpenExternal, "Open in Skeleton Editor", new Vector2(-1f, Gui.Scaled(28f))))
-            {
-                ctx.OpenSkeleton?.Invoke(path);
-            }
-
-            EditorFonts.Pop(btnBold);
-            EditorTheme.PopAccentButton();
-            ImGui.PopTextWrapPos();
             return;
         }
 
@@ -164,7 +121,7 @@ public sealed unsafe class AssetInspectorPanel
 
             _curveModel.Update();
             ImGui.PushTextWrapPos(0f);
-            DrawCurve(ctx, _curveModel);
+            DrawCurve(_curveModel);
             ImGui.PopTextWrapPos();
             return;
         }
@@ -173,9 +130,7 @@ public sealed unsafe class AssetInspectorPanel
         model.Update();
         ImGui.PushTextWrapPos(0f); // captions, messages and the information break at the edge of the panel
         DrawPreview(ctx, path, row);
-        Ui.Separator();
         ImportSettingsView.DrawForm(_ui, model);
-        Ui.Separator();
         ImportSettingsView.DrawInfo(_ui, model);
         ImGui.PopTextWrapPos();
     }
@@ -201,6 +156,19 @@ public sealed unsafe class AssetInspectorPanel
         }
 
         return _settings = _unapplied.Remove(path, out ImportSettingsModel? kept) ? kept : new ImportSettingsModel(project, path);
+    }
+
+    // The button that opens what is shown where it is edited: the one thing to do with it here, so it has the accent.
+    private static bool OpenButton(EditorContext ctx, string label, bool enabled = true)
+    {
+        ImGui.BeginDisabled(!enabled);
+        EditorTheme.PushAccentButton();
+        bool bold = EditorFonts.PushBold();
+        bool pressed = IconUi.Button(ctx.Icons, IconId.OpenExternal, label, new Vector2(-1f, Gui.Scaled(28f)));
+        EditorFonts.Pop(bold);
+        EditorTheme.PopAccentButton();
+        ImGui.EndDisabled();
+        return pressed;
     }
 
     private static void DrawHeader(EditorContext ctx, string path, BrowserEntry? row)
@@ -246,16 +214,10 @@ public sealed unsafe class AssetInspectorPanel
                 Ui.Text("Reading the model...");
                 break;
             case PreviewKind.Model when ctx.PreviewModels is { } models:
-                DrawThumbnail(models, path, ThumbnailKind.Model, row?.Icon ?? BrowserIcon.Folder, width);
-                break;
-            case PreviewKind.Material when ctx.PreviewModels is { } models:
-                DrawThumbnail(models, path, ThumbnailKind.Material, row?.Icon ?? BrowserIcon.Material, width);
+                DrawThumbnail(models, path, row?.Icon ?? BrowserIcon.Folder, width);
                 break;
             case PreviewKind.Sound when ctx.Preview is { } preview:
                 DrawSound(preview, width);
-                break;
-            default:
-                Ui.Text("No preview for this kind of file.");
                 break;
         }
     }
@@ -269,8 +231,7 @@ public sealed unsafe class AssetInspectorPanel
         }
 
         int channel = (int)preview.Channels;
-        ImGui.SetNextItemWidth(width * 0.4f);
-        if (Ui.Combo("Channels", ref channel, s_channelNames))
+        if (Ui.Combo(Gui.Field("Channels"), ref channel, s_channelNames))
         {
             preview.Channels = (PreviewChannels)channel;
         }
@@ -278,9 +239,7 @@ public sealed unsafe class AssetInspectorPanel
         if (image.Levels.Count > 1)
         {
             double[] level = [preview.Level];
-            ImGui.SameLine(0f, -1f);
-            ImGui.SetNextItemWidth(width * 0.3f);
-            if (_ui.Drag("Mip", level, 1, 0, image.Levels.Count - 1, "%.0f", mixed: false))
+            if (_ui.Drag("Mip level", level, 1, 0, image.Levels.Count - 1, "%.0f", mixed: false))
             {
                 preview.Level = (int)Math.Round(level[0]);
             }
@@ -321,8 +280,7 @@ public sealed unsafe class AssetInspectorPanel
         }
     }
 
-    // The picture of a model or a material in the middle of a dark band, and below it what there is to say when there is none.
-    private void DrawCurve(EditorContext ctx, CurveEditorModel model)
+    private void DrawCurve(CurveEditorModel model)
     {
         if (model.Curve is not { } curve)
         {
@@ -335,21 +293,13 @@ public sealed unsafe class AssetInspectorPanel
         ImGui.Dummy(Gui.V(size));
 
         CurveCanvas.DrawSmall(ImGui.GetWindowDrawList(), curve, at, size);
-        EditorTheme.PushAccentButton();
-        bool btnBold = EditorFonts.PushBold();
-        if (IconUi.Button(ctx.Icons, IconId.OpenExternal, "Open in Curve Editor", new Vector2(-1f, Gui.Scaled(28f))))
-        {
-            ctx.OpenCurve?.Invoke(model.Path);
-        }
-
-        EditorFonts.Pop(btnBold);
-        EditorTheme.PopAccentButton();
         CurveInspectorView.Describe(_ui, curve);
     }
 
-    private static void DrawThumbnail(ThumbnailService models, string path, ThumbnailKind kind, BrowserIcon icon, float width)
+    // The picture of a model in the middle of a dark band, and below it what there is to say when there is none.
+    private static void DrawThumbnail(ThumbnailService models, string path, BrowserIcon icon, float width)
     {
-        ThumbnailPicture picture = models.PictureOf(path, kind, icon);
+        ThumbnailPicture picture = models.PictureOf(path, ThumbnailKind.Model, icon);
         float side = MathF.Min(MathF.Min(width, Gui.Scaled(240f)), ThumbnailGpuSource.PreviewSize);
         Vector2 at = Gui.CursorScreen;
         ImGui.Dummy(Gui.V(new Vector2(width, side)));
@@ -361,13 +311,12 @@ public sealed unsafe class AssetInspectorPanel
             ImGui.ImDrawListAddImage(draw, new ImTextureRef { TexID = picture.Texture }, Gui.V(corner), Gui.V(corner + new Vector2(side, side)), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 }, 0xFFFFFFFF);
         }
 
-        string what = kind == ThumbnailKind.Material ? "material" : "model";
         string? note = models.StateOf(path) switch
         {
             ThumbnailState.Ready => null,
-            ThumbnailState.Failed => $"The {what} could not be drawn (the console says why).",
+            ThumbnailState.Failed => "The model could not be drawn (the console says why).",
             ThumbnailState.Empty => "The file has no mesh to draw.",
-            _ => models.GpuDisabled ? "No preview: the renderer is not available." : $"Drawing the {what}...",
+            _ => models.GpuDisabled ? "No preview: the renderer is not available." : "Drawing the model...",
         };
         if (note is not null)
         {

@@ -4,9 +4,15 @@ The editor includes built-in inspectors for materials (`.wmat`) and physics mate
 
 ## Material inspector
 
-Select a `.wmat` in the [Assets panel](assets-panel.md) to edit its shader, parent material, alpha mode, double-sided flag, PBR surface parameters, and texture slots with a live 256×256 preview sphere.
+Select a `.wmat` in the [Assets panel](assets-panel.md) to edit it in the Inspector, under a picture that follows every value while you drag it:
 
-![The material inspector: a preview sphere, then Shader, Parent, Alpha mode, Double sided, the Surface values and the texture slots](../../assets/screenshots/graphics/material-inspector-full.png){ width="345" }
+- **Look at it**: drag the picture to turn it, and pick a **Sphere**, a **Cube** or a **Plane** in its corner.
+- **Edit it**: shader, parent, alpha mode and double-sided flag under **Material**, the values of the surface, its textures, and the extra layers (clearcoat, sheen, specular and IOR, anisotropy). A bar folds its part away.
+- **Put a value back**: the arrow beside a value that was changed gives it the usual value again, or the parent's when the material has one. A name in the accent color marks a value that is not the parent's.
+
+A change is written to the file when you let go, and `Ctrl+Z` takes it back.
+
+![The material inspector: a red ball with the list Sphere in the corner of the picture, then the parts Material, Surface and Textures, and an arrow beside each value that was changed](../../assets/screenshots/graphics/material-inspector-full.png){ width="345" }
 
 See [Materials](../graphics/materials.md) for parameter details.
 

@@ -90,6 +90,15 @@ public static unsafe class Gui
         }
     }
 
+    /// <summary>Text drawn on its own, outside the layout.</summary>
+    public static void DrawText(ImDrawList* draw, Vector2 at, uint color, string text)
+    {
+        fixed (byte* bytes = Utf8.ToZeroTerminated(text))
+        {
+            ImGui.ImDrawListAddTextVec2(draw, V(at), color, bytes, null);
+        }
+    }
+
     /// <summary>A tree node; call <see cref="TreePop"/> when it returns true and has no <see cref="ImGuiTreeNodeFlags.NoTreePushOnOpen"/>.</summary>
     public static bool TreeNode(string label, ImGuiTreeNodeFlags flags)
     {

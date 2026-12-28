@@ -61,7 +61,7 @@ public sealed class ThemePreset
         var missing = MissingSurfaces().ToList();
         if (missing.Count > 0)
         {
-            throw new InvalidOperationException($"The {Name} theme gives no colour for {string.Join(", ", missing)}.");
+            throw new InvalidOperationException($"The {Name} theme gives no color for {string.Join(", ", missing)}.");
         }
 
         var colors = new ThemeColor[ThemePalette.SlotCount];

@@ -106,9 +106,7 @@ public sealed class MaterialInspectorTests
 
         MaterialInspectorView.Draw(ui, model, rig.Project.Catalog, rig.Project.Session.World.Assets);
 
-        Assert.Contains("Material", ui.Headings);
-        Assert.Contains("Surface", ui.Headings);
-        Assert.Contains("Textures", ui.Headings);
+        Assert.Equal(["Material", "Surface", "Textures", "Clearcoat", "Sheen", "Specular & IOR", "Anisotropy"], ui.Drawn.Where(w => w.Kind == "node").Select(w => w.Text));
 
         ui.DragTo["Roughness"] = [0.9];
         ui.ToggleTo["Double sided"] = true;
@@ -156,6 +154,58 @@ public sealed class MaterialInspectorTests
         MaterialInspectorView.Draw(ui, model, rig.Project.Catalog, rig.Project.Session.World.Assets);
         Assert.False(model.IsDoubleSidedOverridden);
         Assert.True(model.IsAlphaModeOverridden);
+    }
+
+    [Fact]
+    public void AValueThatIsNotTheUsualOneHasAnArrowThatPutsItBackWithoutAParentToo()
+    {
+        using ProjectRig rig = MaterialRig();
+        var model = new MaterialInspectorModel(rig.Project, "res://materials/base.wmat");
+        var ui = new FakeInspectorUi();
+        void Draw(string? press = null)
+        {
+            ui.NextFrame();
+            if (press is not null)
+            {
+                ui.ArrowOn.Add(press);
+            }
+
+            MaterialInspectorView.Draw(ui, model, rig.Project.Catalog, rig.Project.Session.World.Assets);
+        }
+
+        Draw();
+        Assert.Equal(["baseColor", "roughness"], ui.Arrows);                                              // the alpha of the colour is 1, as usual
+        Assert.Empty(ui.ContextMenus);                                                                    // "Reset to inherited" is for a material with a parent
+
+        Draw(press: "roughness");
+        Assert.False(model.HasOwnParameter("roughness"));
+        Assert.Equal(0.5f, model.GetFloat("roughness", 0.5f));
+
+        model.SetColor("baseColor", new Vector4(0.2f, 0.4f, 0.6f, 0.5f));
+        Draw(press: "baseColor");
+        Assert.Equal(new Vector4(1f, 1f, 1f, 0.5f), model.GetColor4("baseColor", Vector4.Zero));
+        Draw(press: "baseColor_alpha");
+        Assert.False(model.HasOwnParameter("baseColor"));
+
+        model.SetFloat("metallic", 0f);                                                                   // written down, and what it is anyway
+        Draw();
+        Assert.Empty(ui.Arrows);
+    }
+
+    [Fact]
+    public void TheRotationOfTheAnisotropyIsInDegrees()
+    {
+        using ProjectRig rig = MaterialRig();
+        var model = new MaterialInspectorModel(rig.Project, "res://materials/base.wmat");
+        var ui = new FakeInspectorUi();
+        ui.DragTo["Rotation"] = [90];
+
+        MaterialInspectorView.Draw(ui, model, rig.Project.Catalog, rig.Project.Session.World.Assets);
+
+        Assert.Equal(MathF.PI / 2f, model.GetFloat("anisotropyRotation", 0f), 1e-5f);
+        ui.NextFrame();
+        MaterialInspectorView.Draw(ui, model, rig.Project.Catalog, rig.Project.Session.World.Assets);
+        Assert.Equal(90, ui.Drawn.Single(w => w.Label == "Rotation").Numbers![0], 3);
     }
 
     [Fact]

@@ -130,7 +130,7 @@ public sealed unsafe partial class AssetBrowserPanel
         {
             foreach (string line in Wrapped(row.Name, width, 2, lay.Line, fontSize: ImGui.GetFontSize(), IconUi.TextWidth))
             {
-                DrawText(draw, new Vector2(min.X + ((lay.Tile - IconUi.TextWidth(line)) * 0.5f), y), text, line);
+                Gui.DrawText(draw, new Vector2(min.X + ((lay.Tile - IconUi.TextWidth(line)) * 0.5f), y), text, line);
                 y += lay.Line;
             }
         }
@@ -442,7 +442,7 @@ public sealed unsafe partial class AssetBrowserPanel
     private void RowMenu(EditorContext ctx, AssetBrowserModel model, BrowserEntry row, bool locked)
     {
         EditorIcons? icons = ctx.Icons;
-        if ((row.IsFolder || row.IsScene) && IconUi.MenuItem(icons, row.IsFolder ? IconId.FolderOpen : IconId.Play, row.IsFolder ? "Open folder" : "Open scene", null, !locked || row.IsFolder))
+        if (row.OpenLabel is { } open && IconUi.MenuItem(icons, row.IsFolder ? IconId.FolderOpen : IconId.OpenExternal, open, null, !locked || !row.OpensInPlaceOfTheScene))
         {
             _ = model.Open(row.Path, ctx.OpenHandlers);
         }
@@ -602,7 +602,7 @@ public sealed unsafe partial class AssetBrowserPanel
         if (extension.Length > 0)
         {
             Vector2 text = TextSize(extension);
-            DrawText(draw, min + new Vector2((size.X - text.X) * 0.5f, (size.Y - text.Y) * 0.5f), EditorTheme.DocText, extension);
+            Gui.DrawText(draw, min + new Vector2((size.X - text.X) * 0.5f, (size.Y - text.Y) * 0.5f), EditorTheme.DocText, extension);
         }
 
         if (row.IsSubAsset)
@@ -637,18 +637,10 @@ public sealed unsafe partial class AssetBrowserPanel
 
         if (!row.IsFolder && model.HasSubAssets(row.Path))
         {
-            DrawText(draw, marker, EditorTheme.DocMarker, model.IsExpanded(row.Path) ? "-" : "+");
+            Gui.DrawText(draw, marker, EditorTheme.DocMarker, model.IsExpanded(row.Path) ? "-" : "+");
         }
 
         return over;
-    }
-
-    private static void DrawText(ImDrawList* draw, Vector2 at, uint color, string text)
-    {
-        fixed (byte* bytes = Utf8.ToZeroTerminated(text))
-        {
-            ImGui.ImDrawListAddTextVec2(draw, Gui.V(at), color, bytes, null);
-        }
     }
 
     private static Vector2 TextSize(string text)

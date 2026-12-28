@@ -412,7 +412,7 @@ internal static unsafe class AnimationNodeView
             Gui.OpenMenu("pick");
         }
 
-        picked = ImGuiInspectorUi.DrawPicker(picker) ?? picked;
+        picked = AssetPictures.DrawPicker(picker, ctx.Icons, ctx.Thumbnails) ?? picked;
         Gui.PopId();
         return picked;
     }

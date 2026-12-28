@@ -21,6 +21,9 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     /// <summary>The editor's icons for the buttons and menus; null (tests, no GPU) for text alone.</summary>
     public EditorIcons? Icons { get; set; }
 
+    /// <summary>The thumbnails of the project's assets, for the fields that hold one; null (tests, no GPU) for the icon of the kind of file.</summary>
+    public Thumbnails.ThumbnailService? Thumbnails { get; set; }
+
     /// <inheritdoc />
     public bool ItemActive => _active;
 
@@ -116,6 +119,14 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     public bool BeginNode(string id, string text, bool defaultOpen) => Gui.TreeNode($"{text}###{id}", defaultOpen ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None);
 
     /// <inheritdoc />
+    public bool BeginSection(string id, string text, bool defaultOpen) => EditorUi.Section($"{text}###{id}", defaultOpen);
+
+    /// <inheritdoc />
+    public void EndSection()
+    {
+    }
+
+    /// <inheritdoc />
     public void Progress(float fraction, string text) => Ui.ProgressBar(Math.Clamp(fraction, 0f, 1f), new System.Numerics.Vector2(-1f, 0f), text);
 
     /// <inheritdoc />
@@ -179,10 +190,10 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         AssetFieldResult result = default;
         float width = ReferenceWidth(label, !view.Empty);
         IconId icon = view.FilePath is { } file ? IconCatalog.ForPath(file) : view.Broken ? IconId.Warning : IconId.Document;
-        bool open = ReferenceButton(icon, view.ShownText, view.Empty || view.Mixed, view.Broken, width);
+        bool open = ReferenceButton(icon, view.ShownText, view.Empty || view.Mixed, view.Broken, width, view.FilePath);
         if (view.Detail is { } detail)
         {
-            Gui.Tooltip(detail);
+            AssetPictures.Tooltip(Thumbnails, view.FilePath, detail);
         }
 
         if (open)
@@ -211,7 +222,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
             Gui.EndPopup();
         }
 
-        if (DrawPicker(picker) is { } picked)
+        if (AssetPictures.DrawPicker(picker, Icons, Thumbnails) is { } picked)
         {
             result = new AssetFieldResult(AssetFieldAction.Pick, picked);
         }
@@ -340,7 +351,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     /// The face of a reference field: a box as high as a field and <paramref name="width"/> wide with the picture of what it holds and its name (cut with an ellipsis, grey when <paramref name="empty"/>, red when
     /// <paramref name="broken"/>). True when it was clicked.
     /// </summary>
-    private bool ReferenceButton(IconId icon, string text, bool empty, bool broken, float width)
+    private bool ReferenceButton(IconId icon, string text, bool empty, bool broken, float width, string? path = null)
     {
         ImGuiStyle* style = ImGui.GetStyle();
         float points = IconUi.TextPoints;
@@ -359,9 +370,15 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         ImGui.PopStyleVar(1);
         if (pictured)
         {
-            IconPicture picture = IconUi.Pick(Icons, icon, points);
-            System.Numerics.Vector2 size = Gui.N(ImGui.GetItemRectSize());
-            IconUi.Draw(ImGui.GetWindowDrawList(), picture, new System.Numerics.Vector2(at.X + style->FramePadding.X, at.Y + ((size.Y - points) * 0.5f)), points, IconUi.TintOf(icon));
+            // The asset itself when it has a picture, a little larger than the icon that is there otherwise.
+            ImDrawList* draw = ImGui.GetWindowDrawList();
+            float height = ImGui.GetItemRectSize().Y;
+            float grown = MathF.Floor((height - points) * 0.5f) - 1f;
+            var min = new System.Numerics.Vector2(at.X + style->FramePadding.X, at.Y + ((height - points) * 0.5f));
+            if (path is null || !AssetPictures.Draw(draw, Thumbnails, path, min - new System.Numerics.Vector2(grown * 2f, grown), points + (grown * 2f)))
+            {
+                IconUi.Draw(draw, IconUi.Pick(Icons, icon, points), min, points, IconUi.TintOf(icon));
+            }
         }
 
         return pressed;
@@ -378,77 +395,6 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         Gui.SameLine(0f);
         bool pressed = EditorUi.ToolButton(Icons, IconId.Close, "clear", "Clear", tint: EditorTheme.TextMuted);
         return pressed;
-    }
-
-    /// <summary>The popup <c>pick</c> of an asset field, when it is open: a filter box and the files that match, drawn through a clipper so that only the rows on the screen cost anything. Returns the path chosen this frame.</summary>
-    internal static string? DrawPicker(AssetPicker picker)
-    {
-        if (!Gui.BeginPopup("pick"))
-        {
-            return null;
-        }
-
-        string? picked = null;
-        Ui.Text($"Pick {Plural.A(picker.Label.ToLowerInvariant())}");
-        ImGui.SetNextItemWidth(Gui.Scaled(420));
-        string filter = picker.Filter;
-        if (Gui.SearchField("##filter", ref filter))
-        {
-            picker.Filter = filter;
-        }
-
-        IReadOnlyList<CatalogEntry> results = picker.Results;
-        if (picker.Loading)
-        {
-            Ui.Text("Listing the assets...");
-        }
-        else if (results.Count == 0)
-        {
-            Ui.Text(picker.Filter.Length == 0 ? $"The game has no {picker.Label.ToLowerInvariant()}{(picker.Noun == "file" ? " files" : "s")}." : "Nothing matches.");
-        }
-        else
-        {
-            Ui.Text(picker.Truncated ? $"{Plural.Of(results.Count, picker.Noun)} (the list is cut short: the project has too many)" : Plural.Of(results.Count, picker.Noun));
-        }
-
-        if (Gui.BeginChild("##list", Gui.Scaled(420, 260)))
-        {
-            ImGuiListClipper* clipper = ImGui.ImGuiListClipperImGuiListClipper();
-            ImGui.ImGuiListClipperBegin(clipper, results.Count, -1f);
-            while (ImGui.ImGuiListClipperStep(clipper))
-            {
-                for (int i = clipper->DisplayStart; i < clipper->DisplayEnd; i++)
-                {
-                    CatalogEntry entry = results[i];
-                    string folder = VfsFolder(entry.Path);
-                    if (Gui.Selectable($"{entry.Name}   {folder}##{i}", false))
-                    {
-                        picked = entry.Path;
-                    }
-
-                    Gui.Tooltip(entry.Path);
-                }
-            }
-
-            ImGui.ImGuiListClipperEnd(clipper);
-            ImGui.ImGuiListClipperDestroy(clipper);
-        }
-
-        Gui.EndChild();
-        if (picked is not null)
-        {
-            Gui.ClosePopup();
-        }
-
-        Gui.EndPopup();
-        return picked;
-    }
-
-    private static string VfsFolder(string path)
-    {
-        path = Weft.Content.Assets.AssetPart.FileOf(path);
-        int slash = path.LastIndexOf('/');
-        return slash > 0 ? path[..slash] : "";
     }
 
     /// <inheritdoc />

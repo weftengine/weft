@@ -36,6 +36,7 @@ public sealed class EngineObjectsPanel
 
         EditorProject project = ctx.Project;
         _ui.Icons = ctx.Icons;
+        _ui.Thumbnails = ctx.Thumbnails;
         if (_for != project || _model is null)
         {
             _for = project;

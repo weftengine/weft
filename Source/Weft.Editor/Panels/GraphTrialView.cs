@@ -19,6 +19,7 @@ internal static unsafe class GraphTrialView
     public static void Draw(EditorContext ctx, ImGuiInspectorUi ui, ClipPreview preview, GraphTrial trial)
     {
         ui.Icons = ctx.Icons;
+        ui.Thumbnails = ctx.Thumbnails;
         float side = MathF.Min(Gui.Available.X, Gui.Scaled(Tallest));
         float left = (Gui.Available.X - side) * 0.5f;
         if (left > 0f)
@@ -108,7 +109,7 @@ internal static unsafe class GraphTrialView
             Gui.OpenMenu("pick");
         }
 
-        trial.ActionClip = ImGuiInspectorUi.DrawPicker(picker) ?? picked ?? trial.ActionClip;
+        trial.ActionClip = AssetPictures.DrawPicker(picker, ctx.Icons, ctx.Thumbnails) ?? picked ?? trial.ActionClip;
         ImGui.SameLine(0f, gap);
         bool plays = trial.PlayingAction is not null;
         ImGui.BeginDisabled(!plays && trial.ActionClip.Length == 0);

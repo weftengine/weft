@@ -121,19 +121,12 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
 
     private ThumbnailRequest PrepareMaterial(VirtualFileSystem files, string[] roots, string path)
     {
-        AssetDatabase? assets = _project.Session.World.Assets;
         ResolvedMaterial resolved;
-        var textures = new List<(string Slot, string Path)>();
+        MaterialFiles from;
         try
         {
-            resolved = MaterialAsset.Load(files, path).Resolve(assets ?? throw new ContentException("The game has no asset database."), path);
-            foreach (MaterialTextureSlot slot in MaterialMapper.TextureSlots)
-            {
-                if (resolved.Texture(slot.Name) is { } texture && assets.Resolve(texture.Ref) is { } texturePath && files.FileExists(texturePath))
-                {
-                    textures.Add((slot.Name, texturePath));
-                }
-            }
+            resolved = MaterialAsset.Load(files, path).Resolve(_project.Session.World.Assets ?? throw new ContentException("The game has no asset database."), path);
+            from = FilesOf(files, resolved);
         }
         catch (Exception e) when (e is ContentException or IOException or VfsException or UnauthorizedAccessException)
         {
@@ -149,13 +142,35 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
             parts.Append('|').Append(KeyOf("parent", files, document)).Append('#').Append(HashOf(files, document));
         }
 
-        foreach ((string slot, string texturePath) in textures)
+        string key = Hashed(parts.Append('|').Append(from.Key).ToString());
+        TextureCaps caps = _caps;
+        string name = VfsPath.FileName(path);
+        return new ThumbnailRequest(key, token => new ThumbnailPayload { Model = MaterialPreviewModel.Build(resolved, name, LoadTextures(files, roots, from.Textures, caps, token)), Shader = from.Shader?.Source is null ? null : from.Shader });
+    }
+
+    /// <summary>What a picture of a material is made from besides its numbers.</summary>
+    /// <param name="Key">Tells these files, as they are now, from others.</param>
+    /// <param name="Textures">The files of its textures and of those its shader names, by slot.</param>
+    /// <param name="Shader">Its custom shader, or null.</param>
+    internal sealed record MaterialFiles(string Key, IReadOnlyList<(string Slot, string Path)> Textures, MaterialShader? Shader);
+
+    /// <summary>The files that a picture of <paramref name="material"/> is made from.</summary>
+    internal MaterialFiles FilesOf(VirtualFileSystem files, ResolvedMaterial material)
+    {
+        AssetDatabase? assets = _project.Session.World.Assets;
+        var textures = new List<(string Slot, string Path)>();
+        var parts = new StringBuilder();
+        foreach (MaterialTextureSlot slot in MaterialMapper.TextureSlots)
         {
-            parts.Append('|').Append(slot).Append('=').Append(KeyOf("texture", files, texturePath));
+            if (material.Texture(slot.Name) is { } texture && assets?.Resolve(texture.Ref) is { } texturePath && files.FileExists(texturePath))
+            {
+                textures.Add((slot.Name, texturePath));
+                parts.Append('|').Append(slot.Name).Append('=').Append(KeyOf("texture", files, texturePath));
+            }
         }
 
-        // The material's custom shader: the thumbnail is of what the shader makes of it, so the key is of every file it is made from (the shader's contents, and the files of the textures its graph names).
-        MaterialShader? shader = MaterialShader.Resolve(files, assets, resolved);
+        // The material's custom shader: the picture is of what the shader makes of it, so the key is of every file it is made from (the shader's contents, and the files of the textures its graph names).
+        MaterialShader? shader = assets is null ? null : MaterialShader.Resolve(files, assets, material);
         if (shader is not null)
         {
             parts.Append("|shader=").Append(KeyOf("shader", files, shader.Path)).Append('#').Append(HashOf(files, shader.Path));
@@ -170,11 +185,10 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
             }
         }
 
-        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(parts.ToString())))[..24];
-        TextureCaps caps = _caps;
-        string name = VfsPath.FileName(path);
-        return new ThumbnailRequest(key, token => new ThumbnailPayload { Model = LoadMaterial(files, roots, resolved, name, textures, caps, token), Shader = shader?.Source is null ? null : shader });
+        return new MaterialFiles(Hashed(parts.ToString()), textures, shader);
     }
+
+    private static string Hashed(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..24];
 
     // ---- Keys ----------------------------------------------------------------------------------------------------------------------------
 
@@ -378,7 +392,8 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
         return WithSmallTextures(model);
     }
 
-    internal static ModelData LoadMaterial(VirtualFileSystem files, string[] roots, ResolvedMaterial material, string name, List<(string Slot, string Path)> paths, TextureCaps caps, CancellationToken token)
+    /// <summary>Reads the textures of a material, by slot. One that does not load is left out: the picture is made without it, and says what the rest of the material looks like.</summary>
+    internal static Dictionary<string, TextureData> LoadTextures(VirtualFileSystem files, string[] roots, IReadOnlyList<(string Slot, string Path)> paths, TextureCaps caps, CancellationToken token)
     {
         ContentLoader loader = NewLoader(files, roots);
         var textures = new Dictionary<string, TextureData>(StringComparer.Ordinal);
@@ -391,12 +406,11 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
             }
             catch (Exception e) when (e is ContentException or IOException or VfsException or FormatException)
             {
-                // A texture that does not load is left out: the sphere is drawn without it, and the thumbnail says what the rest of the material looks like.
             }
         }
 
         token.ThrowIfCancellationRequested();
-        return MaterialPreviewModel.Build(material, name, textures);
+        return textures;
     }
 
     /// <summary>The model with the top mip levels of its big textures left out: a thumbnail is 128 pixels wide, and a four-thousand-pixel texture would stall the upload and take the GPU's memory for nothing.</summary>

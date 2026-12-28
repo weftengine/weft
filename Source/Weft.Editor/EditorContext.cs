@@ -63,6 +63,9 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
     /// <summary>The model that the Animation Graph Editor tries its graph on; null in tests that make a context without the app. Made with the project and disposed before it closes.</summary>
     public Preview.ClipPreview? GraphPreview { get; set; }
 
+    /// <summary>The material that the Inspector shows, drawn on a shape; null in tests that make a context without the app. Made with the project and disposed before it closes.</summary>
+    public Preview.MaterialPreview? MaterialPreview { get; set; }
+
     /// <summary>The models of the preview, drawn larger than the asset browser's thumbnails (<see cref="Thumbnails.ThumbnailGpuSource.PreviewSize"/>) by a service of their own; null in tests that make a context without the app.</summary>
     public Thumbnails.ThumbnailService? PreviewModels { get; set; }
 

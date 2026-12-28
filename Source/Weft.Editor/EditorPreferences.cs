@@ -265,8 +265,8 @@ public sealed class EditorPreferences
         _store.Define(SettingDef.OfBool(DebugWaitKey, false, help: "Play waits for a debugger to attach before the game's scripts start."));
         _store.Define(SettingDef.OfBool(GraphMinimapKey, false, help: "Draws a minimap in the node graph editors."));
         _store.Define(SettingDef.OfNumber(UiScaleKey, 1, min: 0.5, max: 3, help: "The scale of the interface."));
-        _store.Define(SettingDef.OfString(ThemeKey, ThemePreset.Dark.Name, help: "The editor's colours: Dark, Slate or Light."));
-        _store.Define(SettingDef.OfString(AccentKey, ThemePreset.DefaultAccent.ToHex(), help: "The accent colour, as #RRGGBB."));
+        _store.Define(SettingDef.OfString(ThemeKey, ThemePreset.Dark.Name, help: "The editor's colors: Dark, Slate or Light."));
+        _store.Define(SettingDef.OfString(AccentKey, ThemePreset.DefaultAccent.ToHex(), help: "The accent color, as #RRGGBB."));
         for (int i = 0; i < MaxRecent; i++)
         {
             _store.Define(SettingDef.OfString(RecentKey(i), ""));

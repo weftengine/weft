@@ -72,7 +72,7 @@ public sealed unsafe partial class SettingsWindow
             Gui.OpenMenu(CustomPopup);
         }
 
-        Gui.Tooltip("Custom accent: pick any colour.");
+        Gui.Tooltip("Custom accent: pick any color.");
         DrawCustomPicker(chosen);
 
         ThemePalette palette = EditorTheme.Palette;

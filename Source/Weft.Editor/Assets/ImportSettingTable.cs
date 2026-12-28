@@ -222,8 +222,8 @@ public static class ImportSettingTable
     /// <summary>Every setting a person sets, of every importer.</summary>
     public static readonly IReadOnlyList<ImportSettingDef> All =
     [
-        new("image", "srgb", ImportSettingKind.Bool, "true", "sRGB colour", "The colours are sRGB (colour maps). Turn it off for data that is linear: roughness, masks, and normal maps (a normal map is linear whatever this says)."),
-        new("image", "normalMap", ImportSettingKind.Bool, "false", "Normal map", "The image is a normal map: it is linear whatever sRGB colour says, and is compressed with the slower, more accurate encoder level and never with RDO, so that normals stay accurate."),
+        new("image", "srgb", ImportSettingKind.Bool, "true", "sRGB color", "The colors are sRGB (color maps). Turn it off for data that is linear: roughness, masks, and normal maps (a normal map is linear whatever this says)."),
+        new("image", "normalMap", ImportSettingKind.Bool, "false", "Normal map", "The image is a normal map: it is linear whatever sRGB color says, and is compressed with the slower, more accurate encoder level and never with RDO, so that normals stay accurate."),
         new("image", "compression", ImportSettingKind.Choice, "uastc", "Compression", "uastc stores GPU-compressed blocks (transcoded to BC7 or ASTC when loaded, RGBA8 where the GPU has neither); none stores RGBA8: bigger, exact. A .ktx2 source keeps the payload it has.")
         {
             Choices = ["uastc", "none"],
@@ -247,7 +247,7 @@ public static class ImportSettingTable
             Min = -8,
             Max = 8,
         },
-        new("image", "channels", ImportSettingKind.Choice, "rgba", "Channels", "rgba keeps colour and alpha. r says the texture is a mask read from its red channel only (linear whatever sRGB colour says), so that a cooked game may keep one channel. Kept in the texture file.")
+        new("image", "channels", ImportSettingKind.Choice, "rgba", "Channels", "rgba keeps color and alpha. r says the texture is a mask read from its red channel only (linear whatever sRGB color says), so that a cooked game may keep one channel. Kept in the texture file.")
         {
             Choices = ["rgba", "r"],
         },

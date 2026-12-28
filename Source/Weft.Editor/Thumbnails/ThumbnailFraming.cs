@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using Weft.Content;
 using Weft.Rendering;
 
 namespace Weft.Editor.Thumbnails;
@@ -78,9 +79,11 @@ public static class ThumbnailFraming
             max = new Vector3(0.5f);
         }
 
-        Vector3 center = (min + max) * 0.5f;
-        float radius = MathF.Max((max - min).Length() * 0.5f, MinRadius);
+        return Around((min + max) * 0.5f, MathF.Max((max - min).Length() * 0.5f, MinRadius), direction);
+    }
 
+    private static ThumbnailView Around(Vector3 center, float radius, Vector3 direction)
+    {
         // The sphere of the model just fits the narrower side of the picture when the camera is radius / sin(fov / 2) away, and Fill leaves a margin.
         float distance = radius / MathF.Sin(VerticalFov * 0.5f) / Fill;
         return new ThumbnailView(
@@ -89,6 +92,32 @@ public static class ThumbnailFraming
             center + (direction * distance),
             MathF.Max(distance - (radius * 1.5f), distance * 0.05f),
             (distance + (radius * 1.5f)) * 1.25f);
+    }
+
+    /// <summary>
+    /// The view of a model in the box <paramref name="min"/> to <paramref name="max"/>, as near as its vertices allow: the corners of the box of a ball, a bottle or a tree have nothing in them, and would leave it small in its picture. A model
+    /// with a skeleton is framed by its box: its skeleton moves the vertices.
+    /// </summary>
+    public static ThumbnailView For(ModelData model, Vector3 min, Vector3 max)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ThumbnailView box = For(min, max);
+        if (model.Skins.Count > 0)
+        {
+            return box;
+        }
+
+        float farthest = 0f;
+        foreach (MeshInstance instance in model.Instances)
+        {
+            foreach (ref readonly Vertex vertex in model.Meshes[instance.Mesh].Vertices.AsSpan())
+            {
+                farthest = MathF.Max(farthest, Vector3.DistanceSquared(Vector3.Transform(vertex.Position, instance.World), box.Center));
+            }
+        }
+
+        float radius = MathF.Sqrt(farthest);
+        return float.IsFinite(radius) && radius >= MinRadius && radius < box.Radius ? Around(box.Center, radius, Direction) : box;
     }
 
     private static bool IsFinite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
