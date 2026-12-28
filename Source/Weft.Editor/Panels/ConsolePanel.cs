@@ -22,11 +22,8 @@ public sealed unsafe class ConsolePanel
     private bool _focusCommand;
     private float _detailHeight;
 
-    /// <summary>The messages as the panel shows them, for the counts of the status bar; null before the console was drawn once.</summary>
-    public ConsoleModel? Model => _model;
-
-    /// <summary>Draws the panel.</summary>
-    public void Draw(EditorContext ctx)
+    /// <summary>The messages up to now, also while the panel is not drawn: the status bar counts them.</summary>
+    public ConsoleModel Follow(EditorContext ctx)
     {
         if (_model is null || !ReferenceEquals(_log, ctx.Log))
         {
@@ -34,8 +31,14 @@ public sealed unsafe class ConsolePanel
             _model = new ConsoleModel(ctx.Log);
         }
 
-        ConsoleModel model = _model;
-        _ = model.Update();
+        _ = _model.Update();
+        return _model;
+    }
+
+    /// <summary>Draws the panel.</summary>
+    public void Draw(EditorContext ctx)
+    {
+        ConsoleModel model = Follow(ctx);
         if (!Ui.Begin("Console", Gui.PanelFlags))
         {
             Ui.End();

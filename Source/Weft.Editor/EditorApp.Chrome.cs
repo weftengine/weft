@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Numerics;
@@ -384,6 +385,10 @@ public static unsafe partial class EditorApp
             if (BeginBar("##status_bar", ImGuiDir.Down, ImGui.GetFrameHeight() + Gui.Scaled(2f), EditorTheme.StatusBarBg, main))
             {
                 DrawActivity(project);
+                ConsoleModel log = _console.Follow(ctx);
+                DrawLogCount(IconId.Error, "sb_errors", log.ErrorCount, "error");
+                DrawLogCount(IconId.Warning, "sb_warnings", log.WarningCount, "warning");
+
                 float limit = ImGui.GetCursorPosX() + Gui.Scaled(20f);
 
                 // A new number every quarter of a second can be read; one for each frame cannot.
@@ -437,6 +442,21 @@ public static unsafe partial class EditorApp
             EditorUi.Muted(text);
             Gui.Tooltip(tooltip);
             return left - Gui.Scaled(16f);
+        }
+
+        // The errors or the warnings of the console, which may be behind another tab: nothing when there are none.
+        private void DrawLogCount(IconId icon, string id, int count, string noun)
+        {
+            if (count == 0)
+            {
+                return;
+            }
+
+            Gui.SameLine(Gui.Scaled(14f));
+            if (EditorUi.ToolButton(_icons, icon, id, $"{Plural.Of(count, noun)} in the console: show it", text: count > 999 ? "999+" : count.ToString(CultureInfo.InvariantCulture)))
+            {
+                ShowPanel("Console");
+            }
         }
 
         private void DrawActivity(EditorProject project)
