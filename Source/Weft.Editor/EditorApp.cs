@@ -202,6 +202,7 @@ public static unsafe partial class EditorApp
         private readonly GizmoSettings _gizmo = new();
         private readonly ImGuiKeyState _keys;
         private readonly PreferencesWindow _prefsWindow;
+        private readonly NewProjectDialog _newProject;
         private readonly List<string> _startupProblems = [];
         private (string Folder, string? Scene) _recordedScene;
         private readonly ConsolePanel _console = new();
@@ -271,6 +272,7 @@ public static unsafe partial class EditorApp
             prefs.ApplyTo(_gizmo);
             _prefsWindow = new PreferencesWindow(prefs, _keymap, _gizmo, _keys) { Icons = icons };
             _dialogFlow = new DialogFlow(dialogs, () => _projects.Current, Say, RequestProject, RequestScene, UseBuiltIn);
+            _newProject = new NewProjectDialog(dialogs, _dialogFlow.ChooseProject) { Icons = icons };
             _leave = new LeaveGate(Say, then => _dialogFlow.SaveSceneAs(then));
             _drops = new DropFlow(() => _projects.Current, _dropSurface, window.Id, Say);
             PlatformHost.FilesDropped += _drops.Handle;
@@ -905,6 +907,7 @@ public static unsafe partial class EditorApp
             {
                 DrawStart();
                 _prefsWindow.Draw();
+                _newProject.Draw();
                 DrawModals(null);
                 _dropSurface.ViewportRect = _dropSurface.AssetsRect = null;
                 _dropSurface.ModalOpen = Gui.AnyPopupOpen();
@@ -928,6 +931,7 @@ public static unsafe partial class EditorApp
             _packageDialogs.Draw(project.Browser);
             DrawPanels(frame, density, delta, now);
             _prefsWindow.Draw();
+            _newProject.Draw();
             _settings.Draw(ctx);
             _export?.Draw();
             _quickSearch.Draw(_icons);
@@ -1173,6 +1177,11 @@ public static unsafe partial class EditorApp
                 }
 
                 Ui.Separator();
+                if (IconUi.MenuItem(_icons, IconId.New, "New project..."))
+                {
+                    ShowNewProject();
+                }
+
                 if (IconUi.MenuItem(_icons, IconId.FolderOpen, "Open project...", null, dialogFree))
                 {
                     _dialogFlow.OpenProject();

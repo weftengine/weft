@@ -59,6 +59,11 @@ public static unsafe partial class EditorApp
 
             if (Gui.BeginMenu("File"))
             {
+                if (IconUi.MenuItem(_icons, IconId.New, "New project..."))
+                {
+                    ShowNewProject();
+                }
+
                 if (IconUi.MenuItem(_icons, IconId.FolderOpen, "Open project...", null, !_dialogFlow.Busy))
                 {
                     _dialogFlow.OpenProject();
@@ -87,6 +92,8 @@ public static unsafe partial class EditorApp
             Gui.EndMainMenuBar();
         }
 
+        private void ShowNewProject() => _newProject.Show(_prefs.Recent.Count > 0 ? _prefs.Recent[0] : null);
+
         private void DrawStartActions()
         {
             float side = Gui.Scaled(64f);
@@ -105,15 +112,19 @@ public static unsafe partial class EditorApp
             ImGui.Dummy(new ImVec2 { X = 0f, Y = Gui.Scaled(12f) });
 
             Vector2 size = new(Gui.Available.X, Gui.Scaled(28f));
+            EditorTheme.PushAccentButton();
+            if (IconUi.Button(_icons, IconId.New, "New project...", size))
+            {
+                ShowNewProject();
+            }
+
+            EditorTheme.PopAccentButton();
             Gui.Disabled(_dialogFlow.Busy, () =>
             {
-                EditorTheme.PushAccentButton();
                 if (IconUi.Button(_icons, IconId.FolderOpen, "Open a project...", size))
                 {
                     _dialogFlow.OpenProject();
                 }
-
-                EditorTheme.PopAccentButton();
             });
             if (IconUi.Button(_icons, IconId.Preferences, "Preferences...", size))
             {

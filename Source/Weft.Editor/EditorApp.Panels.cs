@@ -248,6 +248,7 @@ public static unsafe partial class EditorApp
 
             yield return Command("Project settings", "Project", IconId.Settings, _settings.Show);
             yield return Command("Export the game", "Project", IconId.Export, () => _export?.Show());
+            yield return Command("New project", "File", IconId.New, ShowNewProject);
             yield return Command("Preferences", "Edit", IconId.Preferences, _prefsWindow.Show);
             yield return Command("Viewport alone", "Window", IconId.Maximize, ToggleMaximized, "view.maximize");
             foreach ((string panel, IconId icon) in s_panels)
