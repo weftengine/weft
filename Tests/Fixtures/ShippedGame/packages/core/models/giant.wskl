@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The skeleton of the giant, which has a cape: it swings, and stays out of the legs. The head turns half as far as the hips do. -->
+<Skeleton version="1" uid="uid://6p2s8v4k7m3xe">
+  <Joint name="Hips" position="0 1 0"/>
+  <Joint name="Cape" parent="Hips" position="0 0.3 0"/>
+  <Joint name="Chest" parent="Hips" position="0 0.5 0"/>
+  <Joint name="Head" parent="Chest" position="0 0.5 0"/>
+  <Socket name="hem" joint="Cape" position="0 -0.3 0"/>
+  <Constraint joint="Head" kind="FollowRotation" source="Hips" weight="0.5"/>
+  <Collider joint="Hips" radius="0.05" end="0 -0.5 0"/>
+  <Spring joint="Cape" frequency="2" damping="0.2" tip="0 -0.3 0"/>
+</Skeleton>

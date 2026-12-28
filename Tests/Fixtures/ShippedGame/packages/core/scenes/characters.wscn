@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Three characters with the same skeleton and the clip of a file that has no mesh: the first plays it by its Animator, a script plays it on the second (main.luau), which moves it as the clip does (RootMotion), and the third has an animation graph. The knight has a hat, on a socket of the skeleton that its import settings name. -->
+<!-- Characters with the same skeleton and the clip of a file that has no mesh: the first plays it by its Animator, a script plays it on the second (main.luau), which moves it as the clip does (RootMotion), and the third has an animation graph. The knight has a hat, on a socket of the skeleton that its import settings name. The page plays nothing: its head reaches for a place (IkGoal). -->
 <Scene version="2" uid="uid://8r2t5w9k3m6xb">
   <Entity id="1" name="knight">
     <Transform Position="-1.5 0 -10" Rotation="0 0 0 1" Scale="1 1 1"/>
@@ -19,5 +19,13 @@
     <Transform Position="1.5 0 -10" Rotation="0 0 0 1" Scale="1 1 1"/>
     <ModelRenderer Model="mod://core/models/giant.glb"/>
     <Animator Graph="mod://core/anims/walk.wagh"/>
+  </Entity>
+  <Entity id="5" name="page">
+    <Transform Position="3 0 -10" Rotation="0 0 0 1" Scale="1 1 1"/>
+    <ModelRenderer Model="mod://core/models/knight.glb"/>
+    <Entity id="6" name="reach">
+      <Transform Position="0.4 1.5 0" Rotation="0 0 0 1" Scale="1 1 1"/>
+      <IkGoal Joint="#Head"/>
+    </Entity>
   </Entity>
 </Scene>

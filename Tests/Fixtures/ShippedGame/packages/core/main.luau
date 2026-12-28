@@ -76,12 +76,29 @@ local function held(entity, wearer, joint: string)
 	local off = world:get(entity, WorldTransform).Position - (at + turn * Vector3(0, 0.1, 0))
 	assert(off:length() < 0.001, joint .. " holds what hangs from it")
 end
+-- The page bends down to a place in the scene. The giant is pulled aside, faster and faster (at one speed a cape hangs still), and its cape swings: that is in its skeleton (models/giant.wskl), which it has once the game has been imported.
+local page, reach = world:lookup("page"), world:lookup("page.reach")
+local swung = false
+local pulled = 0
+local function pull()
+	pulled += 0.01
+	local at = world:get(giant, Transform)
+	world:set(giant, Transform, { Position = at.Position + Vector3(pulled, 0, 0), Rotation = at.Rotation, Scale = at.Scale })
+	if animation:has_joint(giant, "hem") then
+		local _, hips = animation:joint_pose(giant, "Hips")
+		local _, cape = animation:joint_pose(giant, "Cape")
+		swung = swung or (hips * Vector3(0, 1, 0) - cape * Vector3(0, 1, 0)):length() > 0.01
+	end
+end
 local function ended(entity): boolean
 	local animator = world:get(entity, Animator)
 	return not animator.Playing and animator.Time > 0
 end
 world:system("Walked", { Animator }, function(entity)
-	if entity == knight and not walked and stepped and acted == 2 and ended(knight) and ended(squire) then
+	if entity == giant and not walked then
+		pull()
+	end
+	if entity == knight and not walked and stepped and acted == 2 and ended(knight) and ended(squire) and (swung or not animation:has_joint(giant, "hem")) then
 		walked = true
 		assert(animation:state(giant) == "Walk" and animation:get_flag(giant, "ready") and not animation:get_flag(giant, "go"), "the transition used the trigger")
 		assert(fs.write_text("user://animation.txt", "one walk, three characters"))
@@ -92,7 +109,10 @@ world:system("Walked", { Animator }, function(entity)
 		if animation:has_joint(knight, "crown") then
 			held(hat, knight, "crown")
 			assert(fs.write_text("user://socket.txt", "a hat on the knight's crown"))
+			assert(fs.write_text("user://swung.txt", "the giant's cape swings"))
 		end
+		assert((animation:joint_pose(page, "Head") - world:get(reach, WorldTransform).Position):length() < 0.01, "the page's head is where it reaches")
+		assert(fs.write_text("user://reached.txt", "the page reaches"))
 	end
 end, "on_update")
 
