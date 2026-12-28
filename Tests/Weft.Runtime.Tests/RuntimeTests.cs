@@ -880,16 +880,16 @@ public class CommandTests
             Environment.SetEnvironmentVariable("WEFT_PACK_KEY", before);
         }
 
-        // Every scene, prefab, animation graph, material and definition file in the pack is cooked; the manifests, the document and the scripts stay text.
+        // Every scene, prefab, animation graph, material, skeleton and definition file in the pack is cooked; the manifests, the document and the scripts stay text.
         Weft.Content.Packs.PackKey key = Weft.Content.Packs.PackKey.Parse(Hex);
         using (var packed = Weft.Content.Packs.PackSource.Open(pack, key))
         {
             var files = new Weft.Content.FileSystem.VirtualFileSystem();
             files.Mount("res://", packed);
-            string[] cooked = ["res://packages/core/scenes/start.wscn", "res://packages/core/prefabs/crate.wprf", "res://packages/core/prefabs/lid.wprf", "res://packages/core/anims/walk.wagh", "res://packages/core/data/crates.xml", "res://imported/assets.xml"];
+            string[] cooked = ["res://packages/core/scenes/start.wscn", "res://packages/core/prefabs/crate.wprf", "res://packages/core/prefabs/lid.wprf", "res://packages/core/anims/walk.wagh", "res://packages/core/models/people.wskl", "res://packages/core/data/crates.xml", "res://imported/assets.xml"];
             foreach (string path in files.EnumerateFiles("res://", recursive: true))
             {
-                bool isDocument = path.EndsWith(".wscn", StringComparison.Ordinal) || path.EndsWith(".wprf", StringComparison.Ordinal) || path.EndsWith(".wagh", StringComparison.Ordinal) || path.EndsWith(".wmat", StringComparison.Ordinal) || (path.StartsWith("res://packages/core/data/", StringComparison.Ordinal) && path.EndsWith(".xml", StringComparison.Ordinal));
+                bool isDocument = path.EndsWith(".wscn", StringComparison.Ordinal) || path.EndsWith(".wprf", StringComparison.Ordinal) || path.EndsWith(".wagh", StringComparison.Ordinal) || path.EndsWith(".wmat", StringComparison.Ordinal) || path.EndsWith(".wskl", StringComparison.Ordinal) || (path.StartsWith("res://packages/core/data/", StringComparison.Ordinal) && path.EndsWith(".xml", StringComparison.Ordinal));
                 Assert.True((isDocument || path == "res://imported/assets.xml") == Weft.Content.Xml.XmlBinary.IsBinary(files.ReadAllBytes(path)), path);
             }
 
