@@ -94,7 +94,7 @@ public sealed class ImportCollisionFormTests
 
         Assert.Contains("Collision", ui.Headings);
         DrawnWidget kind = ui.Single("combo", "Collision");
-        Assert.Equal(["none", "box", "convex_hull", "decomposed", "mesh"], kind.Items);
+        Assert.Equal(["None", "Box", "Convex hull", "Decomposed", "Mesh"], kind.Items);
         Assert.Equal(0, kind.Selected);
         Assert.DoesNotContain(ui.Drawn, w => w.Label is "Max hulls" or "Resolution" or "Max vertices per hull");
         Assert.Empty(ui.Arrows);

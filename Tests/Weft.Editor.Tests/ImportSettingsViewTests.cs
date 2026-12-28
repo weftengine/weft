@@ -47,7 +47,7 @@ public sealed class ImportSettingsViewTests
 
         Assert.Equal(1, ui.Single("toggle", "sRGB color").Numbers[0]);
         DrawnWidget compression = ui.Single("combo", "Compression");
-        Assert.Equal(["uastc", "none"], compression.Items);
+        Assert.Equal(["UASTC", "None"], compression.Items);
         Assert.Equal(0, compression.Selected);
         DrawnWidget bias = ui.Single("drag", "Mip bias");
         Assert.Equal((-8d, 8d), (bias.Min, bias.Max));

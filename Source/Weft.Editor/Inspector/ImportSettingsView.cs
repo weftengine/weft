@@ -104,7 +104,10 @@ public static class ImportSettingsView
         DrawText(ui, model);
     }
 
-    private const string CollisionHelp = "The collision shape made from the model when it is imported and stored in the model file: none (no collision), box (its bounding box), convex_hull (the smallest convex shape around it), decomposed (several convex hulls that follow a concave model: the shape a dynamic body of it has) or mesh (its triangles: static and kinematic bodies only).";
+    // A word of the file as a list shows it: "convex_hull" is "Convex hull", "uastc" is "UASTC".
+    private static string ChoiceName(string word) => word is "uastc" or "rgba" or "r" or "pcm" or "ui" ? word.ToUpperInvariant() : FieldLabels.Humanize(word);
+
+    private const string CollisionHelp = "The collision shape made from the model when it is imported and stored in the model file: none (no collision), box (its bounding box), convex hull (the smallest convex shape around it), decomposed (several convex hulls that follow a concave model: the shape a dynamic body of it has) or mesh (its triangles: static and kinematic bodies only).";
 
     // The collision shape of a model: its kind, the numbers of the kinds that have them, a reset, what is wrong, and what the last import baked.
     private static void DrawCollision(IInspectorUi ui, ImportSettingsModel model)
@@ -114,7 +117,7 @@ public static class ImportSettingsView
         ui.PushId("collision");
         int selected = ImportCollisionField.Kinds.ToList().IndexOf(collision.Kind);
         ui.BeginResettable(!collision.IsDefault);
-        int picked = ui.Combo("Collision", collision.Kind, ImportCollisionField.Kinds, selected);
+        int picked = ui.Combo("Collision", ChoiceName(collision.Kind), [.. ImportCollisionField.Kinds.Select(ChoiceName)], selected);
         ui.Tooltip(CollisionHelp);
         if (ui.EndResettable())
         {
@@ -288,7 +291,7 @@ public static class ImportSettingsView
                 break;
             case ImportSettingKind.Choice:
                 int selected = def.Choices.ToList().IndexOf(field.Text.Trim());
-                int picked = ui.Combo(def.Label, field.Text, def.Choices, selected);
+                int picked = ui.Combo(def.Label, ChoiceName(field.Text), [.. def.Choices.Select(ChoiceName)], selected);
                 changed = picked >= 0 && picked != selected;
                 next = picked >= 0 && picked < def.Choices.Count ? def.Choices[picked] : next;
                 break;
