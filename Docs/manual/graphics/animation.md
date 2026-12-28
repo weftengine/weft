@@ -51,7 +51,7 @@ local jump = animation:load("res://anims/people.glb#Jump") -- have it ready befo
 
 The `Animator` component plays a clip without a script. Its **Animation** field takes a clip of any model file: click it for the list, drop a clip on it, or drop a model file for its first clip. Leave it empty and **Clip** is the number of a clip of the character's own model.
 
-![The list Pick an animation clip: a search box, then people.glb#Walk, #Wave and #Jump of res://anims and scout.glb#Wave of res://models](../../assets/screenshots/graphics/animation-clip-picker.png){ width="437" }
+![The list Pick an animation clip: a search box, then the clips Idle, Walk, Run, Jump and Wave of res://models/hero.glb](../../assets/screenshots/graphics/animation-clip-picker.png){ width="434" }
 
 ```xml
 <Entity id="1" name="knight">
@@ -67,7 +67,7 @@ Its **Graph** field takes an [animation graph](animation-graphs.md), which then 
 
 Select a model file that has clips in the [Assets panel](../editor/assets-panel.md) and the Inspector plays them. Click a clip to see it, drag the time bar to hold a moment, and drag in the picture to turn around the character. A file without a mesh is shown on the model of the project that has the most of its joints; **Seen on** chooses another.
 
-![The Inspector for people.glb: a character in the middle of a step, a pause button and a time bar at 0.98 of 1.20 s, Loop, Speed, Seen on brute.glb, and the clips Walk, Wave and Jump with their lengths](../../assets/screenshots/graphics/animation-clip-preview.png){ width="333" }
+![The Inspector for hero.glb: a character in the middle of a step, a pause button and a time bar at 1.07 of 1.10 s, Loop, Speed, how far the clip moves, Seen on, and the clips Idle, Walk, Run, Jump and Wave with their lengths](../../assets/screenshots/graphics/animation-clip-preview.png){ width="340" }
 
 Drag a clip from the list onto a character, in the viewport or the Hierarchy, and it plays it (an `Animator` is added when it has none). Right-click a clip and choose **Copy reference** to paste its name in a script.
 
@@ -81,7 +81,7 @@ A **socket** is a named place on a joint, for a thing to sit right: in the palm 
 
 Drag an entity from the Hierarchy onto a character in the viewport. Its skeleton shows, with the joint or socket nearest to the pointer; let go, and the entity hangs from it.
 
-![The viewport while the entity sword is dragged onto the hand of a character: the lines of its skeleton, a mark on the hand, and the hint sword > mixamorig:LeftHand of knight](../../assets/screenshots/graphics/animation-attach-drop.png){ width="760" }
+![The viewport while the entity Sword is dragged from the Hierarchy onto the hand of a character: the lines of its skeleton, a mark on the hand, and the hint Sword > grip of Knight](../../assets/screenshots/graphics/animation-attach-drop.png){ width="760" }
 
 The **Joint** field of the `Attachment` component changes it: click it for the list of the sockets and joints. In a scene file it is the name after a `#`:
 
@@ -138,7 +138,7 @@ A `.wskl` file is a skeleton of its own: the joints with the pose they rest in, 
 
 Double-click a `.wskl` (or click **Open in Skeleton Editor** in the Inspector). Each change is written to the file at once, and Undo takes it back.
 
-![The Skeleton Editor: the joints as a tree with a box for each, a walking character with the upper body in orange and the socket grip on its hand, and the fields of the socket, the mask UpperBody and the clip person.glb#Walk](../../assets/screenshots/graphics/animation-skeleton-editor.png){ width="900" }
+![The Skeleton Editor: the joints as a tree with a box for each, a walking character with the upper body in orange and the socket grip on its hand, and the fields of the socket, the mask UpperBody and the clip hero.glb#Walk](../../assets/screenshots/graphics/animation-skeleton-editor.png){ width="900" }
 
 - **The picture:** click a joint or a socket to select it. Drag to turn around the character, drag with the right or middle button to move, use the wheel to come nearer. `F` looks at what is selected; click on nothing and press `F` to see everything again.
 - **Sockets:** select a joint and click **Add a socket**, then name and place it. Renaming a socket does not change what hangs from its old name. To see a thing in place, attach it in the scene: it follows while you edit.

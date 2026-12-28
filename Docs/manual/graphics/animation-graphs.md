@@ -4,7 +4,7 @@ An animation graph (`.wagh`) decides what a character plays: a script says how f
 
 ## A first graph
 
-1. In the [Assets panel](../editor/assets-panel.md), choose **+ > Animation graph**, and double-click the new file.
+1. In the [Assets panel](../editor/assets-panel.md), choose **New > Animation graph**, and double-click the new file.
 2. Click **Add a parameter** for each thing a script tells the graph.
 3. Right-click the canvas (or press `Space` or `Tab`) and add a **State Machine**. Pull its `out` to the *Pose Output*, then double-click it to go to its states.
 4. Drop the graph on a character, in the viewport or the Hierarchy. This is the **Graph** field of its `Animator`; the other fields are not used while there is one.
@@ -71,7 +71,7 @@ When several could begin, the first one does. The arrows next to a transition's 
 | **State Machine** | Plays one of its states. |
 | **Sub-graph** | Plays another `.wagh`, to use one in several graphs. Its parameters join by name: one of the same name is the same. |
 
-![The menu Add a node: a search field, Sample Clip under Clips, the blends and Action Slot under Blending, State Machine and Sub-graph under Flow, and a Comment frame here button](../../assets/screenshots/graphics/anim-add-node.png){ width="304" }
+![The menu Add a node: a search field, Sample Clip under Clips, the blends and Action Slot under Blending, State Machine and Sub-graph under Flow, and a Comment frame here button](../../assets/screenshots/graphics/anim-add-node.png){ width="292" }
 
 ### Walks in all directions
 

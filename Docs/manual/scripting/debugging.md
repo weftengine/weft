@@ -22,7 +22,7 @@ While paused at a breakpoint, the simulation and renderer freeze (showing the la
 
 Enable debugging under **Debug > Luau debugger** before pressing Play:
 
-![The Luau debugger submenu of the Debug menu: Listen for a debugger and Wait for the debugger on play (both checked), the port 4711 and the line "Will listen on port 4711 when the game plays"](../../assets/screenshots/scripting/debugger-editor-menu.png){ width="400" }
+![The Luau debugger submenu of the Debug menu: Listen for a debugger and Wait for the debugger on play (both checked), the port 4711 and the line "Will listen on port 4711 when the game plays"](../../assets/screenshots/scripting/debugger-editor-menu.png){ width="420" }
 
 *Enable **Listen for a debugger** (and optionally **Wait for the debugger on play**) before pressing Play.*
 
@@ -32,13 +32,13 @@ Enable debugging under **Debug > Luau debugger** before pressing Play:
 | **Wait for the debugger on play** | Holds startup scripts until your code editor attaches (shows **Start without waiting** and **Cancel**). |
 | **Port** | Local port (`4711` default, saved in editor preferences). |
 
-![The window shown while Play waits for a debugger: the port and the buttons Start without waiting and Cancel](../../assets/screenshots/scripting/debugger-editor-waiting.png){ width="420" }
+![The window shown while Play waits for a debugger: the port and the buttons Start without waiting and Cancel](../../assets/screenshots/scripting/debugger-editor-waiting.png){ width="500" }
 
 *Waiting dialog while Play pauses for your editor to attach.*
 
-When paused at a breakpoint, Play turns into an amber **Continue** button, the menu bar states the pause reason, and panels remain visible (read-only) so you can inspect the Hierarchy, Inspector, and Console. Click **Continue** or **Stop** (or step from your IDE) to resume.
+When paused at a breakpoint, Play turns into an amber **Continue** button, the status bar says why the game stopped, and the panels stay readable (dimmed, nothing can be edited) so you can inspect the Hierarchy, Inspector, and Console. Click **Continue** or **Stop** (or step from your IDE) to resume.
 
-![The editor stopped in the debugger: an amber Continue button, "Paused in the Luau debugger (breakpoint)" in the menu bar, the panels dimmed, and the Inspector showing the selected entity](../../assets/screenshots/scripting/debugger-editor-paused.png){ width="760" }
+![The editor stopped in the debugger: an amber Continue button in the toolbar, "Stopped in the Luau debugger (breakpoint)" in the status bar, the panels dimmed, and the Inspector with the behaviour of the selected entity](../../assets/screenshots/scripting/debugger-editor-paused.png){ width="760" }
 
 *Paused in a behaviour's `on_update`: panels stay readable while simulation is halted.*
 

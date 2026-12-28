@@ -117,17 +117,15 @@ Effects preview live in the Viewport while editing (except inside [prefab](../sc
 ![A torch and a campfire playing in the Viewport, with the torch's cone drawn as lines](../../assets/screenshots/graphics/particle-emitter-viewport.jpg){ width="720" }
 *Live Viewport preview showing the selected emitter's cone shape.*
 
-- **Preview filter:** Use the Viewport **Show** menu (or **Effects** menu) to choose **Off**, **Selected** (default; selected entities and children), or **All**.
+- **Preview filter:** Use the Viewport **Show** menu (or **Effects** menu) to choose **None**, **Of what is selected** (as it is at first: the selected entities and those under them), or **All**.
 
-![The Show list: Navigation meshes and Particle effects (preview), each with Off, Selected and All](../../assets/screenshots/editor/viewport-show-list.png){ width="215" }
+![The Show list of the Viewport with Particle effects open: None, Of what is selected and All](../../assets/screenshots/editor/viewport-show-list.png){ width="300" }
 
 - **Inspector controls:** **Restart**, **Pause/Resume** (editor-only preview state), and **Stop** (`Shift+Click` clears live particles immediately), plus live GPU particle count and effect summary.
 
-![The Inspector of a ParticleEmitter, with Restart, Pause and Stop under the Effect, a line saying how many particles are alive and one describing the effect](../../assets/screenshots/graphics/particle-emitter-inspector.png){ width="262" }
+![The Inspector of a ParticleEmitter, with Restart, Pause and Stop under the Effect, a line saying how many particles are alive and one describing the effect](../../assets/screenshots/graphics/particle-emitter-inspector.png){ width="345" }
 
 - **Creating & editing:** Use **Entity > Effects > Particle emitter** (or drag a `.wfx` into the Viewport). Double-click a `.wfx` in the Assets panel to edit in your text editor; saving hot-reloads the preview.
-
-![The Create menu open on Effects, with Particle emitter](../../assets/screenshots/editor/create-effects-menu.png){ width="520" }
 
 ## Luau scripting
 

@@ -27,6 +27,8 @@ Double-click a `.vshd` file (or click **Edit Visual Shader** in a material using
 ![The visual shader editor, a tab next to the Viewport: a canvas with Color, Sample Texture and Surface Output nodes, a preview sphere and the status "Compiles"](../../assets/screenshots/graphics/vshd-new.png){ width="900" }
 
 - Add nodes (`const.*`, `input.*`, `texture.sample`, `math.*` → `output.surface`) and connect pins.
+- A Sample Texture node shows its texture. Drop another one on it from the Assets panel to change it, and rest the pointer on it to see it larger.
+- `F` brings the selected nodes into view, or the whole graph when none is selected. It works in both graph editors.
 - Saving writes the `.vshd` and hot-reloads any materials using it. See [Custom material shaders](../graphics/custom-material-shaders.md).
 
 ## Animation graph editor (`.wagh`)

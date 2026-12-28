@@ -4,7 +4,7 @@ A **terrain** is a heightmap-based ground surface stored as a **`.wter`** docume
 
 ## Creating and sculpting in the editor
 
-Use **Create > Terrain** in the Hierarchy to write `Terrain.wter` and a flat `Terrain.heights.png` (256 m square, 257 samples, height 0) next to the scene (or in `res://` if unsaved) and spawn a `Terrain` entity. **New > Terrain** in the Assets panel creates the files without an entity. External edits to the PNG maps hot-reload when running with `--watch` ([Hot reload](../running/hot-reload.md)).
+Use **+ > Terrain** in the Hierarchy to write `Terrain.wter` and a flat `Terrain.heights.png` (256 m square, 257 samples, height 0) next to the scene (or in `res://` if unsaved) and spawn a `Terrain` entity. **New > Terrain** in the Assets panel creates the files without an entity. External edits to the PNG maps hot-reload when running with `--watch` ([Hot reload](../running/hot-reload.md)).
 
 Select a terrain entity and enable **Sculpt** in the Inspector (or the viewport toolbar terrain button). The brush draws two slope-following rings (full strength inside the inner ring, fading to zero at the outer ring):
 

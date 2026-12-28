@@ -6,7 +6,7 @@ For BSDF math and shader-pass internals, see [BSDF](../../engine/graphics/bsdf.m
 
 ## Creating and assigning a material
 
-In the [Assets panel](../editor/assets-panel.md), click **+ > Material** to create a `.wmat` file. Select it to edit it in the [Inspector](../editor/graphs.md#material-inspector), under a picture of it that you can turn.
+In the [Assets panel](../editor/assets-panel.md), click **New > Material** to create a `.wmat` file. Select it to edit it in the [Inspector](../editor/graphs.md#material-inspector), under a picture of it that you can turn.
 
 ![The material's inspector: a lit red ball, then Shader (None), Parent (None), Alpha mode, Double sided and the Surface values Base color, Alpha, Metallic, Roughness, Normal scale, Occlusion strength, Emissive, Unlit, and the texture slots](../../assets/screenshots/graphics/material-inspector-full.png){ width="345" }
 

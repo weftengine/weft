@@ -93,16 +93,16 @@ return Thud
 
 ## In the editor
 
-- **Adding**: **Add component > Physics** (*Rigidbody*, *Collider*, *Rigidbody and box collider*, *Joint*) or **Create > Physics** in Hierarchy.
+- **Adding**: **Add > Physics** (*Rigidbody*, *Collider*, *Rigidbody and box collider*, *Joint*) or **+ > Physics** in the Hierarchy.
 - **Collider Inspector**: Shows active shape fields, **Fit to model bounds** (undoable across selection), layer list, mask checkboxes (all checked = `0`; last box stays checked), `.wphy` picker, and red warnings for missing/invalid model shapes.
 - **Rigidbody Inspector**: Hides dynamic fields for Kinematic/Static, shows `GravityScale = 0` as `1`, lock checkboxes, and missing-collider errors.
-- **Viewport gizmos**: Toolbar **Colliders** menu (*Off*, *Selected* default, *All*) draws green colliders (yellow triggers) including compound children; saved in [editor preferences](../editor/index.md#preferences). **Play** simulates (Inspector read-only); **Stop** restores transforms.
+- **In the Viewport**: **Show > Colliders** (*None*, *Of what is selected* (default), *All*) draws green colliders (yellow triggers) including compound children; kept in the [editor's settings](../editor/index.md#settings). **Play** simulates (Inspector read-only); **Stop** restores transforms.
 
 ![The Inspector of a crate with a box Collider and a dynamic Rigidbody](../../assets/screenshots/physics/inspector-collider-rigidbody.png){ width="345" }
 
 *Box `Collider` and dynamic `Rigidbody` in the Inspector.*
 
-![The Inspector of a cup with a model Collider that has 12 hulls](../../assets/screenshots/physics/inspector-model-collider.png){ width="345" }
+![The Inspector of a cup with a model Collider that has 16 hulls](../../assets/screenshots/physics/inspector-model-collider.png){ width="345" }
 
 *Model `Collider` showing imported hull count.*
 

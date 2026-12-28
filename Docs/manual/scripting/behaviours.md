@@ -20,7 +20,7 @@ end
 return Spin
 ```
 
-Attach via **Add component > Behaviour**, drag the `.luau` file onto an entity in the editor, or attach from Luau:
+Attach via **Add > Behaviour** in the Inspector, drag the `.luau` file onto an entity in the editor, or attach from Luau:
 
 ```lua
 local spin = world:add_behaviour(entity, require("./spin"), { speed = 45 }) -- or "mod://mygame/spin.luau"
@@ -85,7 +85,7 @@ Turret.properties = {
 | `"int"` | 32-bit integer | Drag field / slider |
 | `"bool"` | Boolean | Checkbox |
 | `"vector"` | `Vector3` | X / Y / Z fields |
-| `"color"` | Linear RGB `Vector3` | Colour picker |
+| `"color"` | Linear RGB `Vector3` | Color picker |
 | `"entity"` | Entity ID (`0` = none) | Drag-and-drop entity slot |
 | `"asset"` | Asset handle (`asset = "model" \| "texture" \| ...`) | Asset picker |
 
@@ -97,19 +97,19 @@ Turret.properties = {
 
 ## In the editor
 
-- **Packages required:** Behaviours must live in a package (`packages/<id>/` with `mod.wmod`), not the game root. **+ > Script** outside a package prompts **Which package?** (or create one via **File > New package...**). Entry scripts in `mod.wmod` cannot be attached as behaviours.
+- **Packages required:** Behaviours must live in a package (`packages/<id>/` with `mod.wmod`), not the game root. **New > Script** outside a package prompts **Which package?** (or create one via **File > New package...**). Entry scripts in `mod.wmod` cannot be attached as behaviours.
 - **No world at top level:** The editor inspects `properties` in an isolated VM **without `world` or engine globals**. Keep top-level code to table declarations and `require`s; put `world:component(...)` and setup in `on_awake` or `on_start`.
 - **Execution:** Callbacks run only in Play mode or `Weft.Runtime`, never while editing.
 
-![The question Which package?: a script is made in the Assets panel's root folder, and the list shows the package mygame with the buttons New package and Cancel](../../assets/screenshots/editor/script-which-package.png){ width="466" }
+![The question Which package?: a script is made in the Assets panel's root folder, and the list shows the package my_game with the buttons New package and Cancel](../../assets/screenshots/editor/script-which-package.png){ width="466" }
 
-![The Add component menu of the Inspector with Behaviour at its end; its submenu lists mod://mygame/Spin.luau and mod://mygame/Turret.luau](../../assets/screenshots/scripting/add-behaviour-menu.png){ width="460" }
+![The list of the Add button with Behaviour open: the behaviours of the package my_game](../../assets/screenshots/scripting/add-behaviour-menu.png){ width="460" }
 
 ![The Inspector of the Turret behaviour: Enabled, then Combat (Damage, Mesh, Target, Tint) and Aim (Loop, Offset, Speed); the hidden debug property is not shown](../../assets/screenshots/scripting/behaviour-properties.png){ width="345" }
 
 *`Turret.properties` grouped by `category`; `hidden` fields are omitted.*
 
-![The Inspector of the ToyCar with its Transform, Model renderer and the Mygame spin component: Enabled and Speed 90](../../assets/screenshots/getting-started/first-game-behaviour.png){ width="345" }
+![The Inspector of the ToyCar with its Transform, Model renderer and the My game spin component: Enabled and Speed 90](../../assets/screenshots/getting-started/first-game-behaviour.png){ width="345" }
 
 ## Managing behaviours from Luau
 

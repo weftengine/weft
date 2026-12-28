@@ -22,7 +22,7 @@ Add `<Ragdoll/>` to a skinned `.glb` or `.gltf` model's `.wimp` sidecar and reim
 | `radiusScale` | `1` | Multiplier (`0.01`–`10`) on auto-fitted capsule radii; lower values prevent adjacent limbs from snagging. |
 | `bones` | empty | Space-separated joint names to include (up to 64). Empty enables automatic selection (up to 32). |
 
-![The import settings of the model: a Ragdoll section with the mass, the radius scale and the bones](../../assets/screenshots/physics/ragdoll-import-settings.png){ width="262" }
+![The Ragdoll part of the import settings: Make a ragdoll with the arrow that puts it back, the mass, the radius scale and the bones, and the line that says the model file has a ragdoll of 24 parts](../../assets/screenshots/physics/ragdoll-import-settings.png){ width="345" }
 
 *Ragdoll import settings in the editor.*
 

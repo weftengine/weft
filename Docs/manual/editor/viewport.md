@@ -10,7 +10,7 @@ The Viewport renders the active scene through the editor camera.
 | **Right-click + W A S D Q E** | Fly (hold **Shift** for faster movement) |
 | **Middle-click + drag** | Pan |
 | **Scroll wheel** | Zoom |
-| **F** | Frame selected entity |
+| **F** | Show the selected entity (also while the Hierarchy has the keyboard) |
 | **1 / 3 / 7** | Front / Right / Top orthographic-style snap |
 | **5** | Toggle perspective / orthographic |
 
@@ -20,25 +20,32 @@ The Viewport renders the active scene through the editor camera.
 - Press **W**, **E**, or **R** (with pointer over the Viewport) to switch between **Move**, **Rotate**, and **Scale** gizmos.
 - Dragging a gizmo axis, plane, or ring records a single undo step.
 
-## Toolbar
+Right-click an entity for a menu with **Show the selection**, Copy, Cut, Duplicate, Delete and **Create prefab**; on empty ground the menu has Paste and **Create**.
 
-![The toolbar of the Viewport, with ten numbers](../../assets/screenshots/editor/viewport-toolbar.png){ width="910" }
+## Tools
 
-1. **Tool**: Move (`W`), Rotate (`E`), or Scale (`R`).
-2. **Axes**: World or Local gizmo orientation.
-3. **Pivot**: Group transform pivot: **Center** (bounding center), **Active** (last selected), or **Individual** (each entity's own origin).
-4. **Snap**: Toggle grid/angle/scale snapping.
-5. **Snap step**: Step size for the active tool (drag or double-click to type).
-6. **Helpers**: Toggle light/camera icons and selection outlines (and the box of a selected [GiVolume](../graphics/global-illumination.md)).
-7. **Colliders**: Draw [collider outlines](../physics/rigidbody-and-colliders.md#in-the-editor) for **Off**, **Selected**, or **All**.
-8. **Show**: A list of what the Viewport draws on top of the scene: the [navigation mesh](../navigation/navigation.md#in-the-editor) and the [particle effects](../graphics/particle-effects.md#in-the-editor) that play while you edit, each as **Off**, **Selected** or **All** (the same choices as the *Navigation* and *Effects* menus).
-9. **Projection**: Perspective or Orthographic (`5`).
-10. **Camera speed**: Fly speed in metres per second.
+The tools are in the toolbar at the top of the window:
 
-When the Viewport is too narrow for the whole toolbar, it goes on in a second row instead of being cut off.
+- **Move**, **Rotate** and **Scale** (`W`, `E`, `R`).
+- **World** or **Local**: the tools go along the axes of the world, or along the entity's own.
+- **Center**, **Active** or **Individual**: several entities turn and grow around the middle of them all, around the one selected last, or each around itself.
+- **Snap** (the magnet): the tools go in steps, of the size in the field beside it. Each tool has its own.
 
-![The Show list: Navigation meshes and Particle effects (preview), each with Off, Selected and All](../../assets/screenshots/editor/viewport-show-list.png){ width="215" }
-*The Show list of the toolbar.*
+## The bar of the Viewport
+
+![The bar over the picture, its parts marked with numbers](../../assets/screenshots/editor/viewport-toolbar.png){ width="910" }
+
+1. **Camera**: perspective or orthographic, the six views along an axis, **Show the selection**, and back to where the camera started.
+2. **View**: the final picture, or one part of how it is made: lights per cluster, shadow cascades, ambient occlusion, mesh clusters, single scattering.
+3. **Show**: what is drawn over the scene: the grid, the icons of lights and cameras with the outlines of what is selected, [colliders](../physics/rigidbody-and-colliders.md#in-the-editor), [navigation meshes](../navigation/navigation.md#in-the-editor), and the [particle effects](../graphics/particle-effects.md#in-the-editor) that play while you edit.
+4. **Speed**: how fast the camera flies, in metres per second.
+5. **Viewport alone** (`F11`): hides the other panels, or shows them again.
+
+While the game plays, a button after **Show** chooses between the game's camera and the editor's.
+
+![The Show list: Grid, Icons and outlines, Colliders, Navigation meshes and Particle effects; the last three each have None, Of what is selected, and All](../../assets/screenshots/editor/viewport-show-list.png){ width="380" }
+
+A selected light shows what it reaches: the sphere of a point light, the cones of a spot light, the direction of a sun. The box of a selected [GiVolume](../graphics/global-illumination.md) is drawn too.
 
 ## View cube
 

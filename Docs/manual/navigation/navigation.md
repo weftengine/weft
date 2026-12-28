@@ -133,18 +133,14 @@ Enable `navigation.debug_draw = true` (or **Navigation** in the dev overlay) to 
 
 ## In the editor
 
-- **Creating**: **Create > Navigation** (Hierarchy) or **Add component > Navigation** for volumes, areas, obstacles, and agents.
+- **Creating**: **+ > Navigation** (Hierarchy) or **Add > Navigation** (Inspector) for volumes, areas, obstacles, and agents.
 - **Fit to model bounds**: Wraps all scene static colliders plus `AgentHeight` (undoable).
 - **Baking**: **Bake** (or **Bake N volumes** / **Navigation > Bake all volumes** / **Cancel baking**) bakes unsaved scene edits on worker threads, saves `<scene>.<volume>.wnav` + `.wimp` beside the saved scene, and sets `NavMesh` (undoable). Requires a saved scene outside prefabs and Play mode; red warning flags stale settings.
-- **Viewport display**: Toolbar **Show > Navigation** or **Navigation** menu toggles *Off*, *Selected*, or *All* (saved in preferences) for meshes and volume/area/obstacle wireframes.
+- **Viewport display**: **Show > Navigation meshes** in the bar of the Viewport, or the **Navigation** menu, chooses *None*, *Of what is selected* or *All* for meshes and volume/area/obstacle wireframes.
 
-![The Inspector of a navigation volume that has been baked: its size, Fit to model bounds, the agent and bake settings, the Nav mesh field, the Bake button and the line that says which file was saved](../../assets/screenshots/navigation/navmesh-volume-inspector.png){ width="262" }
+![The Inspector of a navigation volume that has been baked: its size, Fit to model bounds, the agent and bake settings, the Nav mesh field, the Bake button and the line that says which file was saved](../../assets/screenshots/navigation/navmesh-volume-inspector.png){ width="345" }
 
 *Baked `NavMeshVolume` in the Inspector.*
-
-![The Navigation menu: Bake all volumes, Cancel baking, and the three ways to show the meshes](../../assets/screenshots/editor/navigation-menu.png){ width="372" }
-
-*The Navigation menu.*
 
 ![The viewport from above, with the mesh of the selected volume: the floor of the atrium in blue, with holes round the pillars, the outlines of its polygons, and walkers on it](../../assets/screenshots/navigation/navmesh-viewport.jpg){ width="640" }
 

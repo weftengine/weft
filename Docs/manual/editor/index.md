@@ -9,40 +9,52 @@ dotnet run --project Source/Weft.Editor -- [game folder] [--user <folder>]     #
 
 With no game folder, the editor opens the **Start screen** listing recent projects, **Open project...**, and **New project...**.
 
-![The editor with a scene open: menu bar, play controls, Hierarchy, Viewport and its toolbar, Inspector and the bottom dock, each marked with a number](../../assets/screenshots/editor/overview.png){ width="1000" }
-*1. Menu bar · 2. Play controls · 3. Hierarchy · 4. Viewport · 5. Viewport toolbar · 6. Inspector · 7. Bottom dock (Assets, Console, Profiler, Render graph).*
+![The editor with a scene open, each part of its window marked with a number](../../assets/screenshots/editor/overview.png){ width="1000" }
 
-## Layout
+1. **Menu bar**.
+2. **Toolbar**: Save, Undo and Redo; the Move, Rotate and Scale tools with their axes, pivot and snapping; Play, Pause, Step and Stop in the middle; Search, Settings and Export at the right.
+3. **[Hierarchy](hierarchy-and-inspector.md#hierarchy)**: the entities of the scene as a tree.
+4. **[Viewport](viewport.md)**: the scene, with a bar of its own.
+5. **[Inspector](hierarchy-and-inspector.md#inspector)**: the selected entity or asset.
+6. **[Assets](assets-panel.md)**, and behind it the [Console, the Profiler and the Render graph](play-and-project.md#panels-at-the-bottom).
+7. **Status bar**: what the editor is doing, the errors and warnings in the console (click a number to go there), what is selected, where the camera is, and the frame rate.
 
-The default dock layout places the **Hierarchy** on the left, **Viewport** in the center, **Inspector** on the right, and **Assets / Console / Profiler / Render graph** at the bottom. Docked tabs can be dragged and rearranged; the layout saves automatically to `imgui.ini` in the user's local application data folder (`~/.local/share/Weft/Editor` on Linux).
+## Panels and layouts
+
+Drag the tab of a panel to put it elsewhere, beside or behind another; the editor remembers where everything is. The **Window** menu brings back a panel that is hidden, and **Window > Layout** puts all of them in one of four orders: *Default*, *Wide assets*, *Tall viewport* and *Lists on the right*. `F11` gives the whole window to the Viewport, and gives it back.
+
+## Search
+
+`Ctrl+K`, or the field at the right of the toolbar, finds anything by a part of its name: an entity to select, an asset to open, or a command of the menus to run. The arrows move through the results and Enter takes one.
+
+![The search window with the word light: All, Entities, Assets and Commands under the field, and the commands that create a spot light, a point light, a sun and a sky](../../assets/screenshots/editor/quick-search.png){ width="620" }
 
 ## Menu bar
 
 | Menu | Actions |
 | --- | --- |
-| **File** | New scene, Open scene, Save, Save as, New package, Open project, Quit |
-| **Edit** | Undo, Redo, Cut, Copy, Paste, Paste as child, Duplicate, Delete, Preferences |
-| **Entity** | Create Empty, Point light, Sun, Camera, Physics bodies/triggers, Navigation volume/area/obstacle, Effects > Particle emitter |
+| **File** | New scene, Open scene, Save, Save as, New package, New project, Open project, Open recent, Quit |
+| **Edit** | Undo, Redo, Cut, Copy, Paste, Paste as child, Duplicate, Delete, Search, Settings |
+| **Entity** | What can be added to the scene: see [the Hierarchy](hierarchy-and-inspector.md#hierarchy) |
 | **Navigation** | Bake all volumes, Cancel baking, and which navigation meshes the Viewport shows (none, the selected volumes', every volume's): see [Navigation](../navigation/navigation.md#in-the-editor) |
 | **Effects** | Restart every effect, Pause or resume the preview, and which particle effects play in the Viewport while you edit (none, the selected emitters', every emitter's): see [Particle effects](../graphics/particle-effects.md#in-the-editor) |
-| **Project** | Settings, Export |
-| **Debug** | Physics shapes, RmlUi debugger, Engine objects, Luau debugger (see [Debugging scripts](../scripting/debugging.md#in-the-editor)) |
+| **Project** | Settings of the game, Export |
+| **Window** | The panels, Viewport alone, Layout |
+| **Debug** | Physics shapes, RmlUi debugger, Engine objects, Profiling with Tracy, Luau debugger (see [Debugging scripts](../scripting/debugging.md#in-the-editor)) |
 
 New scene, Open scene (also a double click in the Assets panel), Open project, opening another graph, Quit and the window's close button first ask about what is not saved (the scene, open prefabs, graphs, the project settings), and can save it.
 
-![The Edit menu: Undo, Redo, Cut, Copy, Paste, Paste as child, Duplicate, Delete and Preferences...](../../assets/screenshots/editor/edit-menu.png){ width="330" }
-
-![The Debug menu: Physics shapes and RmlUi debugger (greyed) and Engine objects](../../assets/screenshots/editor/debug-menu.png){ width="330" }
-
 ## Shortcuts
 
-Every shortcut is a row of one table, the keymap, and can be changed in **Edit > Preferences > Keys**. The menus show the shortcut from the same table, so a label never disagrees with the key. On macOS the primary modifier is Cmd (`Cmd+Z`); everywhere else it is Ctrl.
+Every shortcut is a row of one table, the keymap, and can be changed in **Edit > Settings > Shortcuts**. The menus show the shortcut from the same table, so a label never disagrees with the key. On macOS the primary modifier is Cmd (`Cmd+Z`); everywhere else it is Ctrl.
 
 <!-- keymap:begin (checked against Keymap.Defaults by KeymapTests) -->
 | Action | Shortcut | Where |
 | --- | --- | --- |
 | Undo | Ctrl+Z | Anywhere |
 | Redo | Ctrl+Y or Ctrl+Shift+Z | Anywhere |
+| New scene | Ctrl+N | Anywhere |
+| Open scene | Ctrl+O | Anywhere |
 | Save | Ctrl+S | Anywhere |
 | Save as | Ctrl+Shift+S | Anywhere |
 | Play or stop | F5 | Anywhere |
@@ -93,21 +105,29 @@ Every shortcut is a row of one table, the keymap, and can be changed in **Edit >
 - **Typing.** While a text field is active, no shortcut fires.
 - **ImGui's own keys.** Ctrl+A (select all), Shift-click ranges, Ctrl-click and Escape in the hierarchy are multi-select, not keymap rows.
 
-## Preferences
+## Settings
 
-Open **Edit > Preferences** to configure:
-- **General**: camera fly speed, gizmo space/pivot/snap steps, viewport helpers, interface scale, [theme and accent colour](appearance.md).
-- **Keys**: rebind any editor action.
+**Edit > Settings**, or the gear in the toolbar, opens one window for the settings of the editor and those of the project, by pages. The field over the pages finds a setting by its name. An arrow beside a setting that was changed puts it back.
 
-![The Preferences window, General: the camera's fly speed, the gizmo's space, pivot and snapping steps, the viewport's helpers and game camera, and the interface scale](../../assets/screenshots/editor/preferences-general.png){ width="650" }
+- **Interface**: the [theme, the accent color](appearance.md) and the scale of the interface.
+- **Viewport**: the camera's speed, the tools' axes, pivot and snap steps, and what is drawn over the scene.
+- **Shortcuts**: the keys of every action.
+- The pages of the project (**Game**, **Start and window**, **Export**, **Import**) are the game's own file: see [Project settings](play-and-project.md#project-settings).
 
-![The Preferences window, Keys: every action with its shortcut](../../assets/screenshots/editor/preferences-keys.png){ width="650" }
+The editor's settings apply at once and are yours, for every project. Those of the project are written with **Apply**.
+
+![The Settings window: the pages at the left, and the Interface page with the theme, the accent color and the scale](../../assets/screenshots/editor/settings-interface.png){ width="760" }
+
+To change a shortcut, click its key on the **Shortcuts** page and press the new one. A key that another action has too is written in red, and its tooltip names that action.
+
+![The Settings window: its pages at the left, and on the Shortcuts page every action with its keys, by where they work](../../assets/screenshots/editor/settings-shortcuts.png){ width="760" }
 
 ## In this section
 
-- [Viewport](viewport.md): camera, selection, gizmos, snapping, view cube, material drag-and-drop.
+- [Viewport](viewport.md): camera, selection, tools, snapping, view cube, dropping materials on models.
 - [Hierarchy and Inspector](hierarchy-and-inspector.md): entity tree, components, prefabs, undo.
 - [Assets panel](assets-panel.md): packages, importing files, import settings.
 - [Materials and graphs](graphs.md): material inspector, visual shader editor, animation graph editor.
+- [Curves](curves.md): the Curve Editor.
 - [Play, diagnostics, and project](play-and-project.md): Play mode, Console, Profiler, Render graph, Project settings, Export.
-- [Appearance](appearance.md): themes and accent colours.
+- [Appearance](appearance.md): themes and accent colors.

@@ -52,12 +52,12 @@ All paths must be relative inside the game folder (no `..`, drive letters, or sc
 
 ## Editing in the editor
 
-Open **Project > Settings...** to create or edit `game.wgam` with live validation and computed defaults. Saving preserves hand-written comments and formatting, writes atomically (refusing if modified externally), and writes through symlinks. Moving an entry scene or icon does not rewrite its path automatically—update it in Project Settings.
+Open **Project > Settings...** to create or edit `game.wgam` with live validation and computed defaults. Saving preserves hand-written comments and formatting, writes atomically (refusing if modified externally), and writes through symlinks. Moving an entry scene or icon does not rewrite its path automatically: update it in the settings.
 
-![The upper part of the Project settings window: Game (name, organization, version, description, copyright), Engine, Names of an export with their defaults, Steam and Start and icon with the entry scene main.wscn](../../assets/screenshots/packages/project-settings.png){ width="635" }
+![The Game page of the Settings window: name, organization, version, description, copyright and the range of engines](../../assets/screenshots/packages/project-settings.png){ width="635" }
 
-![The lower part: the entry scene and icon fields, the window's width, height, fullscreen and resizable, the texture max size, and the Apply, Revert and Reload buttons](../../assets/screenshots/packages/project-settings-bottom.png){ width="635" }
-*Project Settings form: **Reload** re-reads `game.wgam`; **Revert** discards unsaved edits.*
+![The Start and window page: the entry scene main.wscn, the icon, and the window's width, height, fullscreen and resizable, over the buttons Apply, Revert and Reload](../../assets/screenshots/packages/project-settings-bottom.png){ width="635" }
+***Reload** re-reads `game.wgam`; **Revert** discards unsaved edits.*
 
 ## Runtime discovery and icons
 

@@ -70,7 +70,7 @@ In a visual shader, a `texture.sample` node's `texture` property sets a default 
 
 ## Visual Shader Editor
 
-Create a graph with **+ > Visual shader** (`.vshd`) in the Assets panel, then double-click it or click **Open in Visual Shader Editor** in the Inspector.
+Create a graph with **New > Visual shader** (`.vshd`) in the Assets panel, then double-click it or click **Open in Visual Shader Editor** in the Inspector.
 
 ![The Inspector for a visual shader: its name and path, and the button Open in Visual Shader Editor](../../assets/screenshots/graphics/vshd-inspector.png){ width="345" }
 
@@ -78,30 +78,31 @@ A new `.vshd` starts with **Color**, **Sample Texture**, and **Surface Output**:
 
 ![A new visual shader: the Color node linked to Surface Output, a Sample Texture node, the preview sphere and the status Compiles, 3 nodes, 1 link](../../assets/screenshots/graphics/vshd-new.png){ width="900" }
 
-- **Canvas:** Drag background to pan. Pins are colored by type and filled when linked; unlinked pins use `default.<pin>`.
+- **Canvas:** Drag the background with the middle mouse button to pan; `F` shows the selected nodes, or the whole graph. Pins are colored by type and filled when linked; unlinked pins use `default.<pin>`.
 - **Preview:** Interactive sphere, cube, or plane preview on the right; updates automatically after edits.
 - **Status bar:** Displays *Compiles* or the first error (click an error to select its node).
-- **Toolbar:** Save (`Ctrl+S`), Undo/Redo, Add node (`Space`), Frame selection, Duplicate (`Ctrl+D`), Minimap, and **View the generated code**.
+- **Toolbar:** Save (`Ctrl+S`), Undo/Redo, Add a node (`Space`), Duplicate (`Ctrl+D`), Put the selected nodes in a frame, Show the selected nodes (`F`), Map, and **View the generated code**.
 
 **Adding and linking nodes:** Press `Space`/`Tab` or right-click to search nodes, or drag a link off any pin onto empty canvas to filter compatible nodes and connect automatically:
 
-![Dragging a link off the rgb pin of Sample Texture and letting go: "Add a node for rgb", with mul typed and Multiply found under Math](../../assets/screenshots/graphics/vshd-link-drop.png){ width="300" }
+![Dragging a link off the rgb pin of Sample Texture and letting go: "Add a node for rgb", with mul typed and Multiply found under Math](../../assets/screenshots/graphics/vshd-link-drop.png){ width="293" }
 
 **Example — tint a texture:**
 
-1. Drag from `Sample Texture.rgb` onto empty space, type `mul`, and press Enter to insert **Multiply** (`a` connected).
-2. Link `Color.rgb` to `Multiply.b`, and `Multiply.result` to `Surface Output.baseColor`.
-3. Pick a tint in **Color** and press `Ctrl+S` to save and hot-reload all materials using this shader.
+1. Drop a texture on **Sample Texture** from the Assets panel, or press its button to pick one: the node shows it.
+2. Drag from `Sample Texture.rgb` onto empty space, type `mul`, and press Enter to insert **Multiply** (`a` connected).
+3. Link `Color.rgb` to `Multiply.b`, and `Multiply.result` to `Surface Output.baseColor`.
+4. Pick a tint in **Color** and press `Ctrl+S` to save and hot-reload all materials using this shader.
 
-![The graph after the steps: Color and Sample Texture both feed Multiply, whose result goes to Surface Output's baseColor](../../assets/screenshots/graphics/vshd-editor-graph.png){ width="900" }
+![The graph after the steps: Color and Sample Texture, which shows a brick texture, both feed Multiply, whose result goes to Surface Output's baseColor; the preview sphere has the bricks](../../assets/screenshots/graphics/vshd-editor-graph.png){ width="900" }
 
-**Frames:** Select nodes and click **Frame the selected nodes** to group them visually (drag title to move together, drag corner to resize, right-click to rename/delete; no effect on compiled output).
+**Frames:** Select nodes and click **Put the selected nodes in a frame** to group them visually (drag title to move together, drag corner to resize, right-click to rename/delete; no effect on compiled output).
 
 ![Color and Sample Texture inside a frame titled Frame](../../assets/screenshots/graphics/vshd-frame.png){ width="900" }
 
 **Generated code:** Click **View the generated code** to inspect or copy the Slang generated from the graph. Visual shaders save only plain XML (`.vshd`, see [File formats](../assets/formats.md)); no `.slang` file is written beside them.
 
-![The Generated code window: the Slang function evaluateMaterialGraph, with n_tex_rgb multiplied by n_color_rgb and written to output.baseColor](../../assets/screenshots/graphics/vshd-generated-code.png){ width="762" }
+![The Generated code window: the Slang function evaluateMaterialGraph, with n_tex_rgb multiplied by n_color_rgb and written to output.baseColor](../../assets/screenshots/graphics/vshd-generated-code.png){ width="760" }
 
 **Assigning to a material:** Drop the `.vshd` or `.slang` onto a `.wmat` material's **Shader** field in the Inspector. Materials with a visual shader show an **Edit Visual Shader** button.
 

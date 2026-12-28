@@ -31,17 +31,17 @@ A **scene** (`.wscn`) is an XML document storing a world's entities, hierarchy, 
 
 Use the [editor](../editor/index.md) to author scenes:
 
-- **Create entities:** **Entity** menu or Hierarchy **Create** button (Empty, Point light, Sun, Camera), or drag a model from the Assets panel into the Viewport.
+- **Create entities:** the **Entity** menu or the **+** button of the Hierarchy (Empty, Camera, Light, Physics, Navigation, Terrain, Effects), or drag a model from the Assets panel into the Viewport.
 - **Save / Open:** **File > Save** (`Ctrl+S`), **File > New scene**, **File > Open scene...**, or double-click a `.wscn` in the Assets panel. Scenes must live inside the game folder (`res://...`).
 - **Inspector vs. XML:** Rotations are edited as Euler degrees in the Inspector and saved as quaternions (`x y z w`) in XML.
 
 ![The Hierarchy of a scene: a Sun, a Camera and three models, one of them under a parent](../../assets/screenshots/editor/hierarchy-tree.png){ width="312" }
 
-![The Entity menu: Empty, Point light, Sun and Camera](../../assets/screenshots/editor/entity-menu.png){ width="330" }
+![The menu of the + button with the Light list open: Point light, Spot light, Sun and Sky](../../assets/screenshots/editor/entity-menu.png){ width="330" }
 
-![The editor's Save scene as dialog, with res://scenes/main in its path field](../../assets/screenshots/getting-started/first-game-save-scene.png){ width="300" }
+![The editor's Save scene as dialog, with res://scenes/main.wscn in its path field](../../assets/screenshots/getting-started/first-game-save-scene.png){ width="300" }
 
-![The editor's Open scene dialog: the game's scenes and Cancel](../../assets/screenshots/scenes/open-scene-fallback.png){ width="200" }
+![The editor's Open scene dialog: the scenes of the game in a list, and Cancel](../../assets/screenshots/scenes/open-scene-fallback.png){ width="436" }
 
 ## The format
 

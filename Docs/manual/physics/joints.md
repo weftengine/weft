@@ -15,7 +15,7 @@ The **`Joint`** component constrains two authored bodies together—or one body 
 - **Live updates**: Limits, motor settings, break thresholds, `CollideConnected`, `Disabled`, and `Broken` update in place at runtime. Changing `Kind`, `Connected`, anchors, or `Axis` rebuilds the joint (making the current pose the new rest pose).
 - **Units & prefabs**: Degrees, metres, Hz, N, and N·m. `Connected` supports prefab-internal references and scene-to-instance-member references (`2/3`).
 
-![The Inspector of a door with a hinge Joint](../../assets/screenshots/physics/inspector-joint-hinge.png){ width="262" }
+![The Inspector of a door with a hinge Joint](../../assets/screenshots/physics/inspector-joint-hinge.png){ width="340" }
 
 *Hinge `Joint` in the Inspector (only fields relevant to the chosen kind and motor mode are shown).*
 

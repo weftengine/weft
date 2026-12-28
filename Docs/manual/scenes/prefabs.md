@@ -35,19 +35,21 @@ Use the [Hierarchy and Inspector](../editor/hierarchy-and-inspector.md#prefabs) 
 
 ![The right click menu of the Hierarchy, with Create prefab... above Create child](../../assets/screenshots/editor/hierarchy-context-menu.png){ width="310" }
 
-![The Create prefab window: Save the entity and its children as a prefab asset, a path field with res://prefabs/Props.wprf, Create and Cancel](../../assets/screenshots/scenes/create-prefab-dialog.png){ width="310" }
+![The Create prefab window: a path field with res://prefabs/Props.wprf, Create and Cancel](../../assets/screenshots/scenes/create-prefab-dialog.png){ width="310" }
 
-![The Hierarchy after Create prefab: Props and WaterBottle are blue](../../assets/screenshots/scenes/prefab-hierarchy.png){ width="312" }
+![The Hierarchy after Create prefab: Props and what is under it are blue](../../assets/screenshots/scenes/prefab-hierarchy.png){ width="312" }
 
 ![The Inspector's prefab header: Props.wprf, Open, Overrides (0) and Unpack](../../assets/screenshots/scenes/prefab-inspector-banner.png){ width="340" }
 
-![The WaterBottle, a part of the instance, with its Position marked blue and the header saying Overrides (1)](../../assets/screenshots/scenes/prefab-override.png){ width="345" }
+![The WaterBottle, a part of the instance, with its Position in blue, an arrow beside it, and the header saying Overrides (1)](../../assets/screenshots/scenes/prefab-override.png){ width="345" }
 
 ![The overrides list: WaterBottle: Transform.Position with Revert and Apply, and below it Revert all and Apply all](../../assets/screenshots/scenes/prefab-overrides-popup.png){ width="345" }
 
-![Prefab mode: the Hierarchy and the Viewport show Props and its WaterBottle, and the bar says Scene > Props.wprf with Save](../../assets/screenshots/scenes/prefab-mode.png){ width="620" }
+![Prefab mode: the Hierarchy and the Viewport show only Props, its bottle and its lantern, and the bar says Scene > Props.wprf with Save](../../assets/screenshots/scenes/prefab-mode.png){ width="620" }
 
-*Prefab mode edits the `.wprf` asset directly; click `Scene` in the breadcrumb bar to return.*
+*Prefab mode edits the `.wprf` asset directly; click `Scene` in the breadcrumb bar to return to the scene, seen from where you left it.*
+
+A prefab without a light of its own is shown in daylight. That light belongs to the editor: it is not saved, and the game does not have it.
 
 > **Note:** **Revert all** and **Apply all** exclude the root entity's position and rotation so moving or reverting a placed prop does not snap it to the origin or move every other instance. Revert or apply root placement individually when needed.
 
