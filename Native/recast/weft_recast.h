@@ -401,6 +401,12 @@ WEFT_RECAST_API int32_t nv_crowd_set_velocity(NvCrowd* crowd, int32_t agent, NvV
 /** Stops an agent's movement request: it slows down and stays. */
 WEFT_RECAST_API int32_t nv_crowd_reset_target(NvCrowd* crowd, int32_t agent);
 
+/**
+ * Moves an agent by `offset` along the surface of the navmesh at once, beside what the updates move it by: it stops at the edges, and keeps its path and its velocity. For small steps (a few metres). `outPosition` is where it is
+ * then. NV_ERR_ARGUMENT for an agent that is not walking (off the mesh).
+ */
+WEFT_RECAST_API int32_t nv_crowd_move_agent(NvCrowd* crowd, int32_t agent, NvVec3 offset, NvVec3* outPosition);
+
 /** Moves every agent on by `deltaTime` seconds (a fixed step of 1/30 to 1/60 is best). */
 WEFT_RECAST_API void nv_crowd_update(NvCrowd* crowd, float deltaTime);
 

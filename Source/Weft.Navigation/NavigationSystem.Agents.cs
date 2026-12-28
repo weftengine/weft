@@ -130,6 +130,44 @@ public sealed partial class NavigationSystem
         }
     }
 
+    /// <summary>
+    /// Moves the agent on <paramref name="entity"/>, and the entity, by <paramref name="offset"/> along the mesh at once, on top of its walk: it stops at the edges of the mesh and keeps its destination. For a push, a dodge, or the movement
+    /// of an animation; small steps, frame by frame.
+    /// </summary>
+    /// <param name="entity">The entity with a <see cref="NavAgent"/>.</param>
+    /// <param name="offset">How far, in the world.</param>
+    /// <returns>False when the agent is not on a mesh: it was not moved.</returns>
+    /// <exception cref="ValueException">The entity has no <see cref="NavAgent"/>.</exception>
+    [Method]
+    public bool MoveAgent(Entity entity, Vector3 offset)
+    {
+        ThrowIfDisposed();
+        AgentState state = AgentOf(entity);
+        if (state.Index < 0 || state.Volume is not { } volume || state.Mesh?.Crowd is not { } crowd || !_ecs.TryGet(entity, out Transform transform))
+        {
+            return false;
+        }
+
+        if (state.Settings.SteerOnly && !Catch(state, volume, crowd, state.Expected))
+        {
+            return false;
+        }
+
+        if (!float.IsFinite(offset.LengthSquared()) || !crowd.Move(state.Index, offset, out Vector3 at))
+        {
+            return false;
+        }
+
+        state.Expected = World(volume, at);
+        Entity parent = _ecs.GetParent(entity);
+        Trs world = parent.Id == 0 ? transform.ToTrs() : _ecs.ComputeWorldTransform(entity);
+        Place(entity, transform, world, parent, state.Expected, world.Rotation);
+        return true;
+    }
+
+    /// <summary>Whether the agent on <paramref name="entity"/> walks on a mesh now (false for an entity without a <see cref="NavAgent"/>, or one that is disabled or has no mesh under it).</summary>
+    public bool IsOnMesh(Entity entity) => _agents.TryGetValue(entity.Id, out AgentState? state) && state.Index >= 0 && state.Mesh?.Crowd is not null;
+
     /// <summary>How fast and which way the agent on <paramref name="entity"/> moves, in metres per second (zero for an agent that is not in a crowd).</summary>
     /// <exception cref="ValueException">The entity has no <see cref="NavAgent"/>.</exception>
     [Method]
@@ -187,6 +225,14 @@ public sealed partial class NavigationSystem
             }
 
             RefreshCrowdFilter(volume, crowd);
+            foreach (AgentState state in _agentList)
+            {
+                if (state.Volume == volume && state.Index >= 0 && state.Settings.SteerOnly && !Catch(state, volume, crowd, state.Expected))
+                {
+                    Leave(state); // something took the entity where the agent cannot follow: it joins again from there
+                }
+            }
+
             for (int i = 0; i < steps; i++)
             {
                 crowd.Update(step);
@@ -271,6 +317,10 @@ public sealed partial class NavigationSystem
             {
                 Join(state, at);
             }
+            else if (agent.SteerOnly)
+            {
+                state.Expected = at;
+            }
         }
 
         if (_seen.Count != _agentList.Count)
@@ -297,7 +347,7 @@ public sealed partial class NavigationSystem
 
     private static bool Same(in NavAgent a, in NavAgent b) =>
         a.Radius == b.Radius && a.Height == b.Height && a.MaxSpeed == b.MaxSpeed && a.MaxAcceleration == b.MaxAcceleration && a.Avoidance == b.Avoidance
-        && a.SeparationWeight == b.SeparationWeight && a.FaceMovement == b.FaceMovement;
+        && a.SeparationWeight == b.SeparationWeight && a.FaceMovement == b.FaceMovement && a.SteerOnly == b.SteerOnly;
 
     private static double Distance(Double3 a, Double3 b)
     {
@@ -503,6 +553,32 @@ public sealed partial class NavigationSystem
         return p;
     }
 
+    // Puts an agent that only steers where its entity is. False when it cannot get there on the mesh.
+    private static bool Catch(AgentState state, VolumeState volume, NavCrowd crowd, Double3 at)
+    {
+        Vector3 to = Local(volume, at);
+        NavAgentSnapshot now = crowd.Get(state.Index);
+        if (!now.Walking || !crowd.Move(state.Index, to - now.Position, out Vector3 reached))
+        {
+            return true; // on a link between meshes: it goes on when it is over
+        }
+
+        Vector3 off = to - reached;
+        return MathF.Sqrt((off.X * off.X) + (off.Z * off.Z)) <= TeleportDistance;
+    }
+
+    // The agent walks in the world: for an entity with a parent its place and turn are put into the parent's space.
+    private void Place(Entity entity, in Transform transform, in Trs world, Entity parent, Double3 position, Quaternion rotation)
+    {
+        Transform moved = parent.Id == 0
+            ? new Transform(position, rotation, transform.Scale)
+            : Transform.From(new Trs(position, rotation, world.Scale).InLocalOf(_ecs.ComputeParentSpace(entity), transform.ToTrs())) with { Scale = transform.Scale };
+        if (moved.Position != transform.Position || moved.Rotation != transform.Rotation)
+        {
+            _ecs.Set(entity, moved);
+        }
+    }
+
     // Writes where the crowd put an agent into its entity. True when it got to its destination.
     private bool Follow(AgentState state, float time)
     {
@@ -530,22 +606,20 @@ public sealed partial class NavigationSystem
             rotation = TurnToward(world.Rotation, MathF.Atan2(now.Velocity.X, now.Velocity.Z), time);
         }
 
-        // The agent walks in the world: for an entity with a parent its place and turn are put into the parent's space.
-        Transform moved = parent.Id == 0
-            ? new Transform(position, rotation, transform.Scale)
-            : Transform.From(new Trs(position, rotation, world.Scale).InLocalOf(_ecs.ComputeParentSpace(state.Entity), transform.ToTrs())) with { Scale = transform.Scale };
-        if (moved.Position != transform.Position || moved.Rotation != transform.Rotation)
+        bool steers = state.Settings.SteerOnly;
+        if (steers)
         {
-            _ecs.Set(state.Entity, moved);
+            position = world.Position;
         }
 
+        Place(state.Entity, transform, world, parent, position, rotation);
         state.Expected = position;
 
         if (state.Walk == Walk.Moving && now.HasTarget)
         {
             float radius = Math.Max(RadiusOf(state, volume), 0.1f);
             float top = Positive(state.Settings.MaxSpeed, NavAgent.DefaultMaxSpeed);
-            if (now.DistanceToTarget <= radius && speed <= Math.Max(ArrivalSpeed, top * 0.1f))
+            if (now.DistanceToTarget <= radius && (steers || speed <= Math.Max(ArrivalSpeed, top * 0.1f)))
             {
                 state.Walk = Walk.Arrived;
                 crowd.ResetTarget(state.Index);

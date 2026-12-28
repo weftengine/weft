@@ -81,6 +81,10 @@ public static unsafe partial class Recast
     [DllImport(LibraryName, EntryPoint = "nv_crowd_get_corners", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern uint CrowdGetCorners(NvCrowd* crowd, int agent, NvVec3* @out, uint capacity);
 
+    /// <summary>Moves an agent by `offset` along the surface of the navmesh at once, beside what the updates move it by: it stops at the edges, and keeps its path and its velocity. For small steps (a few metres). `outPosition` is where it is then. NV_ERR_ARGUMENT for an agent that is not walking (off the mesh).</summary>
+    [DllImport(LibraryName, EntryPoint = "nv_crowd_move_agent", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int CrowdMoveAgent(NvCrowd* crowd, int agent, NvVec3 offset, NvVec3* outPosition);
+
     [DllImport(LibraryName, EntryPoint = "nv_crowd_remove_agent", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int CrowdRemoveAgent(NvCrowd* crowd, int agent);
 

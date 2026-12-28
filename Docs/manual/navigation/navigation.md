@@ -94,11 +94,13 @@ Add **`NavAgent`** (entity position = feet) to steer automatically in the volume
 | `Radius`, `Height` | volume | Agent size in metres (keep `<=` volume `AgentRadius`). |
 | `MaxSpeed`, `MaxAcceleration` | `3.5`, `8` | Top speed (m/s) and acceleration (m/s²). |
 | `Avoidance` | `0` (`Medium`) | `0` Medium, `1` Low, `2` High, `3` Highest, `4` None. |
+| `SteerOnly` | `false` | The agent finds the way and does not move the entity: its [root motion](../graphics/root-motion.md), a character controller or a script does. |
 | `SeparationWeight`, `FaceMovement`, `Disabled` | `2`, `false`, `false` | Neighbor push / turn `+Z` toward velocity (up to `720°/s`) / pause agent. |
 
 | API | Description |
 |---|---|
 | `set_destination(e, pos)` / `stop(e)` | Navigate to `pos` (returns `false` if off-mesh) / decelerate to stop. |
+| `move_agent(e, offset)` | Moves it along the mesh at once, on top of its walk (a push, a dodge): it stops at the edges and keeps its destination. |
 | `get_velocity(e)` / `has_arrived(e)` | World `Vector3` velocity / `true` within radius (≥ 10 cm) and nearly stopped. |
 | `navigation.arrived` / `agent_count` | Signal `arrived(entity)` (not fired on unreachable targets) / active count. |
 

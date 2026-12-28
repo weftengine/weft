@@ -53,6 +53,60 @@ public sealed class AgentTests : NavigationFixture
     }
 
     [Fact]
+    public void AnAgentIsMovedAlongTheMeshAndKeepsItsWay()
+    {
+        _ = Level();
+        Entity agent = AddAgent(new Double3(-3, 0, 0));
+        Frame();
+        Assert.True(Navigation.IsOnMesh(agent));
+        for (int i = 0; i < 20; i++)
+        {
+            Assert.True(Navigation.MoveAgent(agent, new Vector3(0.25f, 0, 0))); // five metres, into the wall that is three away
+        }
+
+        Assert.InRange(PositionOf(agent).X, -1.5, -0.5);
+        Assert.True(Navigation.SetDestination(agent, new Double3(-10, 0, 0)));
+        Assert.True(Navigation.MoveAgent(agent, new Vector3(0, 0, 2)));
+        Assert.Equal(2, PositionOf(agent).Z, 0.05);
+        Assert.True(RunUntil(() => Navigation.HasArrived(agent), 600), "the push took its destination away");
+        Assert.False(Navigation.MoveAgent(agent, new Vector3(float.NaN, 0, 0)));
+        Assert.Throws<ValueException>(() => Navigation.MoveAgent(Spawn(default), Vector3.UnitX));
+    }
+
+    [Fact]
+    public void AnAgentThatOnlySteersIsMovedBySomethingElse()
+    {
+        _ = Level();
+        Entity agent = AddAgent(new Double3(-8, 0, 0), new NavAgent { SteerOnly = true });
+        Frame();
+        Assert.True(Navigation.SetDestination(agent, new Double3(8, 0, 0)));
+        Run(60);
+        Assert.Equal(new Double3(-8, 0, 0), PositionOf(agent)); // it says where to go, and stays
+        Assert.True(Navigation.GetVelocity(agent).Length() > 1);
+
+        // Half as fast as it would go, by its transform: the agent keeps finding the way from where it is.
+        double furthest = 0;
+        bool got = RunUntil(() =>
+        {
+            Vector3 way = Navigation.GetVelocity(agent);
+            Transform at = Ecs.Get<Transform>(agent);
+            at.Position += way * (0.5f / 60);
+            Ecs.Set(agent, at);
+            furthest = Math.Max(furthest, Math.Abs(at.Position.Z));
+            return Navigation.HasArrived(agent);
+        }, 3000);
+        Assert.True(got, $"the agent did not get there: it is at {PositionOf(agent)}");
+        Assert.True(furthest > 5.5, $"it went through the wall, {furthest} to the side");
+        Assert.True(Ground(PositionOf(agent), new Double3(8, 0, 0)) <= 0.5);
+
+        Ecs.Set(agent, Ecs.Get<Transform>(agent) with { Position = new Double3(-8, 0, 3) }); // taken elsewhere: found there again
+        Run(2);
+        Assert.True(Navigation.SetDestination(agent, new Double3(-8, 0, -3)));
+        Run(30);
+        Assert.True(Navigation.GetVelocity(agent).Z < -1);
+    }
+
+    [Fact]
     public void AnAgentWalksRoundAWallToItsDestinationAndArrivedFiresOnce()
     {
         _ = Level();

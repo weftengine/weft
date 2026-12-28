@@ -1592,6 +1592,24 @@ int32_t nv_crowd_reset_target(NvCrowd* crowd, int32_t agent)
     return crowd->crowd->resetMoveTarget(agent) ? NV_OK : NV_ERR_ARGUMENT;
 }
 
+int32_t nv_crowd_move_agent(NvCrowd* crowd, int32_t agent, NvVec3 offset, NvVec3* outPosition)
+{
+    if (!crowd || !outPosition || !Finite(offset))
+        return NV_ERR_ARGUMENT;
+    if (!ActiveAgent(crowd, agent))
+        return NV_ERR_NOT_FOUND;
+    dtCrowdAgent* a = crowd->crowd->getEditableAgent(agent);
+    if (a->state != DT_CROWDAGENT_STATE_WALKING || !a->corridor.getFirstPoly())
+        return NV_ERR_ARGUMENT;
+    const float to[3] = {a->npos[0] + offset.x, a->npos[1] + offset.y, a->npos[2] + offset.z};
+    // As dtCrowd::update does after it has moved an agent; the query is the crowd's own, which it only gives out as const.
+    if (!a->corridor.movePosition(to, const_cast<dtNavMeshQuery*>(crowd->crowd->getNavMeshQuery()), crowd->crowd->getFilter(a->params.queryFilterType)))
+        return NV_ERR_ARGUMENT;
+    dtVcopy(a->npos, a->corridor.getPos());
+    *outPosition = V(a->npos);
+    return NV_OK;
+}
+
 void nv_crowd_update(NvCrowd* crowd, float deltaTime)
 {
     if (crowd && deltaTime > 0.0f && Finite(deltaTime))

@@ -224,6 +224,13 @@ public struct NavAgent
     [Property(Category = "Movement")]
     public bool FaceMovement;
 
+    /// <summary>
+    /// The agent only finds the way and says how fast to go (<c>navigation:get_velocity</c>), and does not move the entity: the clips of a <c>RootMotion</c>, a character controller or a script does, and the agent follows it. It has arrived
+    /// when it is within its radius of the destination.
+    /// </summary>
+    [Property(Category = "Movement")]
+    public bool SteerOnly;
+
     /// <summary>True takes the agent out of its crowd: it stands where it is and the system leaves its entity alone (so a scene file that leaves it out has the agent on).</summary>
     [Property(Category = "Agent")]
     public bool Disabled;

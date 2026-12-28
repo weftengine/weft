@@ -77,6 +77,18 @@ internal sealed unsafe class NavCrowd : IDisposable
     /// <summary>Stops an agent's movement.</summary>
     public void ResetTarget(int index) => _ = RecastApi.CrowdResetTarget(_crowd, index);
 
+    /// <summary>Moves an agent by <paramref name="offset"/> along the mesh at once; false for one that does not walk on it.</summary>
+    /// <param name="index">The agent.</param>
+    /// <param name="offset">How far.</param>
+    /// <param name="position">Where it is then.</param>
+    public bool Move(int index, Vector3 offset, out Vector3 position)
+    {
+        NvVec3 at;
+        bool moved = RecastApi.CrowdMoveAgent(_crowd, index, ToNative(offset), &at) >= 0;
+        position = moved ? FromNative(at) : default;
+        return moved;
+    }
+
     /// <summary>Moves every agent on by <paramref name="seconds"/>.</summary>
     public void Update(float seconds) => RecastApi.CrowdUpdate(_crowd, seconds);
 
