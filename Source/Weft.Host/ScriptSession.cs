@@ -142,12 +142,13 @@ public sealed partial class ScriptSession : IDisposable
         return editing;
     }
 
-    /// <summary>Lets the physics world see the models and physics materials that <c>Collider</c> components name and the ragdolls of models, and the scene read and write the materials as files; connects <c>Ragdoll</c> components to the animation.</summary>
-    private static void InstallPhysicsAssets(World world, PhysicsWorld physics, ModelLibrary models, AssetLibrary assets, AnimationSystem animation)
+    /// <summary>Lets the physics world see the models and physics materials that <c>Collider</c> components name and the ragdolls of models, and the scene read and write the materials as files; connects <c>Ragdoll</c> components, characters and agents to the animation.</summary>
+    private static void InstallPhysicsAssets(World world, PhysicsWorld physics, NavigationSystem navigation, ModelLibrary models, AssetLibrary assets, AnimationSystem animation)
     {
         assets.RegisterPhysicsMaterialType(world);
         physics.Assets = new SessionPhysicsAssets(world, models, assets);
         animation.PoseModifier = new RagdollAnimation(physics, world); // a Ragdoll's bodies and the skin: each gives the other its pose
+        animation.RootMotionMover = new CharacterMotion(world, physics, navigation);
     }
 
     /// <summary>Makes the <c>assets</c> global (the engine owns it). The packages that load (in load order, after <c>res://</c>) are where a UID is looked for.</summary>
@@ -771,7 +772,7 @@ public sealed partial class ScriptSession : IDisposable
             parts.Ui = InstallUi(vm, nothing, nothingContent);
             RegisterSceneSupport(world, nothing, models, materials, environments, effects, terrain, navigation, nothingContent.Assets);
             AssetLibrary assets = parts.Assets = InstallAssets(vm, nothingContent);
-            InstallPhysicsAssets(world, physics, models, assets, animation);
+            InstallPhysicsAssets(world, physics, navigation, models, assets, animation);
             parts.Localization = InstallLocalization(vm, new StringTables());
             parts.Saves = InstallSaves(vm, nothing, world);
             parts.Settings = InstallSettings(vm, new SettingsStore(), input, audio, new EngineSettingDefaults()); // a single script keeps no settings between runs
@@ -973,7 +974,7 @@ public sealed partial class ScriptSession : IDisposable
             parts.Ui = InstallUi(vm, files, content);
             RegisterSceneSupport(world, files, models, materials, environments, effects, terrain, navigation, content.Assets);
             AssetLibrary assets = parts.Assets = InstallAssets(vm, content, packages);
-            InstallPhysicsAssets(world, physics, models, assets, animation);
+            InstallPhysicsAssets(world, physics, navigation, models, assets, animation);
             parts.Localization = InstallLocalization(vm, StringTables.Load(files, packages));
             parts.Saves = InstallSaves(vm, files, world, [.. packages.LoadOrder.Select(p => p.Id)]);
 

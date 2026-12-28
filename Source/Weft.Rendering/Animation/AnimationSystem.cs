@@ -37,6 +37,9 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     /// </summary>
     public IPoseModifier? PoseModifier { get; set; }
 
+    /// <summary>What moves the entities with a <see cref="RootMotion"/> that are not moved by their transform, such as characters; null when there is nothing of the kind.</summary>
+    public IRootMotionMover? RootMotionMover { get; set; }
+
     // The joints are kept by name too: the model can be replaced (by another, or by the same one read again) and the indices are of one skin.
     private readonly record struct TwoBoneIkRequest((string Root, string Mid, string Tip) Names, int Root, int Mid, int Tip, Vector3 Target, Vector3 Pole, float Weight);
     private readonly record struct LookAtIkRequest(string Name, int Joint, Vector3 Target, Vector3 LocalForward, float MaxAngleRadians, float Weight);
@@ -76,6 +79,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
 
         /// <summary>The entity's <see cref="RootMotion"/>, null without one, and the name of its joint.</summary>
         public RootMotion? Moves;
+        public RootMotionParts Movable;
         public string MovesJoint = string.Empty;
 
         /// <summary>What the last update moved the root by.</summary>
@@ -161,7 +165,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         {
             bool enabled = Moves is not null || RootMotion;
             string name = Moves is null ? RootJoint : MovesJoint;
-            RootMotionParts parts = Moves is { } moves ? RootMotionParts.All & ~(moves.HeightInPose ? RootMotionParts.Height : 0) & ~(moves.TurnsInPose ? RootMotionParts.Turn : 0) : RootParts;
+            RootMotionParts parts = Moves is { } moves ? Movable & ~(moves.HeightInPose ? RootMotionParts.Height : 0) & ~(moves.TurnsInPose ? RootMotionParts.Turn : 0) : RootParts;
             int joint = name.Length > 0 ? Skin.FindJoint(name) : 0;
             Path = enabled && (uint)joint < (uint)Skin.Joints.Length ? new RootPath(Skin, joint, parts) : null;
             if (GraphInstance is { } graph)
@@ -216,7 +220,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             _states.Remove(_staleKeys[i]);
         }
 
-        _attachments.Update(MoveEntities());
+        _attachments.Update(MoveEntities(deltaSeconds));
         TellEndedActions();
     }
 

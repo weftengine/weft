@@ -31,6 +31,9 @@ public sealed unsafe partial class PhysicsWorld
     /// <summary>Whether the entity has a <see cref="Ragdoll"/> whose model's ragdoll was found.</summary>
     public bool HasRagdoll(Entity entity) => _ragdolls.Has(entity);
 
+    /// <summary>Whether the bodies of the entity's <see cref="Ragdoll"/> are simulated now, limp or powered: the entity then follows them.</summary>
+    public bool IsRagdollSimulated(Entity entity) => _ragdolls.IsSimulated(entity);
+
     /// <summary>
     /// Gives the ragdoll of <paramref name="entity"/> the pose the animation put the skeleton in: every joint's matrix in the model's space, in the order of the skin, and the seconds since the last time. The animation system
     /// calls it each frame for an entity that has a ragdoll (the host connects them). Does nothing when the entity has none.

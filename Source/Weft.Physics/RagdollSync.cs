@@ -110,6 +110,8 @@ internal sealed unsafe class RagdollSync
 
     public bool Has(Entity entity) => _instances.ContainsKey(entity.Id);
 
+    public bool IsSimulated(Entity entity) => _instances.TryGetValue(entity.Id, out Instance? instance) && instance.State == State.Dynamic;
+
     /// <summary>The bodies that the ragdoll of this entity has in the world now.</summary>
     public ReadOnlySpan<BodyRecord> PartsOf(Entity entity) => _instances.TryGetValue(entity.Id, out Instance? instance) ? instance.Records : [];
 

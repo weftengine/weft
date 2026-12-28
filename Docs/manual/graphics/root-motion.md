@@ -28,6 +28,29 @@ world:set(hero, world:component("RootMotion"), { Joint = animation:joint("Hips")
 
 In a [network game](../network/replication.md), the component stays on the machine that has it: the clients see the entity move.
 
+## Characters, agents and bodies
+
+What moves the entity takes the movement:
+
+| The entity has | What happens |
+| --- | --- |
+| Nothing of these | Its `Transform` moves, through walls too. A kinematic body goes with it. |
+| A [character controller](../physics/physics.md#character-controller) | The character walks it: walls stop it, and it stays on the ground. It comes on top of `desired_velocity`. |
+| A [NavAgent](../navigation/navigation.md#agents-and-crowds) | The agent goes along the navigation mesh and stops at its edges. |
+| A dynamic `Rigidbody`, or a limp [ragdoll](../physics/ragdolls.md) | The physics moves it, and its clips do not. |
+
+A character and an agent stay on the ground, so the ups and downs of their clips stay in the pose: a jump looks like one. For a clip that climbs, turn the gravity of the character off while it plays:
+
+```lua
+character.use_gravity = false
+animation:play_action(hero, "Climb")
+animation.action_ended:connect(function(entity, clip)
+    if entity == hero and clip == "Climb" then character.use_gravity = true end
+end)
+```
+
+By default, an agent walks by itself, and its clips add to that: right for a walk that stays in place, with a lunge that moves. For a walk that moves the character, turn on **SteerOnly** in its `NavAgent`. The agent then only finds the way, and the clips move the character along it. Play the walk while `navigation:get_velocity(entity)` is not zero, and turn on **FaceMovement** so that the character turns to its way.
+
 ## Clips that stay in place
 
 Not every clip should move the character. Select the model in the Assets panel: under **Clips** in its import settings, each clip says whether it **moves over the ground**, **moves up and down** and **turns**. What you turn off stays in the pose.

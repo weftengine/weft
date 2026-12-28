@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 using Weft.Content.Tests;
@@ -125,6 +126,60 @@ public sealed class SharedClipSessionTests : IDisposable
         Transform at = session.World.Get<Transform>(session.World.Lookup("dancer"));
         Assert.InRange(((Vector3)(at.Position)).Length(), 0f, 0.01f); // a square, back to where it began
         Assert.InRange(MathF.Abs(at.Rotation.W), 0.9999f, 1.0001f);
+    }
+
+    [Fact]
+    public void ClipsMoveACharacterThroughWhatMovesIt()
+    {
+        var hips = new RigGltf.Joint("Hips", -1, Vector3.UnitY);
+        Write("walker.gltf", new RigGltf(hips) { Mesh = true }.Clip("Walk", 1f, new RigGltf.Channel("Hips", Vector3.UnitY, new Vector3(2, 1.5f, 0))).ToBytes());
+        Write("packages/core/main.luau", """
+            local Transform, Rigidbody, Collider = world:component("Transform"), world:component("Rigidbody"), world:component("Collider")
+            local function box(name, position, size)
+                local e = world:create_entity(name)
+                world:set(e, Transform, { Position = position, Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+                world:set(e, Collider, { Size = size })
+                return e
+            end
+            box("floor", Vector3(0, -1, 0), Vector3(60, 2, 60))
+            box("wall", Vector3(3, 1, 0), Vector3(1, 2, 2))
+            local function walker(name, z)
+                local e = world:create_entity(name)
+                world:set(e, Transform, { Position = Vector3(0, 0, z), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+                world:set(e, world:component("ModelRenderer"), { Model = models:load("res://walker.gltf") })
+                world:set(e, world:component("RootMotion"), { Joint = animation:joint("Hips") })
+                assert(animation:play(e, "Walk"))
+                return e
+            end
+            physics:create_character(walker("stopped", 0), 1.8, 0.4)
+            physics:create_character(walker("free", 5), 1.8, 0.4)
+            physics:create_character(walker("climber", 10), 1.8, 0.4).use_gravity = false
+            walker("ghost", 15)
+            local ball = walker("ball", 20)
+            world:set(ball, Collider, { Size = Vector3(1, 1, 1), Center = Vector3(0, 0.5, 0) })
+            world:set(ball, Rigidbody, { Mass = 1 })
+            """);
+        using ScriptSession session = Start();
+        for (int i = 0; i < 180; i++) // three times the clip
+        {
+            session.Progress(1f / 60);
+        }
+
+        Vector3 At(string name) => (Vector3)session.World.Get<Transform>(session.World.Lookup(name)).Position;
+        Vector3 Hips(string name) => session.Animation.GetSkinMatrices(session.World.Lookup(name)).Span[0].Translation;
+        Assert.InRange(At("stopped").X, 1.9f, 2.2f);
+        Assert.Equal((6f, 0f), (At("free").X, At("free").Y), new Near(0.1f));
+        Assert.Equal((6f, 1.5f), (At("climber").X, At("climber").Y), new Near(0.1f));
+        Assert.Equal((6f, 1.5f), (At("ghost").X, At("ghost").Y), new Near(0.1f));
+        Assert.Equal(0f, At("ball").X, 0.1f);
+        Assert.True(Hips("free").X < 0.01f && Hips("ball").X > 1f, "what moves the character is out of the pose, and what does not is in it");
+    }
+
+    private sealed class Near(float by) : IEqualityComparer<(float X, float Y)>
+    {
+        public bool Equals((float X, float Y) a, (float X, float Y) b) => MathF.Abs(a.X - b.X) <= by && MathF.Abs(a.Y - b.Y) <= by;
+
+        public int GetHashCode((float X, float Y) value) => 0;
     }
 
     [Fact]
