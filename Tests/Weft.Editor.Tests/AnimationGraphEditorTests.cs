@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using Weft.Content.Animation;
 using Weft.Content.FileSystem;
+using Weft.Content.Assets;
 using Weft.Content.Graphs;
 using Weft.Core.Assets;
 using Weft.Editor.Graphs;
@@ -313,10 +314,92 @@ public sealed class AnimationGraphEditorTests : IDisposable
     public void ABlendHasAValueForEachInput()
     {
         GraphNode node = AnimationGraphRegistry.CreateNode("n1", AnimationGraphRegistry.Blend1D, 0f, 0f);
-        Assert.Equal([0f, 0.5f, 1f, 1.5f], BlendThresholds.Of(node));
-        GraphNode With(string text) => node with { Properties = [GraphProperty.Text(BlendThresholds.Property, text)] };
-        Assert.Equal([0f, 2f, 3f, 4f], BlendThresholds.Of(With("0, 2")));
-        Assert.Equal([-1f, 0f, 5f, 6f], BlendThresholds.Of(With("-1, fast, 5, NaN, 7")));
+        Assert.Equal([0f, 1f], BlendThresholds.Of(node));
+        GraphNode With(string text) => node with
+        {
+            Pins = [.. Enumerable.Range(0, 4).Select(static i => new GraphPin($"p{i}", GraphPinDirection.In, "pose"))],
+            Properties = [GraphProperty.Text(BlendThresholds.Property, text)],
+        };
+        Assert.Equal([0f, 2f, 4f, 6f], BlendThresholds.Of(With("0, 2")));
+        Assert.Equal([-1f, 0f, 5f, 10f], BlendThresholds.Of(With("-1, fast, 5, NaN, 7")));
         Assert.Equal("0,0.25,3", BlendThresholds.ToProperty([0f, 0.25f, 3f]).Value);
+    }
+
+    [Fact]
+    public void ABlendHasAFreeInputAfterEachLink()
+    {
+        GraphEditorModel model = Open(AnimationGraphRegistry.CreateDefaultGraph(AssetUid.New()));
+        string blend = model.AddNode(AnimationGraphRegistry.Blend1D, 300f, 0f).Id;
+        string Inputs() => string.Join(' ', model.Document.FindNode(blend)!.Pins.Where(static p => p.Direction == GraphPinDirection.In).Select(static p => p.Name));
+        string Values() => model.Document.FindNode(blend)!.FindProperty(BlendThresholds.Property)!.Value;
+        string[] clips = [.. Enumerable.Range(0, 6).Select(i => model.AddNode(AnimationGraphRegistry.Clip, 0f, 100f * i).Id)];
+        Assert.Equal("p0 p1", Inputs());
+
+        Assert.True(model.LinkToNode(clips[0], "out", GraphPinDirection.Out, blend));
+        Assert.Equal("p0 p1", Inputs());
+        Assert.True(model.LinkToNode(clips[1], "out", GraphPinDirection.Out, blend));
+        Assert.Equal("p0 p1 p2", Inputs());
+        model.SetProperty(blend, GraphProperty.Text(BlendThresholds.Property, "0,1.5,3"));
+        foreach (string clip in clips[2..])
+        {
+            Assert.True(model.LinkToNode(clip, "out", GraphPinDirection.Out, blend));
+        }
+
+        Assert.Equal("p0 p1 p2 p3 p4 p5 p6", Inputs());
+        Assert.Equal("0,1.5,3,4.5,6,7.5,9", Values());
+
+        Assert.True(model.Undo()); // the link, the input and its value are one step
+        Assert.Equal("p0 p1 p2 p3 p4 p5", Inputs());
+        Assert.Equal(5, model.Document.Links.Count(l => l.ToNode == blend));
+        Assert.True(model.Redo());
+
+        Assert.True(model.RemoveLink(model.Document.Links.Single(l => l.ToNode == blend && l.ToPin == "p1"))); // in the middle: the others stay where they are
+        Assert.Equal("p0 p1 p2 p3 p4 p5 p6", Inputs());
+        Assert.True(model.Remove([clips[4], clips[5]], []));
+        Assert.Equal("p0 p1 p2 p3 p4", Inputs());
+        Assert.Equal("0,1.5,3,4.5,6", Values());
+
+        GraphNode copy = model.DuplicateNode(blend, 40f, 40f)!; // without its links it is the same blend
+        Assert.Equal(model.Document.FindNode(blend)!.Pins, copy.Pins);
+        model.MoveNode(copy.Id, 500f, 500f);
+        Assert.Equal(copy.Pins, model.Document.FindNode(copy.Id)!.Pins);
+    }
+
+    [Fact]
+    public void ABlendWhoseInputsAreAllLinkedInTheFileHasAFreeOneWhenItIsOpened()
+    {
+        GraphNode Clip(string id) => AnimationGraphRegistry.CreateNode(id, AnimationGraphRegistry.Clip, 0f, 0f);
+        var inner = new GraphDocument
+        {
+            Format = AssetFormats.AnimationGraph,
+            Nodes = [Clip("a"), Clip("c"), AnimationGraphRegistry.CreateNode("b", AnimationGraphRegistry.Blend1D, 0f, 0f), AnimationGraphRegistry.CreateNode("o", AnimationGraphRegistry.Output, 0f, 0f)],
+            Links = [new GraphLink("a", "out", "b", "p0"), new GraphLink("c", "out", "b", "p1"), new GraphLink("b", "out", "o", "in")],
+        };
+        GraphNode machine = AnimationGraphRegistry.CreateNode("m", AnimationGraphRegistry.Machine, 0f, 0f);
+        GraphNode state = machine.Inner!.Nodes[0];
+        machine = machine with { Inner = machine.Inner with { Nodes = [state with { Inner = inner }] } };
+
+        GraphEditorModel model = Open(new GraphDocument { Uid = AssetUid.New(), Format = AssetFormats.AnimationGraph, Nodes = [machine] });
+
+        GraphNode blend = model.Root.FindNode("m")!.Inner!.Nodes[0].Inner!.FindNode("b")!;
+        Assert.Equal(["p0", "p1", "p2", "out"], blend.Pins.Select(static p => p.Name));
+        Assert.Equal("0,1", blend.FindProperty(BlendThresholds.Property)!.Value);
+        Assert.False(model.Dirty);
+        Assert.False(model.CanUndo);
+    }
+
+    [Fact]
+    public void ABlendStopsAtTheInputsThatANodeMayHave()
+    {
+        GraphEditorModel model = Open(AnimationGraphRegistry.CreateDefaultGraph(AssetUid.New()));
+        string blend = model.AddNode(AnimationGraphRegistry.Blend1D, 300f, 0f).Id;
+        for (int i = 0; i < GraphDocument.MaxPinsPerNode - 1; i++)
+        {
+            Assert.True(model.LinkToNode(model.AddNode(AnimationGraphRegistry.Clip, 0f, 0f).Id, "out", GraphPinDirection.Out, blend));
+        }
+
+        Assert.Equal(GraphDocument.MaxPinsPerNode, model.Document.FindNode(blend)!.Pins.Count);
+        Assert.Equal(GraphDocument.MaxPinsPerNode - 1, model.Document.Links.Count(l => l.ToNode == blend));
+        Assert.True(model.Save());
     }
 }

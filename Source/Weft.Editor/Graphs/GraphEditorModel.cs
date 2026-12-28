@@ -107,7 +107,7 @@ public sealed partial class GraphEditorModel
         Dirty = false;
         try
         {
-            Show(GraphDocument.Load(_files, Path), Level);
+            Show(BlendInputs.Open(GraphDocument.Load(_files, Path)), Level);
             _nextId = Document.Nodes.Count + 1;
             Compile();
         }
@@ -155,7 +155,7 @@ public sealed partial class GraphEditorModel
     }
 
     /// <summary>
-    /// Adds a copy of each node of <paramref name="nodeIds"/> (its type, properties and events and the graph inside it, not its links and transitions), moved by (<paramref name="offsetX"/>, <paramref name="offsetY"/>), as one undo step.
+    /// Adds a copy of each node of <paramref name="nodeIds"/> (its type, pins, properties and events and the graph inside it, not its links and transitions), moved by (<paramref name="offsetX"/>, <paramref name="offsetY"/>), as one undo step.
     /// Ids that name no node are skipped; with none left (or when the graph is read-only) nothing is changed.
     /// </summary>
     /// <returns>The new nodes, in the order of <paramref name="nodeIds"/>.</returns>
@@ -168,7 +168,7 @@ public sealed partial class GraphEditorModel
             if (Document.FindNode(id) is { } source)
             {
                 GraphNode copy = _nodeFactory(NewNodeId(), source.Type, source.X + offsetX, source.Y + offsetY);
-                copies.Add(NamedApart(copy with { Properties = source.Properties, Events = source.Events, Inner = source.Inner }, copies));
+                copies.Add(NamedApart(copy with { Pins = source.Pins, Properties = source.Properties, Events = source.Events, Inner = source.Inner }, copies));
             }
         }
 
@@ -222,7 +222,7 @@ public sealed partial class GraphEditorModel
 
         var transitions = new List<GraphTransition>(Document.Transitions);
         transitions.RemoveAll(t => doomed.Contains(t.From) || doomed.Contains(t.To));
-        GraphDocument next = Document with { Nodes = nodes, Links = kept, Transitions = transitions };
+        GraphDocument next = BlendInputs.Fit(Document, Document with { Nodes = nodes, Links = kept, Transitions = transitions });
         PushRoot(Replace(Root, Level, 0, next, owner => StartingInOneOf(owner, next)));
         return true;
     }
@@ -663,7 +663,7 @@ public sealed partial class GraphEditorModel
     }
 
     // A mutation with a gesture key that is the key of the last one, and no other edit in between, replaces the document the last one made instead of adding a step: a drag over a number is one step.
-    private void PushMutation(GraphDocument next, string? gesture = null) => PushRoot(Replace(Root, Level, 0, next), gesture);
+    private void PushMutation(GraphDocument next, string? gesture = null) => PushRoot(Replace(Root, Level, 0, BlendInputs.Fit(Document, next)), gesture);
 
     private void PushRoot(GraphDocument root, string? gesture = null, bool isOfLevel = true)
     {

@@ -36,7 +36,7 @@ public static class AnimationGraphRegistry
     /// <summary>A blend of two poses.</summary>
     public const string Blend = "blend.lerp";
 
-    /// <summary>A blend of poses along one parameter.</summary>
+    /// <summary>A blend of poses along one parameter: as many as its node has inputs.</summary>
     public const string Blend1D = "blend.1d";
 
     /// <summary>A pose over another, for the whole body or a part.</summary>
@@ -102,11 +102,9 @@ public static class AnimationGraphRegistry
             [
                 new("p0", GraphPinDirection.In),
                 new("p1", GraphPinDirection.In),
-                new("p2", GraphPinDirection.In),
-                new("p3", GraphPinDirection.In),
                 new("out", GraphPinDirection.Out),
             ],
-            new Dictionary<string, string> { ["param"] = "speed", ["thresholds"] = "0,0.5,1,1.5", ["sync"] = "true" }),
+            new Dictionary<string, string> { ["param"] = "speed", ["thresholds"] = "0,1", ["sync"] = "true" }),
         new(
             Layer,
             "Layer Blend",

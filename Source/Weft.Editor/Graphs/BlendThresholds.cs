@@ -12,7 +12,7 @@ public static class BlendThresholds
     /// <summary>The name of the property they are in.</summary>
     public const string Property = "thresholds";
 
-    /// <summary>Those of <paramref name="node"/>, one for each input pin: where the file has too few, or something that is no number, they go on by one.</summary>
+    /// <summary>Those of <paramref name="node"/>, one for each input pin: where the file has too few, or something that is no number, they go on by the last step.</summary>
     public static float[] Of(GraphNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
@@ -20,7 +20,8 @@ public static class BlendThresholds
         var values = new float[node.Pins.Count(static pin => pin.Direction == GraphPinDirection.In)];
         for (int i = 0; i < values.Length; i++)
         {
-            values[i] = i < parts.Length && float.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out float value) && float.IsFinite(value) ? value : i == 0 ? 0f : values[i - 1] + 1f;
+            float step = i > 1 && values[i - 1] > values[i - 2] ? values[i - 1] - values[i - 2] : 1f;
+            values[i] = i < parts.Length && float.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out float value) && float.IsFinite(value) ? value : i == 0 ? 0f : values[i - 1] + step;
         }
 
         return values;

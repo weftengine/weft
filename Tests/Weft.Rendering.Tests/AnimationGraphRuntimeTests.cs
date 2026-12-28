@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
+using System.Linq;
 using Weft.Content;
 using Weft.Content.Animation;
 using Weft.Content.FileSystem;
@@ -41,7 +42,7 @@ public class AnimationGraphRuntimeTests
         GraphNode c0 = TestGraphs.Node("c0", "clip.sample", ("clip", "Idle"));
         GraphNode c1 = TestGraphs.Node("c1", "clip.sample", ("clip", "Walk"));
         GraphNode c2 = TestGraphs.Node("c2", "clip.sample", ("clip", "Run"));
-        GraphNode b = TestGraphs.Node("b", "blend.1d", ("param", "speed"), ("thresholds", "0,1,2"));
+        GraphNode b = TestGraphs.Blend("b", "blend.1d", 3, ("param", "speed"), ("thresholds", "0,1,2"));
         GraphDocument doc = TestGraphs.Of([c0, c1, c2, b], [new GraphLink("c0", "out", "b", "p0"), new GraphLink("c1", "out", "b", "p1"), new GraphLink("c2", "out", "b", "p2"), new GraphLink("b", "out", "o", "in")], "speed");
 
         CompiledAnimationGraph graph = AnimationGraphCompiler.Compile(doc).Graph!;
@@ -51,6 +52,26 @@ public class AnimationGraphRuntimeTests
         inst.SetParam("speed", 1.5f); // halfway between Walk (at t=0.5 -> 1.0) and Run (at t=0.5 -> 5.0) => 3.0
         inst.Evaluate(skin, clips, 0.5f, pose);
         Assert.Equal(3f, pose.Translations[0].X, 2);
+    }
+
+    [Theory]
+    [InlineData(-3f, 0f)] // before the first, the first alone
+    [InlineData(5f, 5f)]
+    [InlineData(6.25f, 6.25f)]
+    [InlineData(20f, 8f)]
+    public void ABlendHasAsManyInputsAsItIsGiven(float speed, float expected)
+    {
+        const int Count = 9;
+        AnimationClipData[] clips = [.. Enumerable.Range(0, Count).Select(static i => new AnimationClipData($"At{i}", 1f, [new AnimationChannelData(0, "Root", AnimationTargetPath.Translation, AnimationInterpolation.Linear, [0f], [i, 0f, 0f], 3)]))];
+        GraphNode[] nodes = [.. clips.Select(static (clip, i) => TestGraphs.Node($"c{i}", "clip.sample", ("clip", clip.Name))), TestGraphs.Blend("b", "blend.1d", Count, ("param", "speed"), ("thresholds", "0,1,2,3,4,5,6,7,8"))];
+        GraphLink[] links = [.. clips.Select(static (_, i) => new GraphLink($"c{i}", "out", "b", $"p{i}")), new GraphLink("b", "out", "o", "in")];
+        var instance = new AnimationGraphInstance(AnimationGraphCompiler.Compile(TestGraphs.Of(nodes, links, "speed")).Graph!);
+        AnimationPose pose = AnimationPose.FromRestPose(TwoJointSkin());
+
+        instance.SetParam("speed", speed);
+        instance.Evaluate(TwoJointSkin(), clips, 0.1f, pose);
+
+        Assert.Equal(expected, pose.Translations[0].X, 4);
     }
 
     [Fact]

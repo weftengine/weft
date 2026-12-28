@@ -13,6 +13,12 @@ internal static class TestGraphs
     public static GraphNode Node(string id, string type, params (string Name, string Value)[] properties) =>
         AnimationGraphRegistry.CreateNode(id, type, 0f, 0f) with { Properties = [.. properties.Select(p => GraphProperty.Text(p.Name, p.Value))] };
 
+    /// <summary>A blend of <paramref name="type"/> with <paramref name="inputs"/> inputs, <c>p0</c> and on.</summary>
+    public static GraphNode Blend(string id, string type, int inputs, params (string Name, string Value)[] properties) => Node(id, type, properties) with
+    {
+        Pins = [.. Enumerable.Range(0, inputs).Select(static i => new GraphPin($"p{i}", GraphPinDirection.In, "pose")), new GraphPin("out", GraphPinDirection.Out, "pose")],
+    };
+
     /// <summary>A graph of <paramref name="node"/> alone, whose parameters are numbers.</summary>
     public static GraphDocument Of(GraphNode node, params string[] parameters) => Of([node], [new GraphLink(node.Id, "out", "o", "in")], parameters);
 
