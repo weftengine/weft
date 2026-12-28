@@ -12,10 +12,10 @@ public static class ScenePresets
     /// <summary>The light of a clear day above the air, in lux.</summary>
     public const float SunIlluminance = 120_000f;
 
-    /// <summary>A sun of a clear day, over the left shoulder of who looks along -Z.</summary>
+    /// <summary>A sun of a clear day, over the right shoulder of who looks along -Z: from the side that the camera of the editor starts on.</summary>
     public static void Sun(World world, Entity entity)
     {
-        world.Set(entity, new Transform(new Double3(0, 10, 0), Quaternion.CreateFromYawPitchRoll(-0.6f, -0.9f, 0f), Vector3.One));
+        world.Set(entity, new Transform(new Double3(0, 10, 0), Quaternion.CreateFromYawPitchRoll(0.6f, -0.9f, 0f), Vector3.One));
         world.Set(entity, Light.Sun(Vector3.One, SunIlluminance));
     }
 
