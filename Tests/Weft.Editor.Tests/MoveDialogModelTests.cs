@@ -306,11 +306,38 @@ public sealed class MoveDialogModelTests
         Assert.NotNull(project.Browser.PendingMove);
         project.Browser.CancelMove();
 
-        // A dirty scene asks even for an unrelated file.
+        // A scene with changes asks for what it names...
         _ = project.CreateEmpty();
+        Assert.True(project.Browser.BeginMove([("res://models/box.glb", "res://props/crate.glb")]));
+        Assert.True(project.Browser.PendingMove!.SavesOpenScene);
+        project.Browser.CancelMove();
+
+        // ...and has nothing to do with another file: that one moves, and the changes are still there and still unsaved.
         Assert.True(project.Browser.BeginMove([("res://a.txt", "res://a2.txt")]));
-        Assert.NotNull(project.Browser.PendingMove);
-        Assert.True(File.Exists(Physical(rig, "res://a.txt")));
+        Assert.Null(project.Browser.PendingMove);
+        Assert.True(File.Exists(Physical(rig, "res://a2.txt")));
+        Assert.True(project.Dirty);
+        Assert.DoesNotContain("Empty", Text(rig, "res://scenes/level.wscn"), StringComparison.Ordinal);
+        Assert.Contains("Empty", project.World.Roots().Select(project.World.GetName));
+    }
+
+    [Fact]
+    public void AFileThatWasJustMadeGetsItsNameWithNoQuestionAndNothingIsForgotten()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        project.SaveSceneAs("res://scenes/level");
+        _ = project.CreateEmpty();                                                     // unsaved
+        AssetBrowserModel browser = project.Browser;
+
+        Assert.NotNull(browser.Create(AssetTemplates.Find("material")!));
+        browser.Prompt!.Text = "Lacquer";
+        Assert.True(browser.AcceptRename());
+
+        Assert.Null(browser.PendingMove);
+        Assert.True(File.Exists(Physical(rig, "res://Lacquer.wmat")));
+        Assert.True(project.Dirty);
+        Assert.True(project.History.CanUndo);                                          // the entity can still be taken back
     }
 
     [Fact]

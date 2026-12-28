@@ -65,7 +65,7 @@ public sealed partial class MoveDialogModel
     private readonly EditorProject _project;
     private readonly string _suffix = Guid.NewGuid().ToString("N")[..8];
     private MovePreview? _preview;
-    private string? _unsavedUse;
+    private string? _sceneUse;
 
     /// <summary>Asks to move <paramref name="requested"/> (each a file or folder and its new path). Nothing is looked at until <see cref="Preview"/> or <see cref="EnsurePrepared"/> is: reading every document of the game takes a while.</summary>
     public MoveDialogModel(EditorProject project, IReadOnlyList<(string From, string To)> requested)
@@ -105,8 +105,22 @@ public sealed partial class MoveDialogModel
     /// <summary>The person has agreed that the open scene is saved first (see <see cref="SavesOpenScene"/>). It is not taken back by a new preview.</summary>
     public bool SaveSceneConsent { get; set; }
 
-    /// <summary>The open scene has a file and unsaved changes: it has to be saved before anything moves (and its undo history is cleared after), which needs <see cref="SaveSceneConsent"/>.</summary>
-    public bool SavesOpenScene => _project.ScenePath is not null && _project.SceneDirty;
+    /// <summary>
+    /// The open scene has a file and unsaved changes, and it moves or names a file that moves (as it is now, or in its file): it has to be saved before anything moves (and its undo history is cleared after), which needs
+    /// <see cref="SaveSceneConsent"/>. A scene that has nothing to do with the move keeps its changes, unsaved.
+    /// </summary>
+    public bool SavesOpenScene
+    {
+        get
+        {
+            EnsurePrepared();
+            return _project.ScenePath is not null && _project.SceneDirty
+                && (_sceneUse is not null || (OpenSceneOf(_project) is { } scene && (Preview.Documents.Contains(scene) || Preview.Moves.Any(m => m.From == scene))));
+        }
+    }
+
+    /// <summary>What moves was made a moment ago and is given its first name: nothing can name it yet, so the undo history is kept (every other move clears it).</summary>
+    public bool KeepsHistory { get; init; }
 
     /// <summary>The open scene names a file that moves (or the scene moves with them), so it is read again from its file afterwards (its undo history is cleared).</summary>
     public bool ReloadsOpenScene => OpenSceneOf(_project) is { } scene && Preview.Documents.Contains(scene);
@@ -117,7 +131,7 @@ public sealed partial class MoveDialogModel
         _preview = _project.Session.World.Assets is { } assets
             ? Prepare(assets, Requested, _project.Session.DefFolders, _suffix, _project.GameFolder)
             : new MovePreview(Requested, [], [], [], [], [], [], [], [], [new MoveRefusal("", "The game has no asset database.")], []);
-        _unsavedUse = UnsavedSceneUses();
+        _sceneUse = SceneUse();
         Consent = false;
     }
 
@@ -149,18 +163,19 @@ public sealed partial class MoveDialogModel
                 return Preview.Refused[0].Reason;
             }
 
-            return !Preview.CanApply ? "There is nothing to move." : _unsavedUse;
+            return !Preview.CanApply ? "There is nothing to move."
+                : _project.ScenePath is null && _sceneUse is { } used ? $"The scene you are editing has not been saved and uses {VfsPath.FileName(used)}: save it first (Save as), then move the file." : null;
         }
     }
 
     /// <summary>The move can be carried out now: nothing stands in the way and each consent that is needed was given.</summary>
     public bool CanApply => Blocker is null && (!Preview.NeedsConsent || Consent) && (!SavesOpenScene || SaveSceneConsent);
 
-    // A scene with no file cannot be saved or reloaded here, and the references it holds would be stale: when it names a file that moves (by path or by UID, read from the scene as the engine would write it, not
-    // as a text), the person saves it first.
-    private string? UnsavedSceneUses()
+    // The file that moves and that the open scene names, when the scene is not what its file says (it has changes, or no file): by path or by UID, read from the scene as the engine would write it, not as a text.
+    // The references it holds would be stale: it is saved first, by the person when it has no file yet.
+    private string? SceneUse()
     {
-        if (_project.ScenePath is not null || _preview is null || _preview.Moves.Count == 0 || _project.Session.World.Assets is not { } assets)
+        if ((_project.ScenePath is not null && !_project.SceneDirty) || _preview is null || _preview.Moves.Count == 0 || _project.Session.World.Assets is not { } assets)
         {
             return null;
         }
@@ -181,8 +196,7 @@ public sealed partial class MoveDialogModel
             moving[move.From] = assets.UidOf(move.From);
         }
 
-        string? used = FirstUse(scene, moving);
-        return used is null ? null : $"The scene you are editing has not been saved and uses {VfsPath.FileName(used)}: save it first (Save as), then move the file.";
+        return FirstUse(scene, moving);
     }
 
     private static string? FirstUse(XmlNode node, Dictionary<string, AssetUid> moving)
@@ -224,7 +238,7 @@ public sealed partial class MoveDialogModel
     public MoveResult Apply()
     {
         EnsurePrepared();
-        _unsavedUse = UnsavedSceneUses();   // the scene may have changed since the dialog was made
+        _sceneUse = SceneUse();   // the scene may have changed since the dialog was made
         if (Blocker is { } blocker)
         {
             return Refused(blocker);
@@ -253,7 +267,7 @@ public sealed partial class MoveDialogModel
         try
         {
             bool saved = false;
-            if (_project.ScenePath is not null && _project.Dirty)
+            if (SavesOpenScene)
             {
                 if (!_project.TrySaveScene(out string? error))
                 {
@@ -331,7 +345,7 @@ public sealed partial class MoveDialogModel
         AfterMove?.Invoke();
         List<(string From, string To)> moved = ok ? [.. state.Moved.Select(m => (m.From, Final(preview, m.To)))] : [.. state.Moved];
         _project.FollowGraphs(moved);
-        if (moved.Count > 0)
+        if (moved.Count > 0 && !(KeepsHistory && preview.IsTrivial))
         {
             _project.FileHistory.Clear();   // its steps hold the old paths
         }
@@ -485,6 +499,11 @@ public sealed partial class MoveDialogModel
             if (sceneNow != sceneBefore && _project.ScenePath is { } current && VfsPath.TryParse(current, out string canonical, out _) && canonical == sceneBefore)
             {
                 _project.FollowScene(sceneNow);
+            }
+
+            if (KeepsHistory && Preview.IsTrivial)
+            {
+                return "";
             }
 
             _project.History.Clear();   // its commands hold handles of the old paths: undoing one would write a path that is gone

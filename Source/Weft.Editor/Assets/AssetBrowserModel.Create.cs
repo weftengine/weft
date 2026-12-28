@@ -52,6 +52,9 @@ public sealed class NamePrompt
     /// <summary>A folder or a document.</summary>
     public PromptKind Kind { get; }
 
+    /// <summary>The file was made a moment ago and this is its first name (see <see cref="MoveDialogModel.KeepsHistory"/>).</summary>
+    internal bool Fresh { get; set; }
+
     /// <summary>The title of the dialog, which says what it does (<c>New material</c>, <c>Rename folder</c>).</summary>
     public string Title { get; }
 
@@ -238,9 +241,16 @@ public sealed partial class AssetBrowserModel
     // What a file made at once leaves for the person: the name is theirs to change, if they want to.
     private string? Created(string? path)
     {
-        if (path is not null && !BeginRename(path))
+        if (path is not null)
         {
-            Notice = "";    // it was made: that the name cannot be edited now (an import is running) is not worth saying
+            if (BeginRename(path))
+            {
+                Prompt!.Fresh = true;
+            }
+            else
+            {
+                Notice = "";    // it was made: that the name cannot be edited now is not worth saying
+            }
         }
 
         return path;

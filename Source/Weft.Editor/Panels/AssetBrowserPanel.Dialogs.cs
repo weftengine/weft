@@ -314,7 +314,7 @@ public sealed unsafe partial class AssetBrowserPanel
         Ui.Text($"{Plural.Of(preview.FileCount, "file")} {(preview.FileCount == 1 ? "moves" : "move")}, with their import settings and imported files.");
         if (dialog.SavesOpenScene)
         {
-            Ui.TextColored(yellow, "The open scene has unsaved changes. A move needs its file saved first, and clears its undo history afterwards; there is no way to discard the changes here.");
+            Ui.TextColored(yellow, "The open scene names these files and has unsaved changes. It has to be saved first, and its undo history is cleared afterwards.");
             bool save = dialog.SaveSceneConsent;
             if (Gui.Checkbox("Save the open scene first", ref save))
             {
@@ -433,13 +433,7 @@ public sealed unsafe partial class AssetBrowserPanel
 
     private static void DrawMoveSection(string title, bool any, Action rows)
     {
-        if (!any)
-        {
-            Ui.TextColored(EditorTheme.TextMutedColor.ToVector4(), title);
-            return;
-        }
-
-        if (Gui.TreeNode(title + "##move" + title, ImGuiTreeNodeFlags.DefaultOpen))
+        if (any && Gui.TreeNode(title + "##move" + title, ImGuiTreeNodeFlags.DefaultOpen))
         {
             if (Gui.BeginChild("##moverows" + title, Gui.Scaled(620, 130)))
             {

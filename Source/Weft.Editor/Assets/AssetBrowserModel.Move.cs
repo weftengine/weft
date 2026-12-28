@@ -22,7 +22,7 @@ public sealed partial class AssetBrowserModel
     // The only thing in the way is an import, which ends by itself: a name can be typed meanwhile, and the file gets it afterwards.
     private bool OnlyImporting => !_project.IsPlaying && _project.ImportBusy && Files is not null;
 
-    private readonly Queue<(string From, string To)> _renames = [];
+    private readonly Queue<(string From, string To, bool Fresh)> _renames = [];
 
     /// <summary>The renames that were asked for while an import ran, which are made when it has ended.</summary>
     public int WaitingRenames => _renames.Count;
@@ -32,11 +32,11 @@ public sealed partial class AssetBrowserModel
     {
         while (_renames.Count > 0 && PendingMove is null && MoveBlocker is null)
         {
-            (string from, string to) = _renames.Dequeue();
+            (string from, string to, bool fresh) = _renames.Dequeue();
             if (Files!.Exists(from))
             {
                 Notice = "";
-                _ = BeginMove([(from, to)]);
+                _ = BeginMove([(from, to)], fresh);
             }
             else
             {
@@ -142,12 +142,12 @@ public sealed partial class AssetBrowserModel
         string target = VfsPath.Combine(VfsPath.DirectoryOf(source), prompt.FileName);
         if (OnlyImporting)
         {
-            _renames.Enqueue((source, target));
+            _renames.Enqueue((source, target, prompt.Fresh));
             Notice = $"{VfsPath.FileName(source)} is renamed when the import has ended.";
             return true;
         }
 
-        return BeginMove([(source, target)]);
+        return BeginMove([(source, target)], prompt.Fresh);
     }
 
     /// <summary>
@@ -171,9 +171,9 @@ public sealed partial class AssetBrowserModel
     /// <summary>
     /// Works out what moving <paramref name="moves"/> (a path and the path it should have, files or folders) would do and keeps it as <see cref="PendingMove"/> for the dialog. When nothing but the files themselves
     /// moves (no reference to rewrite or to go stale, nothing to warn about, no unsaved scene to save) it is done at once and the dialog is skipped. False, with <see cref="Notice"/>, when nothing was asked, the game plays
-    /// or an import runs; a move that is refused is still shown by the dialog, with the reasons.
+    /// or an import runs; a move that is refused is still shown by the dialog, with the reasons. <paramref name="fresh"/>: the file was made a moment ago and gets its first name (see <see cref="MoveDialogModel.KeepsHistory"/>).
     /// </summary>
-    public bool BeginMove(IReadOnlyList<(string From, string To)> moves)
+    public bool BeginMove(IReadOnlyList<(string From, string To)> moves, bool fresh = false)
     {
         ArgumentNullException.ThrowIfNull(moves);
         if (moves.Count == 0)
@@ -189,8 +189,8 @@ public sealed partial class AssetBrowserModel
 
         // What is seen through a package's mod:// folder is moved through the same file under res:// (see WritableAlias).
         moves = [.. moves.Select(m => (ResolveWritable(m.From), ResolveWritable(m.To)))];
-        var dialog = new MoveDialogModel(_project, moves);
-        // A single file that nothing names and the open scene does not care about is done at once. A folder, several items, a file something names, and a scene with changes to save always ask: a move cannot be undone.
+        var dialog = new MoveDialogModel(_project, moves) { KeepsHistory = fresh };
+        // A single file that nothing names and the open scene does not care about is done at once. A folder, several items, a file something names, and a scene that has to be saved first always ask: a move cannot be undone.
         bool single = moves.Count == 1 && Files is { } files && files.FileExists(moves[0].From);
         if (single && !dialog.SavesOpenScene && dialog.Preview is { IsTrivial: true } && !dialog.ReloadsOpenScene)
         {
