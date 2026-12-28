@@ -31,8 +31,16 @@
       </Transition>
     </Graph>
   </Node>
-  <Node id="n2" type="output.pose" x="400" y="100">
+  <Node id="n3" type="action.slot" x="300" y="100">
+    <Pin name="in" direction="in" type="pose"/>
+    <Pin name="out" direction="out" type="pose"/>
+    <Property name="slot" value="top"/>
+    <Property name="mask" value="Chest"/>
+    <Property name="mode" value="add"/>
+  </Node>
+  <Node id="n2" type="output.pose" x="500" y="100">
     <Pin name="in" direction="in" type="pose"/>
   </Node>
-  <Link from="n1" fromPin="out" to="n2" toPin="in"/>
+  <Link from="n1" fromPin="out" to="n3" toPin="in"/>
+  <Link from="n3" fromPin="out" to="n2" toPin="in"/>
 </AnimationGraph>
