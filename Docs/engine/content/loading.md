@@ -71,7 +71,7 @@ Existing `TANGENT` attributes are kept. Meshes missing them with normal maps, cl
 
 ### Collision shapes
 
-Models can bake collision via sidecar `<Collision kind="..."/>` ([Asset import](../../manual/assets/import.md#model-settings)). `ModelCollision.Bake` builds the shape, `ModelImporter` embeds it in `.wmdl` (`META` + `COLL`; [binary formats](../../engine/content/binary-formats.md#wmdl-model-v7)), and `ContentLoader.LoadModelCollision` / `WmdlFile.ReadCollision` reads it without textures:
+Models can bake collision via sidecar `<Collision kind="..."/>` ([Asset import](../../manual/assets/import.md#model-settings)). `ModelCollision.Bake` builds the shape, `ModelImporter` embeds it in `.wmdl` (`META` + `COLL`; [binary formats](../../engine/content/binary-formats.md#wmdl-model-v8)), and `ContentLoader.LoadModelCollision` / `WmdlFile.ReadCollision` reads it without textures:
 
 ```csharp
 ModelCollision shape = new ContentLoader(files).LoadModelCollision("res://models/crate.glb");
