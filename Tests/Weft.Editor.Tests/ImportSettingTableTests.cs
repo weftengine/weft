@@ -7,6 +7,7 @@ using System.Xml.Linq;
 using Weft.Content;
 using Weft.Content.Import;
 using Weft.Editor.Assets;
+using Weft.Host.Editing;
 using Xunit;
 
 namespace Weft.Editor.Tests;
@@ -24,6 +25,10 @@ public sealed class ImportSettingTableTests
         using Stream stream = typeof(ImportSettings).Assembly.GetManifestResourceStream("Import/import.xsd")!;
         return XDocument.Load(stream).Root!;
     }
+
+    [Fact]
+    public void EverySettingThatNamesAnAssetHasAListOfThem() =>
+        Assert.All(ImportSettingTable.All.Where(static setting => setting.Kind == ImportSettingKind.Asset), static setting => Assert.NotEmpty(AssetKinds.ExtensionsOf(setting.AssetType!)));
 
     private static XElement ImportElement() => Schema().Elements(Xs + "element").Single(e => (string?)e.Attribute("name") == "Import");
 

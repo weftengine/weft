@@ -16,7 +16,7 @@ public sealed record AssetKind(string Type, IReadOnlyList<string> Extensions, st
 /// <summary>
 /// Which files are which kind of asset: the table behind the editor's asset picker and the asset field drawer. A kind is a type name (<c>model</c>) with the extensions of its files; a file belongs to the
 /// kind that has its extension (not case-sensitive). The engine registers all built-in asset types (<c>model</c>, <c>animation</c>, <c>texture</c>, <c>environment</c>, <c>scene</c>, <c>prefab</c>, <c>material</c>, <c>shader</c>,
-/// <c>physicsmaterial</c>, <c>visualshader</c>, <c>animationgraph</c>, <c>sound</c>, <c>soundevent</c>, <c>effect</c>, <c>data</c>, <c>curve</c>, <c>strings</c>, <c>font</c>, <c>navmesh</c>, <c>terrain</c>); a package or an editor extension that adds a kind of asset registers it with
+/// <c>physicsmaterial</c>, <c>visualshader</c>, <c>animationgraph</c>, <c>skeleton</c>, <c>sound</c>, <c>soundevent</c>, <c>effect</c>, <c>data</c>, <c>curve</c>, <c>strings</c>, <c>font</c>, <c>navmesh</c>, <c>terrain</c>); a package or an editor extension that adds a kind of asset registers it with
 /// <see cref="Register"/> before the editor lists assets. Safe to use from several threads.
 /// </summary>
 public static class AssetKinds
@@ -39,6 +39,7 @@ public static class AssetKinds
         Register("physicsmaterial", AssetFormats.ExtensionsOfType("physicsmaterial"), "Physics material");
         Register("visualshader", AssetFormats.ExtensionsOfType("visualshader"), "Visual shader");
         Register("animationgraph", AssetFormats.ExtensionsOfType("animationgraph"), "Animation graph");
+        Register("skeleton", AssetFormats.ExtensionsOfType("skeleton"), "Skeleton");
         Register("sound", AssetFormats.ExtensionsOfType("sound"), "Sound");
         Register("soundevent", AssetFormats.ExtensionsOfType("soundevent"), "Sound event");
         Register("effect", AssetFormats.ExtensionsOfType("effect"), "Particle effect");

@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using Weft.Content.Assets;
 using Weft.Ecs;
 using Weft.Host.Editing;
 using Weft.Native.Tests;
@@ -48,6 +50,11 @@ public sealed class AssetKindsTests
         Assert.Equal("kindnobodyregistered", AssetKinds.LabelOf("kindnobodyregistered"));
         Assert.Contains(AssetKinds.All, k => k.Type == "texture");
     }
+
+    // A field that takes a type nobody registered would have an empty list, and take nothing that is dropped on it.
+    [Fact]
+    public void EveryAssetTypeOfAFormatIsAKind() =>
+        Assert.All(AssetFormats.All.Where(static format => format.AssetType is not null), static format => Assert.Equal(format.AssetType, AssetKinds.TypeOfPath("res://some" + format.Extension)));
 
     [Fact]
     public void AFileHasTheKindOfItsExtensionWhateverTheCase()
