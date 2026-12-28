@@ -7,10 +7,13 @@ using Xunit;
 
 namespace Weft.Content.Tests;
 
-public class DefMergeTests
-{
-    private static string Merge(string original, string patch) => DefDatabase.Merge(XmlNode.Parse(original), XmlNode.Parse(patch)).ToXml();
+/// <summary>Tests that hold the time something takes against a limit. They run when no other test does: the garbage collector stops all of them for what one makes, and a tenth of a second became thirteen.</summary>
+[CollectionDefinition("time", DisableParallelization = true)]
+public sealed class TimedTests;
 
+[Collection("time")]
+public class DefMergeTimeTests
+{
     [Fact]
     public void AVeryLargeDefinitionIsPatchedInLinearTime()
     {
@@ -31,6 +34,11 @@ public class DefMergeTests
         Assert.Equal("0", merged.Children[1].Attribute("n"));
         Assert.Null(original.Children[0].Attribute("n"));
     }
+}
+
+public class DefMergeTests
+{
+    private static string Merge(string original, string patch) => DefDatabase.Merge(XmlNode.Parse(original), XmlNode.Parse(patch)).ToXml();
 
     [Fact]
     public void AttributesAndTextOfThePatchReplaceTheOriginalsAndAddNewOnes()
