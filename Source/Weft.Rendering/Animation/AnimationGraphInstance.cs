@@ -85,6 +85,8 @@ public sealed class AnimationGraphInstance
             Begins = true;
         }
 
+        public void GoOnFrom(Play before) => (Position, Previous, Begins) = (before.Position, before.Previous, before.Begins);
+
         private static double StartOf(AnimationStateDef def, double offset) => def.Speed < 0f ? 1 - offset : offset;
     }
 
@@ -161,8 +163,11 @@ public sealed class AnimationGraphInstance
         }
     }
 
-    /// <summary>Creates a runtime instance for <paramref name="graph"/> with the parameters of <paramref name="previous"/>.</summary>
-    internal AnimationGraphInstance(CompiledAnimationGraph graph, AnimationLibrary library, AnimationGraphInstance? previous)
+    /// <summary>
+    /// Creates a runtime instance for <paramref name="graph"/> that goes on from <paramref name="previous"/>, which played the graph as it was before a change: with its parameters, in the states it was in and where their clips were, as
+    /// far as the nodes are still there.
+    /// </summary>
+    public AnimationGraphInstance(CompiledAnimationGraph graph, AnimationLibrary? library, AnimationGraphInstance? previous)
         : this(graph, library)
     {
         if (previous is null)
@@ -178,6 +183,43 @@ public sealed class AnimationGraphInstance
         foreach ((string name, float value) in previous._undeclared ?? [])
         {
             SetParam(name, value);
+        }
+
+        GoOnFrom(previous);
+    }
+
+    private void GoOnFrom(AnimationGraphInstance previous)
+    {
+        var before = new Dictionary<(string Id, string Type), Node>();
+        for (int i = 0; i < previous._nodes.Length; i++)
+        {
+            _ = before.TryAdd((previous._graph.Nodes[i].Id, previous._graph.Nodes[i].Type), previous._nodes[i]);
+        }
+
+        for (int i = 0; i < _nodes.Length; i++)
+        {
+            Node node = _nodes[i];
+            if (!before.TryGetValue((_graph.Nodes[i].Id, _graph.Nodes[i].Type), out Node? was))
+            {
+                continue;
+            }
+
+            node.Position = was.Position;
+            node.Play?.GoOnFrom(was.Play!);
+            if (node.Machine is not { } machine || was.Machine is not { Active: >= 0 } played)
+            {
+                continue;
+            }
+
+            string active = played.States[played.Active].Def.Id;
+            machine.Active = Array.FindIndex(machine.States, state => state.Def.Id == active);
+            foreach (Play state in machine.States)
+            {
+                if (Array.Find(played.States, other => other.Def.Id == state.Def.Id) is { } same)
+                {
+                    state.GoOnFrom(same);
+                }
+            }
         }
     }
 
@@ -277,17 +319,37 @@ public sealed class AnimationGraphInstance
     /// The name of the state that a state machine is in, or goes to: the machine nearest the output for an empty <paramref name="machine"/>, else the one whose node has that path (<see cref="CompiledAnimNode.Id"/>). Empty before the
     /// first frame, and when there is no such machine.
     /// </summary>
-    public string StateOf(string machine = "")
+    public string StateOf(string machine = "") => MachineOf(machine) is { Active: >= 0 and var active } found ? found.States[active].Def.Name : "";
+
+    /// <summary>What a state machine is doing, for tools that show it: <paramref name="machine"/> as for <see cref="StateOf"/>. Null before the first frame, and when there is no such machine.</summary>
+    public StateMachineStatus? StatusOf(string machine = "")
+    {
+        if (MachineOf(machine) is not { Active: >= 0 } found)
+        {
+            return null;
+        }
+
+        Play state = found.States[found.Active];
+        AnimationTransitionDef? fade = found.Fade;
+        return new StateMachineStatus(state.Def, (float)Progress(state))
+        {
+            Leaving = fade is not null && found.Leaving >= 0 ? found.States[found.Leaving].Def : null,
+            Transition = fade is null ? -1 : Array.IndexOf(found.Transitions, fade),
+            Shows = fade is null ? 1f : Shape(fade.Curve, Math.Clamp(found.Elapsed / fade.Duration, 0f, 1f)),
+        };
+    }
+
+    private Machine? MachineOf(string id)
     {
         int index = _nearest;
-        if (!string.IsNullOrEmpty(machine))
+        if (!string.IsNullOrEmpty(id))
         {
-            for (index = _graph.Nodes.Count - 1; index >= 0 && _graph.Nodes[index].Id != machine; index--)
+            for (index = _graph.Nodes.Count - 1; index >= 0 && _graph.Nodes[index].Id != id; index--)
             {
             }
         }
 
-        return index >= 0 && _nodes[index].Machine is { Active: >= 0 and var active } found ? found.States[active].Def.Name : "";
+        return index >= 0 ? _nodes[index].Machine : null;
     }
 
     // The first state machine from the output down, through what a blend begins with before what it adds.
@@ -979,4 +1041,19 @@ public sealed class AnimationGraphInstance
     }
 
     private static float TimeAt(Play play, double position, AnimationClipData clip) => (float)((play.Def.Loop ? position - Math.Floor(position) : position) * clip.Duration);
+}
+
+/// <summary>What a state machine of an <see cref="AnimationGraphInstance"/> is doing.</summary>
+/// <param name="State">The state it is in, or goes to.</param>
+/// <param name="Played">How much of the state has played: 1 is its whole length, 2 two loops.</param>
+public readonly record struct StateMachineStatus(AnimationStateDef State, float Played)
+{
+    /// <summary>The place of the transition that goes on in <see cref="CompiledAnimNode.Transitions"/>, or -1.</summary>
+    public int Transition { get; init; } = -1;
+
+    /// <summary>The state that is left by the transition that goes on. Null when there is none, and when the transition interrupted another: it then leaves the pose of that moment.</summary>
+    public AnimationStateDef? Leaving { get; init; }
+
+    /// <summary>How much of <see cref="State"/> shows, from 0 when a transition begins to 1.</summary>
+    public float Shows { get; init; } = 1f;
 }

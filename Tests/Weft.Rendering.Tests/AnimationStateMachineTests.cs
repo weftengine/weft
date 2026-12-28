@@ -88,6 +88,51 @@ public class AnimationStateMachineTests
     }
 
     [Fact]
+    public void WhatAMachineIsDoingIsSaid()
+    {
+        var player = new Player("<Parameter name=\"go\" type=\"boolean\"/>", State("a", "Climb") + State("b", "B") + Goes("b", "a", "duration=\"0\"", "parameter=\"go\" value=\"false\"") + Goes("a", "b", "duration=\"0.4\"", "parameter=\"go\""));
+        Assert.Null(player.Graph.StatusOf());                 // nothing has played
+        player.Run(3);
+        Assert.Null(player.Graph.StatusOf("nothing"));
+        StateMachineStatus status = player.Graph.StatusOf("m")!.Value;
+        Assert.Equal(("a", -1, null, 1f), (status.State.Id, status.Transition, status.Leaving, status.Shows));
+        Assert.Equal(0.3f, status.Played, 3);
+
+        player.Graph.SetParam("go", 1f);
+        player.Run();
+        status = player.Graph.StatusOf()!.Value;
+        Assert.Equal(("b", 1, "a"), (status.State.Id, status.Transition, status.Leaving!.Id));
+        Assert.Equal(0.25f, status.Shows, 3);
+        player.Run(3);
+        status = player.Graph.StatusOf()!.Value;
+        Assert.Equal((-1, null, 1f), (status.Transition, status.Leaving, status.Shows));
+    }
+
+    [Fact]
+    public void AGraphThatIsReadAgainGoesOnFromWhereItWas()
+    {
+        const string Go = "<Parameter name=\"go\" type=\"boolean\"/>";
+        string goes = Goes("a", "b", "duration=\"0\"", "parameter=\"go\"");
+        var player = new Player(Go, State("a", "A") + State("b", "Climb") + goes);
+        player.Graph.SetParam("go", 1f);
+        Assert.Equal(new Vector3(0, 0, 0.5f), player.Run(5));
+
+        // Another state before it: what counts is the id of the node.
+        CompiledAnimationGraph changed = new Player(Go, State("c", "C") + State("a", "A") + State("b", "Climb") + goes).Graph.Graph;
+        var pose = AnimationPose.FromRestPose(s_skin);
+        var after = new AnimationGraphInstance(changed, null, player.Graph);
+        after.Evaluate(s_skin, s_clips, 0.1f, pose);
+        Assert.Equal(1f, after.GetParam("go"));
+        Assert.Equal("b", after.StatusOf()!.Value.State.Id);
+        Assert.Equal(0.6f, pose.Translations[0].Z, 3);
+
+        // The state it was in is gone: it begins again.
+        after = new AnimationGraphInstance(new Player(Go, s_three.Replace("\"b\"", "\"d\"", StringComparison.Ordinal)).Graph.Graph, null, player.Graph);
+        after.Evaluate(s_skin, s_clips, 0.1f, pose);
+        Assert.Equal("a", after.StatusOf()!.Value.State.Id);
+    }
+
+    [Fact]
     public void ATriggerIsUsedOnce()
     {
         var player = new Player("<Parameter name=\"hit\" type=\"trigger\"/><Parameter name=\"far\" type=\"boolean\"/>",
