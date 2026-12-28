@@ -18,7 +18,7 @@ Weft.Runtime --game Samples/Mods --watch
 | **Animation clips** (in model files) | Every character that plays a clip of the file, also from another model or in a graph, goes on with the new one. |
 | **Shaders (`.slang`, `.vshd`)** | Re-imported and recompiled off-thread; pipelines swap at a frame boundary. Broken shaders keep the old pipeline and display errors in the [dev overlay](devtools.md). |
 | **Prefabs (`.wprf`)** | Live instances update **in place**, preserving entity IDs and overrides ([Prefabs](../scenes/prefabs.md#when-the-prefab-changes)). Broken/cyclic files keep the previous version. |
-| **Animation graphs** (`.wagh`) | The entities that have the graph play the new one, with their parameters. A graph with an error is logged and the old one stays. |
+| **Animation graphs** (`.wagh`) | The entities that have the graph go on with the new one, from the states they are in and with their parameters. A graph with an error is logged and the old one stays. |
 | **Materials** (`.wmat`) | Read again together with every material that has them as a parent. A material with an error is logged and keeps its last good version; one that failed because its parent, shader or texture was missing or broken comes back when that file is fixed or added. |
 | **Data/asset docs** (`.wdat`, `.wcur`, `.wloc`, `.wphy`, `.wfnt`) | Marked changed; scripts reload via `assets:load_*` / `ui:load_font_family` as needed (running tweens keep their original curve; loaded font faces cannot be replaced until restart; existing physics bodies keep their material). |
 | **`mod.wmod` & package entry `<Script>`** | Logged as **requires restart**. |

@@ -25,7 +25,16 @@ Double-click a `.vshd` file (or click **Edit Visual Shader** in a material using
 
 ## Animation graph editor (`.wagh`)
 
-Double-click a `.wagh` file to open the Animation Graph Editor tab to choose clips (of the model or of any other file), blend them and build state machines. See [Animation](../graphics/animation.md).
+Double-click a `.wagh` file to open the Animation Graph Editor tab: blends of clips, and state machines with their transitions.
+
+![The animation graph editor: the states Idle, Move and Jump of a machine with the transitions between them, and the parameters and the selected transition in the side panel](../../assets/screenshots/graphics/anim-graph-editor.png){ width="900" }
+
+- Double-click a state machine, a state that plays a graph, or a sub-graph to open it; the names above the canvas lead back up.
+- The parameters are at the top of the side panel, whatever is open. What is selected is below them.
+- A mistake is named under the canvas: click it to go there.
+- **Try it** plays the graph on a model while you edit it.
+
+See [Animation graphs](../graphics/animation-graphs.md).
 
 ## Skeleton editor (`.wskl`)
 

@@ -61,6 +61,8 @@ The `Animator` component plays a clip without a script. Its **Animation** field 
 </Entity>
 ```
 
+Its **Graph** field takes an [animation graph](animation-graphs.md), which then plays the clips instead.
+
 ### Looking at clips in the editor
 
 Select a model file that has clips in the [Assets panel](../editor/assets-panel.md) and the Inspector plays them. Click a clip to see it, drag the time bar to hold a moment, and drag in the picture to turn around the character. A file without a mesh is shown on the model of the project that has the most of its joints; **Seen on** chooses another.
@@ -155,76 +157,21 @@ Double-click a `.wskl` (or click **Open in Skeleton Editor** in the Inspector). 
 | `animation:joint_pose(entity, name)` | The place and the turn, in the world, of a [joint or socket](#things-in-hands-joints-and-sockets) in the pose the character has now. An error when the model has neither. |
 | `animation:has_joint(entity, name)` | Whether the entity's model has that joint or socket. |
 | `animation:joint(name)` | The number that `Attachment.Joint` takes for a name. |
-| `animation:set_graph(entity, path)` / `clear_graph(entity)` | Assigns a `.wagh` animation graph, which plays the clips from then on, or takes it off. `set_graph` returns `false` when the graph does not load; the log says why. |
-| `animation:set_param(entity, name, value)` / `get_param(entity, name)` | Sets or reads a float graph parameter. |
-| `animation:set_root_motion(entity, enabled, joint)` / `root_motion_delta(entity)` | Enables [root motion](#root-motion) and reads what the last frame moved. `joint` is the root (the first joint of the skin without it). |
-| `animation.event_fired` | Signal `(entity, eventName)` raised by state-machine clip events. |
+| `animation:set_graph(entity, path)` / `clear_graph(entity)` | Assigns an [animation graph](animation-graphs.md), which plays the clips from then on, or takes it off. `set_graph` returns `false` when the graph does not load; the log says why. |
+| `animation:load_graph(path)` | The number that `Animator.Graph` takes for a graph. |
+| `animation:set_param(entity, name, value)` / `get_param(entity, name)` | Sets or reads a [parameter](animation-graphs.md#parameters) that is a number. Like the two below, setting returns `false` when the graph has no such parameter. |
+| `animation:set_flag(entity, name, value)` / `get_flag(entity, name)` | Sets or reads one that is yes or no. |
+| `animation:set_trigger(entity, name)` / `reset_trigger(entity, name)` | Sets a trigger, or takes back one that no transition has used. |
+| `animation:state(entity, machine)` | The name of the state that plays, or the one it goes to during a transition. `machine` names a state machine when the graph has several. |
+| `animation:set_root_motion(entity, enabled, joint)` / `root_motion_delta(entity)` | Enables [root motion](animation-graphs.md#root-motion) and reads what the last frame moved. `joint` is the root (the first joint of the skin without it). |
+| `animation.event_fired` | Signal `(entity, eventName)` raised by the [events](animation-graphs.md#events) of a graph. |
 | `animation:set_two_bone_ik(entity, root, mid, tip, target, pole, weight)` | Analytical two-bone IK solver. `mid` is below `root` and `tip` below `mid`; twist bones between them are fine. Returns `false` for joints that are not such a chain. |
 | `animation:set_look_at_ik(entity, joint, target, localForward, maxAngleRad, weight)` | Constrained look-at IK solver. |
 | `animation:clear_ik(entity)` | Removes active IK constraints from `entity`. |
 
 ## Animation graphs (`.wagh`)
 
-Use `.wagh` graphs for blend trees, layered masks, and parameter-driven state machines. Create one via **+ > Animation graph** in the Assets panel and double-click it (or click **Open in Animation Graph Editor**).
-
-- **Available nodes:**
-  - *Clips:* `clip.sample` (`clip`, `loop`, `speed`)
-  - *Blending:* `blend.lerp` (`weight` or `param`), `blend.1d`, `blend.additive` (with optional `maskJoint` subtree mask)
-  - *Flow:* `state.machine` (states, parameter transitions, and `clip@time:eventName` events)
-  - *Output:* `output.pose`
-
-The `clip` of a node, and the clip of a state, is a clip of the model that has the graph (`Walk`) or one of [another file](#clips-of-other-files) (`res://anims/walk.glb#Walk`). In a *Sample Clip* node, type it, pick it from the list next to the field, or drop a clip or a model file on it. The graph starts when all its clips have been read.
-
-Right-click the canvas (or press `Space`/`Tab`) to add nodes or comment frames; cyan pins carry poses, and the right panel edits the selected node's properties:
-
-![The node search of the animation graph editor: Clips, Blending and Flow, and a Comment frame here button](../../assets/screenshots/graphics/anim-add-node.png){ width="300" }
-
-![The animation graph editor: two Sample Clip nodes feed the a and b inputs of a Blend node, whose out goes to Pose Output; the status says Valid, 4 nodes, 3 links](../../assets/screenshots/graphics/anim-graph-editor.png){ width="900" }
-
-Graphs save as readable XML (`.wagh`):
-
-```xml
-<AnimationGraph version="1" uid="uid://9pk3ftqtpx5b7">
-  <Node id="n1" type="clip.sample" x="100" y="100">
-    <Pin name="out" direction="out" type="pose"/>
-    <Property name="clip" value="Idle"/>
-    <Property name="loop" value="true"/>
-    <Property name="speed" value="1"/>
-  </Node>
-  <Node id="n3" type="blend.lerp" x="291" y="312">
-    <Pin name="a" direction="in" type="pose"/>
-    <Pin name="b" direction="in" type="pose"/>
-    <Pin name="out" direction="out" type="pose"/>
-    <Property name="param" value=""/>
-    <Property name="weight" value="0.5"/>
-  </Node>
-  <Link from="n3" fromPin="out" to="n2" toPin="in"/>
-  <Link from="n1" fromPin="out" to="n3" toPin="a"/>
-  <Link from="n4" fromPin="out" to="n3" toPin="b"/>
-</AnimationGraph>
-```
-
-A graph is read again when its file changes ([Hot reload](../running/hot-reload.md)): the entities that have it play the new one, with their parameters. A graph with an error is logged, and the old one keeps playing.
-
-### Events
-
-An event of a state machine (`Walk@0.3:Step`) fires each time the clip of the active state plays past its time, in either direction. An event at `0` fires when the state is entered and at the start of every loop; one at the clip's duration when it ends. It names the clip, not the state; for a clip of another file its name alone (`Walk`) is enough.
-
-A state is written `name:clip:loop:speed`, so `Walk:res://anims/walk.glb#Walk:true:1` is a state *Walk* that plays that clip. This text is not rewritten when the file moves: name the clip by its UID (`uid://7c8k4x27vxwd5#Walk`) in a state if it might.
-
-### Root motion
-
-With root motion on, a graph does not move the root joint: it stays where each clip starts, and `root_motion_delta` is what the clips moved it by in the last frame, for the script to move the entity with. The movement goes on across the end of a loop, and is blended as the poses are between two clips or states. It is a translation in the model's space; a turn of the root stays in the pose. Clips played without a graph have none.
-
-```lua
-local Animator, Transform = world:component("Animator"), world:component("Transform")
-animation:set_graph(hero, "res://hero.wagh")
-animation:set_root_motion(hero, true, "Hips")
-
-world:system("Walk", { Animator, Transform }, function(entity, _, transform)
-	transform.Position += transform.Rotation * animation:root_motion_delta(entity)
-end, "on_update")
-```
+For a character that walks, runs and jumps, let a graph play the clips: states with transitions between them, blends that follow a parameter, layers for a part of the body, and events. A script then only says how fast the character goes and that it jumps. See [Animation graphs](animation-graphs.md).
 
 ## Ragdolls
 
