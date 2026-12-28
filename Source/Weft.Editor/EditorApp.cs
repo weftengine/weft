@@ -1664,14 +1664,10 @@ public static unsafe partial class EditorApp
                 {
                     Ui.Text("There are no .wscn files in the game folder.");
                 }
-
-                foreach (string scene in scenes)
+                else if (DrawSceneList(scenes, project.ScenePath) is { } chosen)
                 {
-                    if (Gui.Selectable(scene, project.ScenePath == scene))
-                    {
-                        RequestScene(scene);
-                        Gui.ClosePopup();
-                    }
+                    RequestScene(chosen);
+                    Gui.ClosePopup();
                 }
 
                 if (Gui.Button("Cancel"))
@@ -1805,6 +1801,26 @@ public static unsafe partial class EditorApp
         }
 
         // The field of a dialog that asks for a path: it has the keyboard when the dialog opens, and Enter is the dialog's button.
+        // The scenes of the game, in a list of its own height that scrolls when there are more. Returns the one that was clicked.
+        private string? DrawSceneList(List<string> scenes, string? open)
+        {
+            string? chosen = null;
+            float rows = Math.Clamp(scenes.Count, 6, 16) * ImGui.GetTextLineHeightWithSpacing();
+            if (Gui.BeginChild("##scenes", new Vector2(Gui.Scaled(420f), rows + (ImGui.GetStyle()->WindowPadding.Y * 2f))))
+            {
+                foreach (string scene in scenes)
+                {
+                    if (IconUi.Selectable(_icons, IconId.Scene, "", scene, scene == open, ImGuiSelectableFlags.None))
+                    {
+                        chosen = scene;
+                    }
+                }
+            }
+
+            Gui.EndChild();
+            return chosen;
+        }
+
         private static bool PathField(string label, ref string path)
         {
             ImGui.Dummy(new ImVec2 { X = Gui.Scaled(420f), Y = 0f }); // the dialog is as wide as what is in it
