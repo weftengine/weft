@@ -88,7 +88,7 @@ public static class AnimationGraphRegistry
                 new("p3", GraphPinDirection.In),
                 new("out", GraphPinDirection.Out),
             ],
-            new Dictionary<string, string> { ["param"] = "speed", ["thresholds"] = "0,0.5,1", ["sync"] = "true" }),
+            new Dictionary<string, string> { ["param"] = "speed", ["thresholds"] = "0,0.5,1,1.5", ["sync"] = "true" }),
         new(
             "blend.additive",
             "Layer Blend",

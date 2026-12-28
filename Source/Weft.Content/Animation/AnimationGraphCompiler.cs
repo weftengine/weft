@@ -330,6 +330,11 @@ public static class AnimationGraphCompiler
 
             case AnimationGraphRegistry.Blend1D:
                 compiled = compiled with { Parameter = Parameter(work, node, path), Thresholds = Thresholds(work, Text(node, "thresholds"), path), Sync = Flag(node, "sync") };
+                if (inputs.Skip(compiled.Thresholds.Count).Any(static input => input >= 0))
+                {
+                    work.Problems.Add(new AnimationGraphProblem(path, $"The blend has {compiled.Thresholds.Count} thresholds, and an input after those is linked: it would never play."));
+                }
+
                 break;
 
             case AnimationGraphRegistry.Machine:
@@ -408,7 +413,7 @@ public static class AnimationGraphCompiler
         for (int i = 0; i < inner.Transitions.Count; i++)
         {
             GraphTransition transition = inner.Transitions[i];
-            void Problem(string message) => work.Problems.Add(new AnimationGraphProblem(path, $"The transition {transition.From} -> {transition.To} {message}") { Transition = i });
+            void Problem(string message) => work.Problems.Add(new AnimationGraphProblem(path, $"The transition {NameIn(inner, transition.From)} -> {NameIn(inner, transition.To)} {message}") { Transition = i });
             if (!indices.TryGetValue(transition.From, out int from) || !indices.TryGetValue(transition.To, out int to) || to < 0)
             {
                 Problem("is not to a state.");
@@ -461,6 +466,14 @@ public static class AnimationGraphCompiler
 
         return compiled with { States = states, Transitions = transitions, DefaultState = Math.Max(0, start) };
     }
+
+    // What a person reads for a state: its name, or its id.
+    private static string NameIn(GraphDocument states, string id) => states.FindNode(id) switch
+    {
+        { Type: AnimationGraphRegistry.AnyState } => "any state",
+        { } node when Text(node, "name") is { Length: > 0 } name => name,
+        _ => id,
+    };
 
     private static string Join(string path, string id) => path.Length == 0 ? id : $"{path}/{id}";
 

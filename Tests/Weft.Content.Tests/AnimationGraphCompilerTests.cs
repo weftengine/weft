@@ -100,6 +100,19 @@ public class AnimationGraphCompilerTests
     }
 
     [Fact]
+    public void AnInputOfABlendWithoutAThresholdIsSaid()
+    {
+        string Blend(string thresholds) => $"<Node id=\"b\" type=\"blend.1d\"><Pin name=\"p0\" direction=\"in\"/><Pin name=\"p1\" direction=\"in\"/><Pin name=\"out\" direction=\"out\"/><Property name=\"param\" value=\"speed\"/><Property name=\"thresholds\" value=\"{thresholds}\"/></Node>"
+            + "<Node id=\"c\" type=\"clip.sample\"><Pin name=\"out\" direction=\"out\"/><Property name=\"clip\" value=\"Run\"/></Node>"
+            + Out + "<Link from=\"c\" fromPin=\"out\" to=\"b\" toPin=\"p1\"/><Link from=\"b\" fromPin=\"out\" to=\"o\" toPin=\"in\"/>";
+
+        Assert.True(Compile(Blend("0,1")).Success);
+        AnimationGraphProblem problem = Assert.Single(Compile(Blend("0")).Problems);
+        Assert.Equal("b", problem.Node);
+        Assert.Contains("threshold", problem.Message, System.StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ALongChainOfNodesIsRefusedAndNotWalkedToTheEndOfTheStack()
     {
         string Chain(int count) => string.Concat(System.Linq.Enumerable.Range(0, count).Select(i => $"<Node id=\"n{i}\" type=\"blend.lerp\"><Pin name=\"a\" direction=\"in\"/><Pin name=\"out\" direction=\"out\"/></Node>" + (i > 0 ? $"<Link from=\"n{i - 1}\" fromPin=\"out\" to=\"n{i}\" toPin=\"a\"/>" : "")))
