@@ -61,6 +61,7 @@ local acted = 0
 animation.action_ended:connect(function(entity, clip, finished)
 	acted += if finished and clip == "uid://7c8k4x27vxwd5#Walk" and (entity == knight or entity == giant) then 1 else 0
 end)
+assert(not animation:warp_action(knight, Vector3(0, 0, 0), 0, 0.05, Quat.identity), "nothing plays yet")
 assert(animation:play_action(knight, "uid://7c8k4x27vxwd5#Walk", "", 0.02, 1, "Head") and animation:play_action(giant, "uid://7c8k4x27vxwd5#Walk", "top", 0.02))
 -- What a character holds goes with it. The squire gets a cap here, on a joint. The knight's hat is in the scene, on a socket of the skeleton (models/people.wskl) that the knight's import settings name: it is there
 -- once the game has been imported, as it is in a pack.
@@ -84,6 +85,8 @@ world:system("Walked", { Animator }, function(entity)
 		walked = true
 		assert(animation:state(giant) == "Walk" and animation:get_flag(giant, "ready") and not animation:get_flag(giant, "go"), "the transition used the trigger")
 		assert(fs.write_text("user://animation.txt", "one walk, three characters"))
+		assert((world:get(squire, Transform).Position - Vector3(0, 0, -9.6)):length() < 0.001, "the squire went as far as its clip goes")
+		assert(fs.write_text("user://moved.txt", "the walk moved the squire"))
 		held(cap, squire, "Head")
 		assert(fs.write_text("user://held.txt", "a cap on the squire's head"))
 		if animation:has_joint(knight, "crown") then

@@ -33,6 +33,22 @@ public static class AnimationSampler
     }
 
     /// <summary>
+    /// How a clip moves a character with <see cref="RootMotion"/> from its start to <paramref name="time"/>: where to, in the space of the model, and how far it has turned to the left, in radians (less than half a turn each way). What its
+    /// import settings keep in the pose is not in it. For tools: what plays the clip does this by itself.
+    /// </summary>
+    /// <param name="clip">The clip, bound to <paramref name="skin"/>.</param>
+    /// <param name="skin">The skeleton.</param>
+    /// <param name="joint">The joint that carries the body.</param>
+    /// <param name="time">The second of the clip.</param>
+    public static (Vector3 Travel, float Turn) SampleRootMotion(AnimationClipData clip, SkinData skin, int joint, float time)
+    {
+        ArgumentNullException.ThrowIfNull(clip);
+        ArgumentNullException.ThrowIfNull(skin);
+        RootStep step = new RootPath(skin, joint, RootMotionParts.All).Between(clip, 0f, time);
+        return (step.Travel, step.Turn);
+    }
+
+    /// <summary>
     /// Evaluates <paramref name="clip"/> at <paramref name="time"/> into <paramref name="pose"/>.
     /// Unanimated joints are reset to <paramref name="skin"/>'s rest pose.
     /// </summary>

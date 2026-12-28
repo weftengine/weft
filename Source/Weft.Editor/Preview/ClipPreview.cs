@@ -197,6 +197,9 @@ public sealed class ClipPreview : IDisposable
     /// <summary>The skeleton that the body names in its import settings, or the empty reference.</summary>
     public AssetRef BodySkeleton => _shown?.Skeleton ?? default;
 
+    /// <summary>The way the selected clip takes a character with root motion; null without a clip that plays on the body.</summary>
+    public ClipWay? Way { get; private set; }
+
     /// <summary>Whether the clip plays.</summary>
     public bool Playing { get; set; } = true;
 
@@ -531,6 +534,7 @@ public sealed class ClipPreview : IDisposable
     private void Bind()
     {
         _clip = null;
+        Way = null;
         _traveller = -1;
         _dirty = true;
         _posed = false;
@@ -583,6 +587,7 @@ public sealed class ClipPreview : IDisposable
         _clip = clip;
 
         _traveller = TravellerOf([clip], skin);
+        Way = ClipWay.Of(clip, skin, Math.Max(_traveller, 0));
         Frame(clip, skin);
     }
 
@@ -781,6 +786,7 @@ public sealed class ClipPreview : IDisposable
         }
 
         _clip = null;
+        Way = null;
         _drawProblem = null;
     }
 

@@ -67,6 +67,33 @@ public sealed class ClipPreviewTests : IDisposable
     }
 
     [Fact]
+    public void TheWayOfAClipIsToldWithItsSpeed()
+    {
+        Write("hero.gltf", Rig(s_person, mesh: true)
+            .Clip("Walk", 2f, new RigGltf.Channel("Hips", Vector3.UnitY, Vector3.UnitY + (Vector3.UnitZ * 3f)))
+            .Clip("Climb", 1f, new RigGltf.Channel("Hips", Vector3.UnitY, new Vector3(0, 2.5f, 0.5f)), new RigGltf.Channel("Hips", Turn: Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.PI / 2)))
+            .Clip("Nod", 1f, new RigGltf.Channel("Chest", Turn: Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.5f))));
+        Look("res://hero.gltf");
+
+        Assert.Null(_preview.Problem);
+        Assert.Equal("The clip moves 3.00 m, at 1.50 m/s.", _preview.Way!.Text);
+        Assert.Equal(new Vector3(0, 0, 0.75f), _preview.Way.At(0.5f), new Near());
+        _preview.Play(1);
+        Assert.Matches("^The clip moves 0\\.5. m, at 0\\.5. m/s, goes up 1\\.50 m and turns 90° to the right\\.$", _preview.Way!.Text);
+        _preview.Play(2);
+        Assert.Equal((true, "The clip stays in place."), (_preview.Way!.IsStill, _preview.Way.Text));
+
+        Assert.True(new ClipWay([default, Vector3.UnitX, default], 2f, 0f, 1f) is { IsStill: false }); // there and back is a way too
+    }
+
+    private sealed class Near : System.Collections.Generic.IEqualityComparer<Vector3>
+    {
+        public bool Equals(Vector3 a, Vector3 b) => Vector3.Distance(a, b) < 1e-3f;
+
+        public int GetHashCode(Vector3 value) => 0;
+    }
+
+    [Fact]
     public void ACharacterPlaysItsOwnClipsAndTheCameraGoesWithIt()
     {
         Write("hero.gltf", Rig(s_person, mesh: true)

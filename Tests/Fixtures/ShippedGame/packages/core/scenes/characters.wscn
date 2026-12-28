@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Three characters with the same skeleton and the clip of a file that has no mesh: the first plays it by its Animator, a script plays it on the second (main.luau), and the third has an animation graph. The knight has a hat, on a socket of the skeleton that its import settings name. -->
+<!-- Three characters with the same skeleton and the clip of a file that has no mesh: the first plays it by its Animator, a script plays it on the second (main.luau), which moves it as the clip does (RootMotion), and the third has an animation graph. The knight has a hat, on a socket of the skeleton that its import settings name. -->
 <Scene version="2" uid="uid://8r2t5w9k3m6xb">
   <Entity id="1" name="knight">
     <Transform Position="-1.5 0 -10" Rotation="0 0 0 1" Scale="1 1 1"/>
@@ -13,6 +13,7 @@
   <Entity id="2" name="squire">
     <Transform Position="0 0 -10" Rotation="0 0 0 1" Scale="1 1 1"/>
     <ModelRenderer Model="mod://core/models/squire.glb"/>
+    <RootMotion Joint="#Hips"/>
   </Entity>
   <Entity id="3" name="giant">
     <Transform Position="1.5 0 -10" Rotation="0 0 0 1" Scale="1 1 1"/>

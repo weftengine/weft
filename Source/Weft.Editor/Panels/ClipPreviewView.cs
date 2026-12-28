@@ -25,6 +25,16 @@ internal static unsafe class ClipPreviewView
         preview.Show(path);
         DrawPicture(ctx, preview, MathF.Min(width, Gui.Scaled(ThumbnailGpuSource.PreviewSize)));
         DrawTransport(ctx, preview);
+        if (preview.Way is { } way)
+        {
+            ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
+            ImGui.PushTextWrapPos(0f);
+            Ui.Text(way.Text);
+            ImGui.PopTextWrapPos();
+            ImGui.PopStyleColor(1);
+            Gui.Tooltip("What the clip moves of a character that has a RootMotion component. The import settings of the model say what stays in the pose.");
+        }
+
         DrawBody(ctx, ui, preview);
         if (preview.Problem is { } problem)
         {
@@ -59,6 +69,7 @@ internal static unsafe class ClipPreviewView
         if (preview.Picture != 0)
         {
             ImGui.ImDrawListAddImage(draw, new ImTextureRef { TexID = preview.Picture }, Gui.V(at), Gui.V(at + size), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 }, 0xFFFFFFFF);
+            DrawWay(draw, preview, at, side);
         }
         else if (preview.Problem is null && (ctx.ThumbnailGpu?.GetPreview() is null ? "No preview: the renderer is not available." : "Reading the model...") is var note)
         {
@@ -71,6 +82,35 @@ internal static unsafe class ClipPreviewView
             ImGui.Dummy(default);
             ImGui.PopStyleColor(1);
         }
+    }
+
+    // The way over the ground, with a point where the character is.
+    private static void DrawWay(ImDrawList* draw, ClipPreview preview, Vector2 corner, float side)
+    {
+        if (preview.Way is not { IsStill: false } way || preview.AtRest)
+        {
+            return;
+        }
+
+        ImGui.ImDrawListPushClipRect(draw, Gui.V(corner), Gui.V(corner + new Vector2(side, side)), true);
+        Vector2? before = null;
+        foreach (Vector3 place in way.Places)
+        {
+            Vector2? point = preview.View.TryProject(place, out Vector2 at) ? corner + (at * side) : null;
+            if (before is { } from && point is { } to)
+            {
+                ImGui.ImDrawListAddLine(draw, Gui.V(from), Gui.V(to), EditorTheme.AccentPacked, Gui.Scaled(2f), ImDrawFlags.None);
+            }
+
+            before = point;
+        }
+
+        if (preview.View.TryProject(way.At(preview.Time), out Vector2 here))
+        {
+            ImGui.ImDrawListAddCircleFilled(draw, Gui.V(corner + (here * side)), Gui.Scaled(4f), EditorTheme.AccentPacked, 12);
+        }
+
+        ImGui.ImDrawListPopClipRect(draw);
     }
 
     public static void DrawTransport(EditorContext ctx, ClipPreview preview)

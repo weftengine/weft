@@ -28,6 +28,12 @@ world:set(hero, world:component("RootMotion"), { Joint = animation:joint("Hips")
 
 In a [network game](../network/replication.md), the component stays on the machine that has it: the clients see the entity move.
 
+## See where a clip goes
+
+Select the model in the Assets panel and click a clip: a line shows its way over the ground, and the text under the picture says how far and how fast. A character that a script moves at that speed does not slide.
+
+![A character in the middle of a step, a blue line on the ground from its feet to where the clip ends, and the text: The clip moves 1.50 m, at 1.36 m/s](../../assets/screenshots/graphics/root-motion-preview.png){ width="624" }
+
 ## Characters, agents and bodies
 
 What moves the entity takes the movement:
