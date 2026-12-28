@@ -250,7 +250,7 @@ public sealed class ImportContext
 
 /// <summary>
 /// glTF models into <see cref="WmdlFile"/>s (<c>imported/&lt;source&gt;.wmdl</c>), each of their textures into a <see cref="WtexFile"/> sub-asset (<c>imported/&lt;source&gt;/&lt;n&gt;.wtex</c>, the portable form: GPU-compressed unless the
-/// settings say otherwise), and each of their materials into a <see cref="Weft.Content.Materials.MaterialAsset"/> sub-asset (<c>imported/&lt;source&gt;/m&lt;n&gt;.wmat</c>). A texture is written once however many materials use it, with the UID the sidecar keeps for it. The sidecar's <c>&lt;MaterialRemap/&gt;</c> and <c>&lt;Socket/&gt;</c> elements go into the model file, and so does the collision shape its <c>&lt;Collision/&gt;</c> asks for (<see cref="ModelCollision"/>) and the ragdoll its <c>&lt;Ragdoll/&gt;</c> asks for (<see cref="ModelRagdoll"/>).
+/// settings say otherwise), and each of their materials into a <see cref="Weft.Content.Materials.MaterialAsset"/> sub-asset (<c>imported/&lt;source&gt;/m&lt;n&gt;.wmat</c>). A texture is written once however many materials use it, with the UID the sidecar keeps for it. The sidecar's <c>&lt;MaterialRemap/&gt;</c>, <c>&lt;Socket/&gt;</c> and <c>&lt;Clip/&gt;</c> elements go into the model file, and so does the collision shape its <c>&lt;Collision/&gt;</c> asks for (<see cref="ModelCollision"/>) and the ragdoll its <c>&lt;Ragdoll/&gt;</c> asks for (<see cref="ModelRagdoll"/>).
 /// </summary>
 /// <param name="parallelism">How many textures are imported at once and how much memory they may hold together; null for <see cref="ImportParallelism.Default"/>. The files are the same bytes whatever it is.</param>
 public sealed class ModelImporter(ImportParallelism? parallelism = null) : IAssetImporter
@@ -463,6 +463,18 @@ public sealed class ModelImporter(ImportParallelism? parallelism = null) : IAsse
         foreach (MaterialRemap remap in context.Settings.MaterialRemaps.Where(r => !used.Contains(r.Slot)))
         {
             Log.Warn("Content", $"{context.SourcePath}: the sidecar remaps the material slot '{remap.Slot}', which the model does not have.");
+        }
+
+        foreach (ImportClip clip in context.Settings.Clips.Where(static c => c.RootMotion != RootMotionParts.All))
+        {
+            AnimationClipData? named = model.Animations.FirstOrDefault(a => a.Name == clip.Name);
+            if (named is null)
+            {
+                Log.Warn("Content", $"{context.SourcePath}: the import settings say what the clip '{clip.Name}' moves, which the model does not have.");
+                continue;
+            }
+
+            named.RootMotion = clip.RootMotion;
         }
 
         // The collision shape the sidecar asks for, made from the geometry now so that a game never has to.

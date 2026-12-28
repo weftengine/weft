@@ -74,6 +74,9 @@ internal sealed class FakeInspectorUi : IInspectorUi
     /// <summary>The nodes (flags fields) are open.</summary>
     public bool NodesOpen { get; set; } = true;
 
+    /// <summary>The nodes (by id) that are closed all the same.</summary>
+    public HashSet<string> ClosedNodes { get; } = [];
+
     /// <summary>The widgets (by label) the person is still holding: <see cref="ItemActive"/> is true right after one of them is drawn.</summary>
     public HashSet<string> HeldOn { get; } = [];
 
@@ -143,7 +146,7 @@ internal sealed class FakeInspectorUi : IInspectorUi
     {
         _last = id;
         Drawn.Add(new DrawnWidget("node", id, false, IsDisabled, Text: text));
-        return NodesOpen;
+        return NodesOpen && !ClosedNodes.Contains(id);
     }
 
     public void EndNode()

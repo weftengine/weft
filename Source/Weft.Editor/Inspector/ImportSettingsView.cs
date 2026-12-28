@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Weft.Content.Animation;
 using Weft.Core.Assets;
 using Weft.Editor.Assets;
 using Weft.Editor.Icons;
@@ -63,6 +64,11 @@ public static class ImportSettingsView
         if (model.Ragdoll is not null)
         {
             DrawRagdoll(ui, model);
+        }
+
+        if (model.ClipNames is { Count: > 0 } clips)
+        {
+            DrawClips(ui, model, clips);
         }
 
         ui.EndDisabled();
@@ -211,6 +217,45 @@ public static class ImportSettingsView
         if (model.BakedRagdollParts is { } parts)
         {
             ui.Text(parts == 0 ? "Baked in the model file, ragdoll: none." : $"Baked in the model file, ragdoll: {parts} parts.");
+        }
+
+        ui.PopId();
+    }
+
+    private static readonly (RootMotionParts Part, string Label, string Name, string Help)[] s_moves =
+    [
+        (RootMotionParts.Travel, "Moves over the ground", "travel", "The way the clip goes. Turn it off for a clip that has to stay in place, such as an idle that sways."),
+        (RootMotionParts.Height, "Moves up and down", "height", "Turn it off when the physics or the script has the character jump and fall: the clip then bends the knees and stretches over it."),
+        (RootMotionParts.Turn, "Turns", "turn", "How the clip turns the character. Turn it off for a clip that looks about, or leans, and ends as it began."),
+    ];
+
+    // The clips of the model, each with what it moves of a character that has root motion.
+    private static void DrawClips(IInspectorUi ui, ImportSettingsModel model, IReadOnlyList<string> names)
+    {
+        ui.Heading("Clips");
+        ui.Text("What each clip moves of a character with root motion. The rest stays in the pose.");
+        ui.PushId("clips");
+        foreach (string name in names)
+        {
+            RootMotionParts now = model.Clips![name];
+            string[] kept = [.. s_moves.Where(move => (now & move.Part) == 0).Select(static move => move.Name)];
+            if (!ui.BeginNode(name, kept.Length == 0 ? name : $"{name} (in the pose: {string.Join(", ", kept)})"))
+            {
+                continue;
+            }
+
+            foreach ((RootMotionParts part, string label, _, string help) in s_moves)
+            {
+                bool on = (now & part) != 0;
+                if (ui.Toggle(label, ref on, mixed: false))
+                {
+                    _ = model.SetClipMoves(name, part, on);
+                }
+
+                ui.Tooltip(help);
+            }
+
+            ui.EndNode();
         }
 
         ui.PopId();

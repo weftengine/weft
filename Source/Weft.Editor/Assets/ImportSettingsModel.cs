@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using Weft.Content;
+using Weft.Content.Animation;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
@@ -135,6 +136,7 @@ public sealed class ImportSettingsModel
     private readonly List<string> _elements = [];
     private ImportCollisionField? _collision;
     private ImportRagdollField? _ragdoll;
+    private ImportClipsField? _clips;
     private byte[] _disk = [];
     private string _text = "";
     private int _seenVersion = -1;
@@ -142,7 +144,7 @@ public sealed class ImportSettingsModel
     private AppliedSettings? _applied;
 
     /// <summary>What <see cref="Apply"/> wrote, to put back: the file as it was, as it was written, and how to undo each attribute the person changed.</summary>
-    private sealed record AppliedSettings(bool ExistedBefore, byte[] Before, byte[] Written, IReadOnlyList<KeyValuePair<string, string?>> Undo, bool CollisionChanged, string? CollisionBefore, bool RagdollChanged, string? RagdollBefore);
+    private sealed record AppliedSettings(bool ExistedBefore, byte[] Before, byte[] Written, IReadOnlyList<KeyValuePair<string, string?>> Undo, bool CollisionChanged, string? CollisionBefore, bool RagdollChanged, string? RagdollBefore, IReadOnlyList<(string Clip, RootMotionParts Before)> ClipsBefore);
 
     /// <summary>For a test: runs after Apply has checked the file and before it replaces it, with the importer's gate held, where another writer would have to be to be lost.</summary>
     internal Action? BeforeReplaceHook { get; set; }
@@ -197,6 +199,12 @@ public sealed class ImportSettingsModel
     /// </summary>
     public ImportRagdollField? Ragdoll => _ragdoll;
 
+    /// <summary>What the clips of a model move of a character that has root motion, which the form edits beside the settings; null for an asset that is not a model.</summary>
+    public ImportClipsField? Clips => _clips;
+
+    /// <summary>The clips of the model by name, and those that its settings name; null while the file is still being read.</summary>
+    public IReadOnlyList<string>? ClipNames => _clips is { } clips && _project.Catalog.KnownClipsOf(Path) is { } known ? [.. known.Where(static name => name.Length > 0).Union(clips.Named)] : null;
+
     /// <summary>What the model's last import baked for its ragdoll (the number of parts), read from its model file; null for an asset that is not a model or is not imported yet.</summary>
     public int? BakedRagdollParts => _ragdoll is not null && Info.Artifact is not null ? _project.ModelRagdolls.PartCountOf(Path) : null;
 
@@ -225,7 +233,7 @@ public sealed class ImportSettingsModel
     public bool IsValid => LoadProblem is null && _problems.Count == 0 && _fields.All(f => f.Problem is null) && _collision?.Problem is null && _ragdoll?.Problem is null;
 
     /// <summary>The person changed a setting that has not been written.</summary>
-    public bool Dirty => _fields.Any(f => f.Changed) || _collision?.Changed == true || _ragdoll?.Changed == true;
+    public bool Dirty => _fields.Any(f => f.Changed) || _collision?.Changed == true || _ragdoll?.Changed == true || _clips?.Changed == true;
 
     /// <summary>
     /// The <c>.wimp</c> changed on disk, in its settings, while the person had edits: <see cref="Apply"/> is refused until <see cref="Revert"/> reads it again. (A change that is only what the importer writes, the UID, the
@@ -311,6 +319,7 @@ public sealed class ImportSettingsModel
 
         _collision = ImporterName == "model" ? new ImportCollisionField(settings?.Collision, root?.Children.Any(c => c.Name == ImportSidecar.CollisionName) == true) : null;
         _ragdoll = ImporterName == "model" ? new ImportRagdollField(settings?.Ragdoll) : null;
+        _clips = ImporterName == "model" ? new ImportClipsField(settings?.Clips ?? []) : null;
         if (settings is not null)
         {
             ListElements(settings);
@@ -338,7 +347,7 @@ public sealed class ImportSettingsModel
         Add(settings.Variants.Count, "shader variant", "shader variants");
         Add(settings.MaterialRemaps.Count, "material remap", "material remaps");
         Add(settings.Sockets.Count, "socket", "sockets");
-        Add(settings.Clips.Count, "animation clip", "animation clips");
+        Add(settings.Clips.Count(static c => c.Loop || c.Start is not null || c.End is not null), "part of an animation clip", "parts of animation clips");
         Add(settings.Lods.Count, "level of detail", "levels of detail");
     }
 
@@ -539,6 +548,21 @@ public sealed class ImportSettingsModel
         return true;
     }
 
+    /// <summary>Says whether <paramref name="clip"/> moves <paramref name="part"/> of a character that has root motion, or keeps it in the pose. False when the asset is not a model or the form cannot be edited.</summary>
+    public bool SetClipMoves(string clip, RootMotionParts part, bool moves)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(clip);
+        if (_clips is not { } clips || LoadProblem is not null || ReadOnly)
+        {
+            return false;
+        }
+
+        clips[clip] = moves ? clips[clip] | part : clips[clip] & ~part;
+        ApplyProblem = null;
+        Validate();
+        return true;
+    }
+
     /// <summary>Puts a setting back to its default: the attribute is taken out of the file when the settings are applied.</summary>
     public bool Reset(string name) => Field(name) is { } field && Set(name, field.Def.CanonicalDefault);
 
@@ -619,7 +643,8 @@ public sealed class ImportSettingsModel
 
         string text = edits.Count == 0 ? _text : ImportSidecar.SetAttributes(_text, edits);
         text = _collision is { Changed: true } collision ? ImportSidecar.SetCollision(text, collision.ElementText()) : text;
-        return _ragdoll is { Changed: true } ragdoll ? ImportSidecar.SetRagdoll(text, ragdoll.ElementText()) : text;
+        text = _ragdoll is { Changed: true } ragdoll ? ImportSidecar.SetRagdoll(text, ragdoll.ElementText()) : text;
+        return (_clips?.Changes() ?? []).Aggregate(text, static (edited, change) => ImportSidecar.SetClipRootMotion(edited, change.Clip, change.Now));
     }
 
     // ---- Applying ----------------------------------------------------------------------------------------------------------------------
@@ -751,6 +776,7 @@ public sealed class ImportSettingsModel
         string? collisionBefore = collisionChanged ? ImportSidecar.ReadCollision(_text) : null;
         bool ragdollChanged = _ragdoll?.Changed == true;
         string? ragdollBefore = ragdollChanged ? ImportSidecar.ReadRagdoll(_text) : null;
+        List<(string, RootMotionParts)> clipsBefore = [.. (_clips?.Changes() ?? []).Select(static change => (change.Clip, change.Before))];
         try
         {
             candidate = Candidate();
@@ -784,7 +810,7 @@ public sealed class ImportSettingsModel
             }
 
             _wroteNow = true;
-            _applied = new AppliedSettings(SidecarExists, _disk, bytes, undo, collisionChanged, collisionBefore, ragdollChanged, ragdollBefore);
+            _applied = new AppliedSettings(SidecarExists, _disk, bytes, undo, collisionChanged, collisionBefore, ragdollChanged, ragdollBefore, clipsBefore);
         }
 
         Reload();
@@ -881,7 +907,8 @@ public sealed class ImportSettingsModel
 
                 string back = ImportSidecar.SetAttributes(current, applied.Undo);
                 back = applied.CollisionChanged ? ImportSidecar.SetCollision(back, applied.CollisionBefore) : back;
-                restored = new UTF8Encoding(false).GetBytes(applied.RagdollChanged ? ImportSidecar.SetRagdoll(back, applied.RagdollBefore) : back);
+                back = applied.RagdollChanged ? ImportSidecar.SetRagdoll(back, applied.RagdollBefore) : back;
+                restored = new UTF8Encoding(false).GetBytes(applied.ClipsBefore.Aggregate(back, static (text, clip) => ImportSidecar.SetClipRootMotion(text, clip.Clip, clip.Before)));
             }
 
             files.WriteAllBytes(SidecarPath, restored);

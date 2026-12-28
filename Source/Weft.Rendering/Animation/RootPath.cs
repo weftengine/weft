@@ -37,11 +37,10 @@ internal sealed class RootPath
     /// <summary>Paths of the joint <paramref name="joint"/> of <paramref name="skin"/>.</summary>
     /// <param name="skin">The joints.</param>
     /// <param name="joint">The one that carries the body.</param>
-    /// <param name="turns">Whether its turns about the up axis are taken too.</param>
-    /// <param name="heights">Whether its ups and downs are.</param>
-    public RootPath(SkinData skin, int joint, bool turns, bool heights)
+    /// <param name="parts">What is taken of its movement, unless a clip keeps it in the pose (<see cref="AnimationClipData.RootMotion"/>).</param>
+    public RootPath(SkinData skin, int joint, RootMotionParts parts)
     {
-        (_skin, Joint, Turns, Heights) = (skin, joint, turns, heights);
+        (_skin, Joint, Parts) = (skin, joint, parts);
         _toModel = skin.Joints[joint].ParentTransform;
         int guard = skin.Joints.Length;
         for (int up = skin.Joints[joint].ParentIndex; (uint)up < (uint)skin.Joints.Length && guard-- > 0; up = skin.Joints[up].ParentIndex)
@@ -60,12 +59,10 @@ internal sealed class RootPath
 
     public int Joint { get; }
 
-    public bool Turns { get; }
-
-    public bool Heights { get; }
+    public RootMotionParts Parts { get; }
 
     /// <summary>Whether these are the paths that are asked for.</summary>
-    public bool IsFor(SkinData skin, int joint, bool turns, bool heights) => ReferenceEquals(_skin, skin) && Joint == joint && Turns == turns && Heights == heights;
+    public bool IsFor(SkinData skin, int joint, RootMotionParts parts) => ReferenceEquals(_skin, skin) && Joint == joint && Parts == parts;
 
     /// <summary>
     /// Takes the movement out of <paramref name="pose"/>, which is that of <paramref name="clip"/> at <paramref name="to"/>.
@@ -77,14 +74,22 @@ internal sealed class RootPath
     /// <param name="loops">Whether it begins again at its end.</param>
     public void Take(AnimationClipData clip, AnimationPose pose, double from, double to, bool loops)
     {
+        RootMotionParts parts = Parts & clip.RootMotion;
+        if (parts == RootMotionParts.None)
+        {
+            (pose.RootTravel, pose.RootTurn) = (Vector3.Zero, 0f);
+            return;
+        }
+
+        bool turns = (parts & RootMotionParts.Turn) != 0;
         double before = loops ? Math.Floor(from) : 0;
         double after = loops ? Math.Floor(to) : 0;
-        Quaternion startsTurned = Turns ? TurnAt(clip, 0f) : Quaternion.Identity;
-        RootStep now = At(clip, (float)((to - after) * clip.Duration), startsTurned);
-        RootStep step = At(clip, (float)((from - before) * clip.Duration), startsTurned).Back();
+        Quaternion startsTurned = turns ? TurnAt(clip, 0f) : Quaternion.Identity;
+        RootStep now = At(clip, (float)((to - after) * clip.Duration), startsTurned, parts);
+        RootStep step = At(clip, (float)((from - before) * clip.Duration), startsTurned, parts).Back();
         if (after != before)
         {
-            RootStep loop = At(clip, clip.Duration, startsTurned);
+            RootStep loop = At(clip, clip.Duration, startsTurned, parts);
             loop = after > before ? loop : loop.Back();
             for (int i = (int)Math.Min(Math.Abs(after - before), MostLoops); i > 0; i--)
             {
@@ -96,34 +101,35 @@ internal sealed class RootPath
         pose.RootTravel = step.Travel;
         pose.RootTurn = RootStep.Wrapped(step.Turn);
 
-        Vector3 start = AnimationSampler.SampleTranslation(clip, _skin, Joint, 0f);
-        if (!Heights)
-        {
-            float up = Vector3.TransformNormal(pose.Translations[Joint] - start, _toModel).Y;
-            start += Vector3.TransformNormal(new Vector3(0f, up, 0f), _fromModel);
-        }
-
-        pose.Translations[Joint] = start;
-        if (Turns)
+        // The joint as it is seen from where the character has gone: where the clip starts, when nothing stays in the pose.
+        pose.Translations[Joint] = (parts & (RootMotionParts.Travel | RootMotionParts.Height)) == (RootMotionParts.Travel | RootMotionParts.Height)
+            ? AnimationSampler.SampleTranslation(clip, _skin, Joint, 0f)
+            : Vector3.Transform(RootStep.Turned(Vector3.Transform(pose.Translations[Joint], _toModel) - now.Travel, -now.Turn), _fromModel);
+        if (turns)
         {
             pose.Rotations[Joint] = AnimationPose.NormalizeSafe(Quaternion.Conjugate(_frame) * Quaternion.CreateFromAxisAngle(Vector3.UnitY, -now.Turn) * _frame * AnimationPose.NormalizeSafe(pose.Rotations[Joint]));
         }
     }
 
     // How the clip has moved a character from its start to a time: a character that stood at the origin, and is there now, has the joint where the clip has it.
-    private RootStep At(AnimationClipData clip, float time, Quaternion startsTurned)
+    private RootStep At(AnimationClipData clip, float time, Quaternion startsTurned, RootMotionParts parts)
     {
         Vector3 start = Vector3.Transform(AnimationSampler.SampleTranslation(clip, _skin, Joint, 0f), _toModel);
         Vector3 place = Vector3.Transform(AnimationSampler.SampleTranslation(clip, _skin, Joint, time), _toModel);
         float turn = 0f;
-        if (Turns)
+        if ((parts & RootMotionParts.Turn) != 0)
         {
             Quaternion away = TurnAt(clip, time) * Quaternion.Conjugate(startsTurned);
             turn = RootStep.Wrapped(2f * MathF.Atan2(away.Y, away.W));
         }
 
         Vector3 travel = place - RootStep.Turned(start, turn);
-        return new RootStep(Heights ? travel : travel with { Y = 0f }, turn);
+        if ((parts & RootMotionParts.Travel) == 0)
+        {
+            travel = new Vector3(0f, travel.Y, 0f);
+        }
+
+        return new RootStep((parts & RootMotionParts.Height) != 0 ? travel : travel with { Y = 0f }, turn);
     }
 
     private Quaternion TurnAt(AnimationClipData clip, float time) => _frame * AnimationPose.NormalizeSafe(AnimationSampler.SampleRotation(clip, _skin, Joint, time));

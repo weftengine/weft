@@ -278,7 +278,7 @@ public static class ImportSettingTable
         new("model", "SubAsset", "A file the import makes from the model (a material or a texture), with the UID it was given the first time. The importer writes these.", WrittenByImporter: true),
         new("model", "MaterialRemap", "Use the material asset at ref in place of what the model has in that material slot."),
         new("model", "Socket", "A named attachment point (a hand, a muzzle) on a node of the model, at a position and rotation relative to it."),
-        new("model", "Clip", "A named part of the source's animation (kept for animation import, which does not read it yet)."),
+        new("model", "Clip", "What a clip of the model moves of a character that has root motion: travel, height and turn, each false to keep it in the pose. The Clips section of the form edits these. Its loop, start and end are kept and not read yet."),
         new("model", "Lod", "A level of detail (kept for model levels of detail, which are not made yet)."),
         new("model", "Collision", "The collision shape made from the model when it is imported (none, box, convex_hull, decomposed, mesh), with the number of hulls, the resolution and the points of a hull for the ones that have them. The Collision section of the form edits it."),
         new("model", "Ragdoll", "The ragdoll made from the skeleton and the skin of a skinned model when it is imported: its mass, the scale of its radii, the joints that get a part, and Bone elements that override one joint's shape, mass and limits. The Ragdoll section of the form edits the first three."),

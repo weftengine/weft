@@ -20,7 +20,7 @@ public class RootPathTests
     ]);
 
     // A clip whose hips have a place and a turn in the model for each share of it.
-    private static AnimationClipData Clip(SkinData skin, Func<float, (Vector3 At, Quaternion Turn)> motion)
+    private static AnimationClipData Clip(SkinData skin, Func<float, (Vector3 At, Quaternion Turn)> motion, RootMotionParts parts = RootMotionParts.All)
     {
         SkeletonJoint above = skin.Joints[0];
         Matrix4x4 toModel = Matrix4x4.CreateScale(above.RestScale) * Matrix4x4.CreateFromQuaternion(above.RestRotation) * Matrix4x4.CreateTranslation(above.RestTranslation);
@@ -31,7 +31,7 @@ public class RootPathTests
         [
             new AnimationChannelData(1, "", AnimationTargetPath.Translation, AnimationInterpolation.Linear, times, [.. keys.SelectMany(static key => new[] { key.At.X, key.At.Y, key.At.Z })], 3),
             new AnimationChannelData(1, "", AnimationTargetPath.Rotation, AnimationInterpolation.Linear, times, [.. keys.SelectMany(static key => new[] { key.Turn.X, key.Turn.Y, key.Turn.Z, key.Turn.W })], 4),
-        ]);
+        ], parts);
     }
 
     // Round a bend to the left while bobbing and leaning.
@@ -70,7 +70,7 @@ public class RootPathTests
     {
         SkinData skin = Skin(plain);
         AnimationClipData clip = Clip(skin, Bend);
-        var path = new RootPath(skin, 1, turns: true, heights);
+        var path = new RootPath(skin, 1, heights ? RootMotionParts.All : RootMotionParts.Travel | RootMotionParts.Turn);
         AnimationPose pose = AnimationPose.FromRestPose(skin);
         AnimationPose asMade = AnimationPose.FromRestPose(skin);
         Matrix4x4 at = Matrix4x4.Identity;
@@ -89,6 +89,34 @@ public class RootPathTests
     }
 
     [Theory]
+    [InlineData(RootMotionParts.Travel)]
+    [InlineData(RootMotionParts.Height)]
+    [InlineData(RootMotionParts.Turn)]
+    [InlineData(RootMotionParts.Height | RootMotionParts.Turn)]
+    [InlineData(RootMotionParts.None)]
+    public void WhatAClipKeepsStaysInThePose(RootMotionParts parts)
+    {
+        SkinData skin = Skin(plain: false);
+        AnimationClipData clip = Clip(skin, Bend, parts);
+        var path = new RootPath(skin, 1, RootMotionParts.All);
+        AnimationPose pose = AnimationPose.FromRestPose(skin);
+        AnimationPose asMade = AnimationPose.FromRestPose(skin);
+        Matrix4x4 at = Matrix4x4.Identity;
+        for (int i = 1; i <= 20; i++)
+        {
+            AnimationSampler.Sample(clip, skin, i / 10f, asMade, loop: false);
+            pose.CopyFrom(asMade);
+            path.Take(clip, pose, (i - 1) / 20.0, i / 20.0, loops: false);
+            at = Moved(at, pose);
+            Near(HipsOf(skin, asMade), HipsOf(skin, pose) * at); // whoever moves, the body is where the clip has it
+            Assert.True((parts & RootMotionParts.Height) != 0 || at.Translation.Y == 0f);
+            Assert.True((parts & RootMotionParts.Turn) != 0 || pose.RootTurn == 0f);
+        }
+
+        Assert.Equal((parts & RootMotionParts.Travel) != 0, new Vector2(at.Translation.X, at.Translation.Z).Length() > 1f);
+    }
+
+    [Theory]
     [InlineData(0.13)]
     [InlineData(-0.13)]
     [InlineData(2.6)] // more than two loops in a frame
@@ -96,7 +124,7 @@ public class RootPathTests
     {
         SkinData skin = Skin(plain: false);
         AnimationClipData clip = Clip(skin, Bend);
-        var path = new RootPath(skin, 1, turns: true, heights: true);
+        var path = new RootPath(skin, 1, RootMotionParts.All);
         AnimationPose pose = AnimationPose.FromRestPose(skin);
         void Take(double from, double to)
         {
@@ -133,7 +161,7 @@ public class RootPathTests
     {
         SkinData skin = Skin(plain: true);
         AnimationClipData clip = Clip(skin, Bend);
-        var path = new RootPath(skin, 1, turns: false, heights: true);
+        var path = new RootPath(skin, 1, RootMotionParts.Travel | RootMotionParts.Height);
         AnimationPose pose = AnimationPose.FromRestPose(skin);
         AnimationSampler.Sample(clip, skin, 2f, pose, loop: false);
         Quaternion turn = pose.Rotations[1];

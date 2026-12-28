@@ -282,14 +282,37 @@ public sealed record ModelAnimations(IReadOnlyList<SkinData> Skins, IReadOnlyLis
     public AssetRef Skeleton { get; init; }
 }
 
+/// <summary>What a clip moves of the character itself, and not only of its pose, when the character has root motion.</summary>
+[Flags]
+public enum RootMotionParts
+{
+    /// <summary>Nothing: all of it stays in the pose.</summary>
+    None = 0,
+
+    /// <summary>The way over the ground.</summary>
+    Travel = 1,
+
+    /// <summary>Up and down.</summary>
+    Height = 2,
+
+    /// <summary>The turns about the up axis.</summary>
+    Turn = 4,
+
+    /// <summary>All of it.</summary>
+    All = Travel | Height | Turn,
+}
+
 /// <summary>An animation clip containing one or more keyframed channels.</summary>
-public sealed class AnimationClipData(string name, float duration, IReadOnlyList<AnimationChannelData> channels)
+public sealed class AnimationClipData(string name, float duration, IReadOnlyList<AnimationChannelData> channels, RootMotionParts rootMotion = RootMotionParts.All)
 {
     /// <summary>Clip name.</summary>
     public string Name { get; } = name;
 
     /// <summary>Clip duration in seconds.</summary>
     public float Duration { get; } = duration;
+
+    /// <summary>What it moves of a character that has root motion; the rest stays in the pose (the <c>travel</c>, <c>height</c> and <c>turn</c> of its <c>&lt;Clip&gt;</c> in the import settings).</summary>
+    public RootMotionParts RootMotion { get; internal set; } = rootMotion;
 
     /// <summary>Channels in the clip.</summary>
     public IReadOnlyList<AnimationChannelData> Channels { get; } = channels;
@@ -326,6 +349,6 @@ public sealed class AnimationClipData(string name, float duration, IReadOnlyList
             }
         }
 
-        return new AnimationClipData(Name, Duration, bound);
+        return new AnimationClipData(Name, Duration, bound, RootMotion);
     }
 }

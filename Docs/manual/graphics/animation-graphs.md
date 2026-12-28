@@ -143,6 +143,12 @@ animation:set_root_motion(hero, true, "Hips", true)    -- the last one: turns to
 transform.Rotation *= animation:root_motion_turn(entity)
 ```
 
+Not every clip should move the character. Select the model in the Assets panel: under **Clips** in its import settings, each clip says whether it moves over the ground, moves up and down and turns. What you turn off stays in the pose. Turn off the first for an idle that sways, and the second for a jump when the physics has the character jump. The settings are in the `.wimp` of the model:
+
+```xml
+<Clip name="Jump" height="false"/>
+```
+
 ## The file
 
 A graph is readable XML. A state machine holds its states in a `<Graph>`, and so does a state that plays a graph:

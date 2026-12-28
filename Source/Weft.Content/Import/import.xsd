@@ -85,7 +85,7 @@
           </xs:complexType>
         </xs:element>
         <xs:element name="Clip" minOccurs="0" maxOccurs="1024">
-          <xs:annotation><xs:documentation>Kept for animation import, which does not read it yet: a named part of the source's animation, from start to end in seconds (the whole of it when they are left out).</xs:documentation></xs:annotation>
+          <xs:annotation><xs:documentation>Models: how the clip of this name is imported. travel, height and turn say what it moves of a character that has root motion: its way over the ground, its ups and downs, its turns; what is false stays in the pose. loop, start and end are kept and not read yet.</xs:documentation></xs:annotation>
           <xs:complexType>
             <xs:attribute name="name" use="required">
               <xs:simpleType>
@@ -95,6 +95,9 @@
                 </xs:restriction>
               </xs:simpleType>
             </xs:attribute>
+            <xs:attribute name="travel" type="xs:boolean" default="true"/>
+            <xs:attribute name="height" type="xs:boolean" default="true"/>
+            <xs:attribute name="turn" type="xs:boolean" default="true"/>
             <xs:attribute name="loop" type="xs:boolean" default="false"/>
             <xs:attribute name="start">
               <xs:simpleType>

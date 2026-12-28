@@ -318,16 +318,13 @@ public sealed class AnimationGraphInstance
     /// <summary>The joint root motion is taken from (default 0).</summary>
     public int RootJointIndex { get; set; }
 
-    /// <summary>Whether the turns of that joint about the up axis are taken too (<see cref="LastRootMotionTurn"/>); without it they stay in the pose.</summary>
-    public bool RootTurns { get; set; }
-
-    /// <summary>Whether its ups and downs are, as they are by default; without it they stay in the pose.</summary>
-    public bool RootHeights { get; set; } = true;
+    /// <summary>What is taken of the movement of that joint, by default all but its turns (<see cref="LastRootMotionTurn"/>); the rest stays in the pose, and so does what a clip keeps there (<see cref="AnimationClipData.RootMotion"/>).</summary>
+    public RootMotionParts RootParts { get; set; } = RootMotionParts.Travel | RootMotionParts.Height;
 
     /// <summary>How far the most recent <see cref="Evaluate"/> moved the root joint, in the model's space (<see cref="RootMotion"/>).</summary>
     public Vector3 LastRootMotionDelta { get; private set; }
 
-    /// <summary>How far it turned to the left meanwhile, about the model's up axis, in radians (<see cref="RootTurns"/>).</summary>
+    /// <summary>How far it turned to the left meanwhile, about the model's up axis, in radians (<see cref="RootParts"/>).</summary>
     public float LastRootMotionTurn { get; private set; }
 
     /// <summary>The masks that layers name and that the model has not, neither as a mask of its skeleton nor as a joint: those layers do not show. Another list when it changes.</summary>
@@ -461,9 +458,9 @@ public sealed class AnimationGraphInstance
         {
             _path = null;
         }
-        else if (_path?.IsFor(skin, RootJointIndex, RootTurns, RootHeights) != true)
+        else if (_path?.IsFor(skin, RootJointIndex, RootParts) != true)
         {
-            _path = new RootPath(skin, RootJointIndex, RootTurns, RootHeights);
+            _path = new RootPath(skin, RootJointIndex, RootParts);
         }
 
         _frame++;

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Weft.Content.Animation;
 using Weft.Content.Import;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
@@ -162,6 +163,60 @@ public static class ImportSidecar
     /// <exception cref="ContentException">The text is not an <c>&lt;Import&gt;</c> document the edit can be made in, or the edited text did not read back as it should.</exception>
     /// <exception cref="ArgumentException"><paramref name="element"/> is not one <c>&lt;Ragdoll&gt;</c> element on one line.</exception>
     public static string SetRagdoll(string sidecarText, string? element) => SetElement(sidecarText, RagdollName, element, 16384, "the ragdoll");
+
+    /// <summary>The name of the element that says how a clip of a model is imported.</summary>
+    public const string ClipName = "Clip";
+
+    /// <summary>
+    /// The sidecar's text with what the clip called <paramref name="clip"/> moves of a character that has root motion: the <c>travel</c>, <c>height</c> and <c>turn</c> of its <c>&lt;Clip/&gt;</c> element, which is added when there is none and
+    /// taken out when nothing but its name is left of it. Its other attributes and every other character of the text stay as they were, like <see cref="SetCollision"/>.
+    /// </summary>
+    /// <exception cref="ContentException">The text is not an <c>&lt;Import&gt;</c> document the edit can be made in, or the edited text did not read back as it should.</exception>
+    public static string SetClipRootMotion(string sidecarText, string clip, RootMotionParts parts)
+    {
+        ArgumentNullException.ThrowIfNull(sidecarText);
+        ArgumentException.ThrowIfNullOrEmpty(clip);
+        string text = sidecarText.Length == 0 ? $"<{RootName}/>\n" : sidecarText;
+        if (!RootChildren.TryScan(text, out RootChildren.Layout? layout) || layout.Tag.Name != RootName)
+        {
+            throw new ContentException($"The import settings are not an <{RootName}> document that can be edited as text: cannot change the clip '{clip}'.");
+        }
+
+        RootChildren.Child? found = layout.Children.FirstOrDefault(c => c.Name == ClipName && XmlNode.Parse(text[c.Start..c.End], "the import settings").Attribute("name") == clip);
+        string element = $"<{ClipName} name=\"{EscapeAttribute(clip)}\"";
+        bool says = parts != RootMotionParts.All;
+        if (found is not null)
+        {
+            foreach (XmlProperty kept in XmlNode.Parse(text[found.Start..found.End], "the import settings").Attributes.Where(static a => a.Name is not ("name" or "travel" or "height" or "turn")))
+            {
+                element += $" {kept.Name}=\"{EscapeAttribute(kept.Value)}\"";
+                says = true;
+            }
+        }
+
+        foreach ((string name, RootMotionParts part) in new[] { ("travel", RootMotionParts.Travel), ("height", RootMotionParts.Height), ("turn", RootMotionParts.Turn) })
+        {
+            element += (parts & part) == 0 ? $" {name}=\"false\"" : "";
+        }
+
+        element += "/>";
+        if (found is null)
+        {
+            text = says ? RootChildren.Append(text, layout, element) : text;
+        }
+        else
+        {
+            text = says ? string.Concat(text.AsSpan(0, found.Start), element, text.AsSpan(found.End)) : RootChildren.Remove(text, found);
+        }
+
+        if (sidecarText.Length == 0 && !says)
+        {
+            return "";
+        }
+
+        RootMotionParts now = ImportSettings.Parse(text.TrimStart('\uFEFF'), "the import settings").Clips.FirstOrDefault(c => c.Name == clip)?.RootMotion ?? RootMotionParts.All;
+        return now == parts ? text : throw new ContentException($"Changing the clip '{clip}' in the import settings did not work.");
+    }
 
     /// <summary>The sidecar's text without its <c>&lt;Socket/&gt;</c> elements that have one of <paramref name="names"/>, for sockets that went to the skeleton of the model; every other character stays as it was.</summary>
     /// <exception cref="ContentException">The text is not an <c>&lt;Import&gt;</c> document the edit can be made in.</exception>

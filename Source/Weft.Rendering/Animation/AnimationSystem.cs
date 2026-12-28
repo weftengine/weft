@@ -71,7 +71,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         /// <summary>The masks that the graph names and the model has not, which the log has been told of.</summary>
         public IReadOnlyList<string> UnknownMasks = [];
         public string RootJoint = string.Empty;
-        public bool RootTurns;
+        public RootMotionParts RootParts;
         public RootPath? Path;
 
         /// <summary>What the last update moved the root by.</summary>
@@ -156,10 +156,10 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         public void ApplyRootMotion()
         {
             int joint = RootJoint.Length > 0 ? Skin.FindJoint(RootJoint) : 0;
-            Path = RootMotion && (uint)joint < (uint)Skin.Joints.Length ? new RootPath(Skin, joint, RootTurns, heights: true) : null;
+            Path = RootMotion && (uint)joint < (uint)Skin.Joints.Length ? new RootPath(Skin, joint, RootParts) : null;
             if (GraphInstance is { } graph)
             {
-                (graph.RootMotion, graph.RootJointIndex, graph.RootTurns) = (RootMotion, joint, RootTurns);
+                (graph.RootMotion, graph.RootJointIndex, graph.RootParts) = (RootMotion, joint, RootParts);
             }
         }
     }
@@ -739,7 +739,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         {
             state.RootMotion = enabled;
             state.RootJoint = rootJoint ?? "";
-            state.RootTurns = turn;
+            state.RootParts = RootMotionParts.Travel | RootMotionParts.Height | (turn ? RootMotionParts.Turn : 0);
             state.ApplyRootMotion();
         }
     }

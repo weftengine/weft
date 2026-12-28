@@ -106,10 +106,10 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     }
 
     /// <inheritdoc />
-    public bool BeginNode(string id, string text) => Gui.TreeNode($"{text}##{id}", ImGuiTreeNodeFlags.None);
+    public bool BeginNode(string id, string text) => Gui.TreeNode($"{text}###{id}", ImGuiTreeNodeFlags.None);
 
     /// <inheritdoc />
-    public bool BeginNode(string id, string text, bool defaultOpen) => Gui.TreeNode($"{text}##{id}", defaultOpen ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None);
+    public bool BeginNode(string id, string text, bool defaultOpen) => Gui.TreeNode($"{text}###{id}", defaultOpen ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None);
 
     /// <inheritdoc />
     public void Progress(float fraction, string text) => Ui.ProgressBar(Math.Clamp(fraction, 0f, 1f), new System.Numerics.Vector2(-1f, 0f), text);

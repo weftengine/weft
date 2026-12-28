@@ -57,7 +57,7 @@ public sealed record WmdlWriteOptions
 }
 
 /// <summary>
-/// A model file on the common container (<c>.wmdl</c>, <see cref="BinaryAsset"/> with the magic <c>WMDL</c>), format version 8: a <c>META</c> block with everything small (the name, the bounds, the textures
+/// A model file on the common container (<c>.wmdl</c>, <see cref="BinaryAsset"/> with the magic <c>WMDL</c>), format version 9: a <c>META</c> block with everything small (the name, the bounds, the textures
 /// by sub-asset UID, the materials with their parameters and their <c>.wmat</c> remaps, the meshes, the nodes, the lights, the sockets, the kind of the collision shape with its numbers and the size of each mesh's
 /// cluster hierarchy) and, for each mesh, a block of vertices (<c>V</c> and the mesh's number as three hexadecimal digits) and one of indices (<c>I…</c>: the mesh's, then those of its levels of detail),
 /// compressed with meshoptimizer's lossless codecs; then, when a mesh has a cluster hierarchy, one block <c>CLUS</c> (zstd) with the clusters of every mesh; then, when the model has a collision shape made of
@@ -76,7 +76,7 @@ public sealed partial class WmdlFile
     public static readonly uint Magic = BinaryAsset.Fourcc("WMDL");
 
     /// <summary>The version of the format. No other is read: a model of an earlier one is imported again.</summary>
-    public const int FormatVersion = 8;
+    public const int FormatVersion = 9;
 
     /// <summary>The kind of the block that holds the points of the collision shape: <c>COLL</c>.</summary>
     public static readonly uint CollisionKindId = BinaryAsset.Fourcc("COLL");

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using Weft.Content.Animation;
 using Weft.Content.Assets;
 using Weft.Content.Models;
 using Weft.Content.Textures;
@@ -31,12 +32,13 @@ public sealed record MaterialRemap(string Slot, string Ref);
 /// <param name="Rotation">How it is turned, relative to the node (x y z w in the file).</param>
 public sealed record ImportSocket(string Name, string Node, Vector3 Position, Quaternion Rotation);
 
-/// <summary>A part of a source's animation, <c>&lt;Clip name="walk" loop="true" start="0" end="1.2"/&gt;</c>. Read and kept; nothing uses it yet.</summary>
+/// <summary>What a clip of a model is imported as, <c>&lt;Clip name="jump" height="false"/&gt;</c>. Its loop, start and end are read and kept; nothing uses them yet.</summary>
 /// <param name="Name">The clip's name, unique in the sidecar.</param>
 /// <param name="Loop">Whether it repeats.</param>
 /// <param name="Start">Where it starts in the source's animation, in seconds, or null for its start.</param>
 /// <param name="End">Where it ends, in seconds, or null for its end.</param>
-public sealed record ImportClip(string Name, bool Loop, float? Start, float? End);
+/// <param name="RootMotion">What it moves of a character that has root motion (the attributes <c>travel</c>, <c>height</c> and <c>turn</c>, each true unless it says no); the rest stays in the pose.</param>
+public sealed record ImportClip(string Name, bool Loop, float? Start, float? End, RootMotionParts RootMotion = RootMotionParts.All);
 
 /// <summary>A level of detail of a model, <c>&lt;Lod screenSize="0.25" reduction="0.5"/&gt;</c>. Read and kept; nothing uses it yet.</summary>
 /// <param name="ScreenSize">The share of the screen's height (above 0, up to 1) the model has to fill to use this level.</param>
@@ -132,7 +134,7 @@ public sealed record ImportSettings
     /// <summary>Models: attachment points.</summary>
     public IReadOnlyList<ImportSocket> Sockets { get; init; } = [];
 
-    /// <summary>Animation clips, read and kept; nothing uses them yet.</summary>
+    /// <summary>Models: what some of the clips are imported as.</summary>
     public IReadOnlyList<ImportClip> Clips { get; init; } = [];
 
     /// <summary>Levels of detail, read and kept; nothing uses them yet.</summary>
@@ -352,7 +354,7 @@ public sealed record ImportSettings
         List<ImportSubAsset> subAssets = [.. Items(record, "SubAsset").Select(i => new ImportSubAsset(Text(i, "name"), AssetUid.TryParse(Text(i, "uid"), out AssetUid sub) ? sub : AssetUid.None))];
         List<MaterialRemap> remaps = [.. Items(record, "MaterialRemap").Select(i => new MaterialRemap(Text(i, "slot"), Text(i, "ref")))];
         List<ImportSocket> sockets = [.. Items(record, "Socket").Select(i => new ImportSocket(Text(i, "name"), Text(i, "node"), Position(i["position"]), Rotation(i["rotation"])))];
-        List<ImportClip> clips = [.. Items(record, "Clip").Select(i => new ImportClip(Text(i, "name"), (i["loop"] as DefBool)?.Value ?? false, Number(i["start"]), Number(i["end"])))];
+        List<ImportClip> clips = [.. Items(record, "Clip").Select(i => new ImportClip(Text(i, "name"), (i["loop"] as DefBool)?.Value ?? false, Number(i["start"]), Number(i["end"]), RootMotion(i)))];
         List<ImportLod> lods = [.. Items(record, "Lod").Select(i => new ImportLod(Number(i["screenSize"]) ?? 1, Number(i["reduction"]) ?? 0))];
 
         RejectRepeats(origin, "sub-asset name", subAssets.Select(s => s.Name));
@@ -477,6 +479,11 @@ public sealed record ImportSettings
     private static T[] Keep<T>(List<T> list) => list.Count == 0 ? [] : list.ToArray();
 
     private static string Text(DefRecord record, string name) => (record[name] as DefText)?.Value ?? "";
+
+    private static RootMotionParts RootMotion(DefRecord clip) =>
+        (Moves(clip, "travel") ? RootMotionParts.Travel : 0) | (Moves(clip, "height") ? RootMotionParts.Height : 0) | (Moves(clip, "turn") ? RootMotionParts.Turn : 0);
+
+    private static bool Moves(DefRecord clip, string part) => (clip[part] as DefBool)?.Value ?? true;
 
     private static long? Count(DefValue? value) => value is DefNumber number ? (long)Math.Min(number.Value, int.MaxValue) : null;
 

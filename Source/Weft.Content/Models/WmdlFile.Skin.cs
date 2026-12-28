@@ -157,6 +157,7 @@ public sealed partial class WmdlFile
         {
             block.String(clip.Name);
             block.F32(clip.Duration);
+            block.U8((byte)clip.RootMotion);
             block.U32((uint)clip.Channels.Count);
             foreach (AnimationChannelData channel in clip.Channels)
             {
@@ -274,16 +275,22 @@ public sealed partial class WmdlFile
             weights[i] = mesh;
         }
 
-        int clipCount = block.Count(MaxClips, 12, "animation clips");
+        int clipCount = block.Count(MaxClips, 13, "animation clips");
         var clips = new AnimationClipData[clipCount];
         for (int i = 0; i < clips.Length; i++)
         {
             string clipName = block.String();
             float duration = block.F32();
+            byte rootMotion = block.U8();
             int channelCount = block.Count(MaxChannels, 4 + 4 + 2 + 12, "channels");
             if (!float.IsFinite(duration) || duration < 0)
             {
                 throw Wrong(Name, $"has animation '{Clean(clipName)}' with a duration that is not valid");
+            }
+
+            if (rootMotion > (byte)RootMotionParts.All)
+            {
+                throw Wrong(Name, $"has animation '{Clean(clipName)}' with a root motion that is not valid");
             }
 
             var channels = new AnimationChannelData[channelCount];
@@ -319,7 +326,7 @@ public sealed partial class WmdlFile
                 channels[c] = new AnimationChannelData(target, targetName, (AnimationTargetPath)path, (AnimationInterpolation)interpolation, times, values, components);
             }
 
-            clips[i] = new AnimationClipData(clipName, duration, channels);
+            clips[i] = new AnimationClipData(clipName, duration, channels, (RootMotionParts)rootMotion);
         }
 
         block.End();
