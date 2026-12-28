@@ -43,7 +43,7 @@ public class ActionPlayerTests
     {
         _actions.Advance(s_skin, s_clips, null, seconds);
         _pose.ResetToRestPose(s_skin);
-        _actions.ShowOthers([], _pose, 0, rootMotion: false);
+        _actions.ShowOthers([], _pose, 0, null);
         return MathF.Round(_pose.Translations[joint].X, 3);
     }
 
@@ -115,7 +115,7 @@ public class ActionPlayerTests
         _actions.Play("Twenty", fade: 0.2f, mask: "Arm");
         _actions.Advance(s_skin, s_clips, null, Step);
         _pose.ResetToRestPose(s_skin);
-        _actions.ShowOthers([], _pose, 0, rootMotion: false);
+        _actions.ShowOthers([], _pose, 0, null);
         Assert.Equal((5f, 12.5f, 12.5f), (_pose.Translations[0].X, _pose.Translations[1].X, _pose.Translations[2].X));
         Assert.Equal(0f, X());
         Assert.Equal(20f, X(joint: 2));
@@ -228,7 +228,7 @@ public class ActionPlayerTests
         _ = X();
         AnimationPose pose = AnimationPose.FromRestPose(small);
         _actions.Advance(small, [new("Ten", 1f, [Moves(0, new Vector3(1, 0, 0), new Vector3(1, 0, 0))])], null, Step);
-        _actions.ShowOthers([], pose, 0, rootMotion: false);
+        _actions.ShowOthers([], pose, 0, null);
         Assert.Equal((1f, 0.2f), (pose.Translations[0].X, MathF.Round(_actions.TimeIn(), 3)));
         _actions.Advance(small, [], null, Step);
         Assert.Equal("Ten", Assert.Single(Ended()).Clip);

@@ -60,8 +60,7 @@ internal sealed class PoseMirror
     /// <summary>Writes <paramref name="pose"/> with its sides changed into <paramref name="output"/>, which is another.</summary>
     /// <param name="pose">The pose.</param>
     /// <param name="output">Where it goes.</param>
-    /// <param name="root">The joint whose <see cref="AnimationPose.RootTravel"/> it is.</param>
-    public void Apply(AnimationPose pose, AnimationPose output, int root)
+    public void Apply(AnimationPose pose, AnimationPose output)
     {
         output.CopyFrom(pose);
         for (int i = 0; i < _pairs.Length && i < pose.JointCount; i++)
@@ -72,10 +71,8 @@ internal sealed class PoseMirror
             output.Scales[i] = pose.Scales[pair];
         }
 
-        if ((uint)root < (uint)_pairs.Length)
-        {
-            output.RootTravel = Mirrored(pose.RootTravel, root, root);
-        }
+        output.RootTravel = pose.RootTravel with { X = -pose.RootTravel.X };
+        output.RootTurn = -pose.RootTurn;
     }
 
     private Vector3 Mirrored(Vector3 movement, int joint, int pair)

@@ -48,7 +48,9 @@ public static class PoseBlender
             output.Rotations[i] = AnimationPose.NormalizeSafe(Quaternion.Slerp(qa, qb, w));
         }
 
-        output.RootTravel = Vector3.Lerp(a.RootTravel, b.RootTravel, mask is null ? all : (uint)root < (uint)mask.Length ? all * mask[root] : 0f);
+        float moves = mask is null ? all : (uint)root < (uint)mask.Length ? all * mask[root] : 0f;
+        output.RootTravel = Vector3.Lerp(a.RootTravel, b.RootTravel, moves);
+        output.RootTurn = a.RootTurn + ((b.RootTurn - a.RootTurn) * moves);
         int morphCount = Math.Min(output.MorphWeightCount, Math.Min(a.MorphWeightCount, b.MorphWeightCount));
         for (int i = 0; i < morphCount; i++)
         {

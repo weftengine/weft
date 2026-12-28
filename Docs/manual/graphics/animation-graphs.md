@@ -123,7 +123,7 @@ end)
 
 ## Root motion
 
-With root motion on, a graph does not move the root joint: it stays where each clip starts, and `root_motion_delta` is what the clips moved it by in the last frame, for the script to move the entity with. It goes on across the end of a loop, and is blended as the poses are. It is a translation in the model's space; a turn of the root stays in the pose. Clips played without a graph have none.
+With root motion on, the clips do not move the root joint: it stays where each clip starts, and `root_motion_delta` is what they moved it by in the last frame, for the script to move the entity with. It goes on across the end of a loop, and is blended as the poses are. It works for a graph, for clips played without one, and for [actions](animation-actions.md).
 
 ```lua
 local Animator, Transform = world:component("Animator"), world:component("Transform")
@@ -133,6 +133,14 @@ animation:set_root_motion(hero, true, "Hips")
 world:system("Walk", { Animator, Transform }, function(entity, _, transform)
     transform.Position += transform.Rotation * animation:root_motion_delta(entity)
 end, "on_update")
+```
+
+The delta is seen from the model, so the rotation of the entity turns it. A turn of the root stays in the pose, unless you ask for it: then the character walks round a bend as the clip does, and goes on from there when the clip loops.
+
+```lua
+animation:set_root_motion(hero, true, "Hips", true)    -- the last one: turns too
+-- and in the system, after the position:
+transform.Rotation *= animation:root_motion_turn(entity)
 ```
 
 ## The file

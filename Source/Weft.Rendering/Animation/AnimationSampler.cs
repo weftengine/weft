@@ -123,6 +123,26 @@ public static class AnimationSampler
         return skin.Joints[joint].RestTranslation;
     }
 
+    /// <summary>The same of its rotation.</summary>
+    internal static Quaternion SampleRotation(AnimationClipData clip, SkinData skin, int joint, float time)
+    {
+        for (int c = 0; c < clip.Channels.Count; c++)
+        {
+            AnimationChannelData ch = clip.Channels[c];
+            if (ch.Path == AnimationTargetPath.Rotation && ch.TargetIndex == joint && ch.Times.Length > 0 && ch.ComponentsPerValue >= 4)
+            {
+                (int i0, int i1, float u, float dt) = FindBracket(ch.Times, time);
+                int values = ch.Interpolation == AnimationInterpolation.CubicSpline ? (i1 * 3) + 3 : i1 + 1;
+                if (ch.Values.Length >= values * ch.ComponentsPerValue)
+                {
+                    return SampleQuat(ch.Interpolation, ch.Values, ch.ComponentsPerValue, i0, i1, u, dt);
+                }
+            }
+        }
+
+        return skin.Joints[joint].RestRotation;
+    }
+
     private static (int I0, int I1, float U, float Dt) FindBracket(float[] times, float t)
     {
         int n = times.Length;

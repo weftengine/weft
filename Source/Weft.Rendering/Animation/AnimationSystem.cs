@@ -71,6 +71,11 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         /// <summary>The masks that the graph names and the model has not, which the log has been told of.</summary>
         public IReadOnlyList<string> UnknownMasks = [];
         public string RootJoint = string.Empty;
+        public bool RootTurns;
+        public RootPath? Path;
+
+        /// <summary>What the last update moved the root by.</summary>
+        public RootStep RootStep;
         public readonly Entity Entity;
         public readonly Action<string> OnEvent;
         public List<TwoBoneIkRequest>? TwoBoneIks;
@@ -147,13 +152,14 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             BlendFromAnimation = 0;
         }
 
-        /// <summary>Gives the graph the entity's root motion setting, which is kept apart from it: it can be set before the graph is, and stays when the graph is replaced.</summary>
+        /// <summary>Gives the graph, and what plays the clips without one, the entity's root motion setting, which is kept apart from it: it can be set before the graph is, and stays when the graph is replaced.</summary>
         public void ApplyRootMotion()
         {
+            int joint = RootJoint.Length > 0 ? Skin.FindJoint(RootJoint) : 0;
+            Path = RootMotion && (uint)joint < (uint)Skin.Joints.Length ? new RootPath(Skin, joint, RootTurns, heights: true) : null;
             if (GraphInstance is { } graph)
             {
-                graph.RootMotion = RootMotion;
-                graph.RootJointIndex = RootJoint.Length > 0 ? Skin.FindJoint(RootJoint) : 0;
+                (graph.RootMotion, graph.RootJointIndex, graph.RootTurns) = (RootMotion, joint, RootTurns);
             }
         }
     }
@@ -224,6 +230,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         if (state is not null)
         {
             state.LastTick = _tick;
+            state.RootStep = default;
         }
 
         // The model comes in from a worker: the entity is drawn, and starts to move, when it is there.
@@ -250,6 +257,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             graph.Skeleton = SkeletonOf(state, renderer.Model);
             graph.Actions = AdvanceActions(state, renderer.Model, skin, clips, deltaSeconds);
             graph.Evaluate(skin, clips, deltaSeconds, state.CurrentPose, state.OnEvent);
+            state.RootStep = new RootStep(graph.LastRootMotionDelta, graph.LastRootMotionTurn);
             if (!ReferenceEquals(state.UnknownMasks, graph.UnknownMasks))
             {
                 state.UnknownMasks = graph.UnknownMasks;
@@ -271,8 +279,8 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             // The clip comes in from a worker: until it is there the entity keeps its pose, or goes on with what the clip will be faded in from.
             if (fromClip is not null)
             {
-                AdvanceBlendFrom(state, fromClip, dt);
-                AnimationSampler.Sample(fromClip, skin, state.BlendFromTime, state.CurrentPose, state.BlendFromLoop);
+                AdvanceBlendFrom(state, fromClip, dt, state.CurrentPose);
+                state.RootStep = StepOf(state);
                 ApplyIk(state, skin);
             }
 
@@ -282,12 +290,15 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
 
         if (ClipOf(animator.Animation, animator.Clip, clips, skin) is { } clip)
         {
+            float before = animator.Time;
+            float after = before;
             if (animator.Playing && float.IsFinite(deltaSeconds) && deltaSeconds != 0f && float.IsFinite(animator.Speed))
             {
                 float nextTime = animator.Time + (deltaSeconds * animator.Speed);
                 if (animator.Loop)
                 {
                     animator.Time = AnimationSampler.WrapTime(nextTime, clip.Duration, loop: true);
+                    after = nextTime;
                 }
                 else
                 {
@@ -305,10 +316,12 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
                     {
                         animator.Time = nextTime;
                     }
+
+                    after = animator.Time;
                 }
             }
 
-            AnimationSampler.Sample(clip, skin, animator.Time, state.CurrentPose, animator.Loop);
+            Pose(state, clip, before, after, animator.Loop, state.CurrentPose);
         }
         else
         {
@@ -319,9 +332,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         // The fade goes on when the clip has stopped, or ended inside it: the pose would jump otherwise.
         if (fromClip is not null)
         {
-            AdvanceBlendFrom(state, fromClip, dt);
-            AnimationSampler.Sample(fromClip, skin, state.BlendFromTime, state.BlendFromPose, state.BlendFromLoop);
-
+            AdvanceBlendFrom(state, fromClip, dt, state.BlendFromPose);
             state.BlendElapsed += dt;
             float weight = Math.Clamp(state.BlendElapsed / state.BlendDuration, 0f, 1f);
             PoseBlender.Blend(state.BlendFromPose, state.CurrentPose, weight, state.CurrentPose);
@@ -336,7 +347,8 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             state.EndBlend(); // nothing to fade from
         }
 
-        AdvanceActions(state, renderer.Model, skin, clips, deltaSeconds)?.ShowOthers([], state.CurrentPose, 0, rootMotion: false);
+        AdvanceActions(state, renderer.Model, skin, clips, deltaSeconds)?.ShowOthers([], state.CurrentPose, state.Path?.Joint ?? 0, state.Path);
+        state.RootStep = StepOf(state);
         ApplyIk(state, skin);
         Finish(entity, state, skin, deltaSeconds);
     }
@@ -357,8 +369,22 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     private AnimationClipData? ClipOf(uint animation, int index, IReadOnlyList<AnimationClipData> own, SkinData skin) =>
         animation != 0 ? _models.Animations.ClipFor(animation, skin) : index >= 0 && index < own.Count ? own[index] : null;
 
-    private static void AdvanceBlendFrom(EntityAnimState state, AnimationClipData clip, float dt) =>
-        state.BlendFromTime = AnimationSampler.WrapTime(state.BlendFromTime + (dt * state.BlendFromSpeed), clip.Duration, state.BlendFromLoop);
+    private static void AdvanceBlendFrom(EntityAnimState state, AnimationClipData clip, float dt, AnimationPose pose)
+    {
+        float before = state.BlendFromTime;
+        float after = before + (dt * state.BlendFromSpeed);
+        state.BlendFromTime = AnimationSampler.WrapTime(after, clip.Duration, state.BlendFromLoop);
+        Pose(state, clip, before, state.BlendFromLoop ? after : state.BlendFromTime, state.BlendFromLoop, pose);
+    }
+
+    // The pose of a clip that played from one second to another, counted on through the end when it loops.
+    private static void Pose(EntityAnimState state, AnimationClipData clip, float before, float after, bool loop, AnimationPose pose)
+    {
+        AnimationSampler.Sample(clip, state.Skin, AnimationSampler.WrapTime(after, clip.Duration, loop), pose, loop);
+        state.Path?.Take(clip, pose, clip.Duration > 0f ? (double)before / clip.Duration : 0, clip.Duration > 0f ? (double)after / clip.Duration : 0, loop);
+    }
+
+    private static RootStep StepOf(EntityAnimState state) => state.Path is null ? default : new RootStep(state.CurrentPose.RootTravel, state.CurrentPose.RootTurn);
 
     // The skinning matrices of the pose, after whatever modifies it has had its say: the modifier works on a copy, so that what the clips do not animate is not left as it put it.
     private void Finish(Entity entity, EntityAnimState state, SkinData skin, float deltaSeconds)
@@ -703,26 +729,30 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     public string State(Entity entity, string machine = "") => GraphOf(entity, out _)?.StateOf(machine) ?? "";
 
     /// <summary>
-    /// Takes the movement of <paramref name="rootJoint"/> (the first joint of the skin, when it is empty) out of the poses of <paramref name="entity"/>'s animation graph, to move the entity by (<see cref="RootMotionDelta"/>).
-    /// Only the translation is taken: a turn of the joint stays in the pose. The graph can be set before or after.
+    /// Takes the movement of <paramref name="rootJoint"/> (the first joint of the skin, when it is empty) out of the poses of <paramref name="entity"/>, of its animation graph, its clips and its actions, to move the entity by
+    /// (<see cref="RootMotionDelta"/>). With <paramref name="turn"/> its turns about the up axis are taken too (<see cref="RootMotionTurn"/>); without it they stay in the pose. It can be set before the graph or after.
     /// </summary>
     [Method]
-    public void SetRootMotion(Entity entity, bool enabled, string rootJoint = "")
+    public void SetRootMotion(Entity entity, bool enabled, string rootJoint = "", bool turn = false)
     {
         if (IsValidEntity(entity) && EnsureAnimated(entity) is { } state)
         {
             state.RootMotion = enabled;
-            state.RootJoint = rootJoint;
+            state.RootJoint = rootJoint ?? "";
+            state.RootTurns = turn;
             state.ApplyRootMotion();
         }
     }
 
-    /// <summary>Returns the root-motion translation delta extracted on the last update for <paramref name="entity"/>.</summary>
+    /// <summary>What the last update moved the root of <paramref name="entity"/> by, in the space of the model as it stood before: turn it by the entity's rotation to move the entity.</summary>
     [Method]
-    public Vector3 RootMotionDelta(Entity entity) =>
-        IsValidEntity(entity) && _states.TryGetValue(entity.Id, out EntityAnimState? state) && state.GraphInstance is { } g
-            ? g.LastRootMotionDelta
-            : Vector3.Zero;
+    public Vector3 RootMotionDelta(Entity entity) => RootStepOf(entity).Travel;
+
+    /// <summary>How the last update turned the root of <paramref name="entity"/>, for one whose turns are taken (<see cref="SetRootMotion"/>): what the entity's rotation is multiplied by, after it was moved.</summary>
+    [Method]
+    public Quaternion RootMotionTurn(Entity entity) => RootStepOf(entity).Turn is not 0f and var turn ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, turn) : Quaternion.Identity;
+
+    private RootStep RootStepOf(Entity entity) => IsValidEntity(entity) && _states.TryGetValue(entity.Id, out EntityAnimState? state) ? state.RootStep : default;
 
     private EntityAnimState? EnsureEntityState(Entity entity)
     {

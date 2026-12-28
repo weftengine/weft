@@ -264,6 +264,52 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     [Fact]
+    public void ClipsWithoutAGraphHaveRootMotionToo()
+    {
+        using var stage = new Stage();
+        Entity actor = stage.Spawn();
+        AnimationSystem animation = stage.Animation;
+        animation.SetRootMotion(actor, true, "Hips", turn: true);
+        Assert.True(animation.Play(actor, "Walk"));
+        for (int i = 0; i < 4; i++) // past its end
+        {
+            animation.Update(0.3f);
+            Assert.Equal(0.6f, animation.RootMotionDelta(actor).X, 3);
+            Assert.Equal(new Vector3(0, 1, 0), stage.At(actor, 0));
+        }
+
+        Assert.Equal(Quaternion.Identity, animation.RootMotionTurn(actor));
+        Assert.True(animation.CrossFade(actor, "Run", 0.2f));
+        animation.Update(0.1f);
+        Assert.Equal(0.6f, animation.RootMotionDelta(actor).X, 3); // half of a walk and half of a run
+        animation.Update(0.1f);
+        Assert.Equal(1f, animation.RootMotionDelta(actor).X, 3);
+        Assert.True(animation.PlayAction(actor, "Walk", fade: 0f));
+        animation.Update(0.1f);
+        Assert.Equal(0.2f, animation.RootMotionDelta(actor).X, 3); // the action alone
+        Assert.True(animation.StopAction(actor, fade: 0f));
+
+        animation.Update(0.1f);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+        {
+            animation.Update(0.05f);
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        Assert.True(animation.Play(actor, "Walk", loop: false));
+        animation.Update(0.75f);
+        animation.Update(0.75f);
+        Assert.Equal(0.5f, animation.RootMotionDelta(actor).X, 3); // to its end
+        animation.Update(0.75f);
+        Assert.Equal(Vector3.Zero, animation.RootMotionDelta(actor));
+        animation.SetRootMotion(actor, false);
+        animation.Update(0f);
+        Assert.Equal((new Vector3(2, 1, 0), Vector3.Zero), (stage.At(actor, 0), animation.RootMotionDelta(actor)));
+    }
+
+    [Fact]
     public void AGraphIsReadAgainWhenOneThatItUsesChanges()
     {
         using var stage = new Stage();

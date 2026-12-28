@@ -349,20 +349,20 @@ public sealed class ActionPlayer
     /// <param name="pose">The pose, of the body that they were moved on for.</param>
     /// <param name="place">How they are put over it.</param>
     /// <param name="root">The joint of root motion.</param>
-    /// <param name="rootMotion">Whether that joint stays where the clip starts, and what it moved by goes with the pose.</param>
-    internal void Show(string slot, AnimationPose pose, in ActionPlace place, int root, bool rootMotion)
+    /// <param name="path">What takes the movement of that joint out of the clips, or null for clips that keep it.</param>
+    internal void Show(string slot, AnimationPose pose, in ActionPlace place, int root, RootPath? path)
     {
         for (int i = 0; i < _actions.Count; i++)
         {
             if (_actions[i].Is(slot))
             {
-                Show(i, pose, place, root, rootMotion);
+                Show(i, pose, place, root, path);
             }
         }
     }
 
     /// <summary>Shows the actions of all slots but <paramref name="shown"/>, which had their place already: over the whole pose.</summary>
-    internal void ShowOthers(ReadOnlySpan<string> shown, AnimationPose pose, int root, bool rootMotion)
+    internal void ShowOthers(ReadOnlySpan<string> shown, AnimationPose pose, int root, RootPath? path)
     {
         for (int i = 0; i < _actions.Count; i++)
         {
@@ -374,12 +374,12 @@ public sealed class ActionPlayer
 
             if (!isShown)
             {
-                Show(i, pose, default, root, rootMotion);
+                Show(i, pose, default, root, path);
             }
         }
     }
 
-    private void Show(int index, AnimationPose pose, in ActionPlace place, int root, bool rootMotion)
+    private void Show(int index, AnimationPose pose, in ActionPlace place, int root, RootPath? path)
     {
         Action action = _actions[index];
         if (!action.Begun || action.Data is not { } clip)
@@ -402,11 +402,7 @@ public sealed class ActionPlayer
         SkinData skin = _skin!;
         AnimationPose layer = _pose ??= AnimationPose.FromRestPose(skin);
         AnimationSampler.Sample(clip, skin, action.Time, layer, loop: false);
-        if (rootMotion && (uint)root < (uint)skin.Joints.Length)
-        {
-            layer.RootTravel = layer.Translations[root] - AnimationSampler.SampleTranslation(clip, skin, root, action.Previous);
-            layer.Translations[root] = AnimationSampler.SampleTranslation(clip, skin, root, 0f);
-        }
+        path?.Take(clip, layer, clip.Duration > 0f ? action.Previous / clip.Duration : 0, clip.Duration > 0f ? action.Time / clip.Duration : 0, loops: false);
 
         float[]? mask = action.Mask ?? place.Mask;
         if ((place.Adds || place.InCharacter) && _layers?.IsFor(skin) != true)

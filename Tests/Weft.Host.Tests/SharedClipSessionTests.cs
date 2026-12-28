@@ -3,6 +3,7 @@ using System.IO;
 using System.Numerics;
 using Weft.Content.Tests;
 using Weft.Core.Assets;
+using Weft.Ecs;
 using Weft.Native.Tests;
 using Weft.Reflection;
 using Weft.Rendering;
@@ -96,6 +97,34 @@ public sealed class SharedClipSessionTests : IDisposable
             Assert.False(knight.IsNull, name);
             Assert.Equal(x, X(session, knight), 3);
         }
+    }
+
+    [Fact]
+    public void AScriptMovesACharacterRoundABendAsTheClipDoes()
+    {
+        var hips = new RigGltf.Joint("Hips", -1, Vector3.UnitY);
+        Write("dancer.gltf", new RigGltf(hips) { Mesh = true }.Clip("Turn", 1f, new RigGltf.Channel("Hips", Vector3.UnitY, new Vector3(0, 1, 1)), new RigGltf.Channel("Hips", Turn: Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2))).ToBytes());
+        Write("packages/core/main.luau", """
+            local Animator, Transform = world:component("Animator"), world:component("Transform")
+            local dancer = world:create_entity("dancer")
+            world:set(dancer, world:component("ModelRenderer"), { Model = models:load("res://dancer.gltf") })
+            world:set(dancer, Transform, { Position = Vector3(0, 0, 0), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+            animation:set_root_motion(dancer, true, "Hips", true)
+            assert(animation:play(dancer, "Turn"))
+            world:system("Dance", { Animator, Transform }, function(entity, _, transform)
+                transform.Position += transform.Rotation * animation:root_motion_delta(entity)
+                transform.Rotation *= animation:root_motion_turn(entity)
+            end, "on_update")
+            """);
+        using ScriptSession session = Start();
+        for (int i = 0; i < 41; i++) // four times the clip, and the system is a frame behind
+        {
+            session.Progress(0.1f);
+        }
+
+        Transform at = session.World.Get<Transform>(session.World.Lookup("dancer"));
+        Assert.InRange(((Vector3)(at.Position)).Length(), 0f, 0.01f); // a square, back to where it began
+        Assert.InRange(MathF.Abs(at.Rotation.W), 0.9999f, 1.0001f);
     }
 
     [Fact]

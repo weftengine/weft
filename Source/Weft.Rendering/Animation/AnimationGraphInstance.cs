@@ -39,6 +39,7 @@ public sealed class AnimationGraphInstance
     private bool _atStart; // while the pose that a layer is added from is made: every clip is where it starts
     private LayerBlender? _layers;
     private PoseMirror? _mirror;
+    private RootPath? _path; // while there is root motion
     private IReadOnlyList<AnimationClipData>? _clips;
     private readonly AnimationLibrary? _library;
     private readonly Dictionary<string, uint> _shared = new(StringComparer.Ordinal); // the clips of other files that the nodes name, by what they name them
@@ -317,8 +318,17 @@ public sealed class AnimationGraphInstance
     /// <summary>The joint root motion is taken from (default 0).</summary>
     public int RootJointIndex { get; set; }
 
+    /// <summary>Whether the turns of that joint about the up axis are taken too (<see cref="LastRootMotionTurn"/>); without it they stay in the pose.</summary>
+    public bool RootTurns { get; set; }
+
+    /// <summary>Whether its ups and downs are, as they are by default; without it they stay in the pose.</summary>
+    public bool RootHeights { get; set; } = true;
+
     /// <summary>How far the most recent <see cref="Evaluate"/> moved the root joint, in the model's space (<see cref="RootMotion"/>).</summary>
     public Vector3 LastRootMotionDelta { get; private set; }
+
+    /// <summary>How far it turned to the left meanwhile, about the model's up axis, in radians (<see cref="RootTurns"/>).</summary>
+    public float LastRootMotionTurn { get; private set; }
 
     /// <summary>The masks that layers name and that the model has not, neither as a mask of its skeleton nor as a joint: those layers do not show. Another list when it changes.</summary>
     public IReadOnlyList<string> UnknownMasks { get; private set; } = [];
@@ -447,6 +457,15 @@ public sealed class AnimationGraphInstance
         ArgumentNullException.ThrowIfNull(output);
 
         Bind(skin, clips);
+        if (!HasRoot(skin))
+        {
+            _path = null;
+        }
+        else if (_path?.IsFor(skin, RootJointIndex, RootTurns, RootHeights) != true)
+        {
+            _path = new RootPath(skin, RootJointIndex, RootTurns, RootHeights);
+        }
+
         _frame++;
         _onEvent = onEvent;
         Advance(_source, float.IsFinite(deltaSeconds) ? MathF.Max(deltaSeconds, 0f) : 0f, heard: true);
@@ -461,25 +480,11 @@ public sealed class AnimationGraphInstance
         }
 
         Pose(_source, output);
-        Actions?.ShowOthers(_slots, output, RootJointIndex, HasRoot(skin));
-        LastRootMotionDelta = HasRoot(skin) ? ToModel(output, skin, RootJointIndex, output.RootTravel) : Vector3.Zero;
+        Actions?.ShowOthers(_slots, output, RootJointIndex, _path);
+        (LastRootMotionDelta, LastRootMotionTurn) = _path is null ? (Vector3.Zero, 0f) : (output.RootTravel, output.RootTurn);
     }
 
     private bool HasRoot(SkinData skin) => RootMotion && (uint)RootJointIndex < (uint)skin.Joints.Length;
-
-    // A movement in the space the joint's translation is in, seen from the model: through the joints above it as the pose has them.
-    private static Vector3 ToModel(AnimationPose pose, SkinData skin, int joint, Vector3 movement)
-    {
-        int guard = skin.Joints.Length;
-        movement = Vector3.TransformNormal(movement, skin.Joints[joint].ParentTransform);
-        for (int up = skin.Joints[joint].ParentIndex; (uint)up < (uint)skin.Joints.Length && guard-- > 0; up = skin.Joints[up].ParentIndex)
-        {
-            movement = Vector3.Transform(movement * pose.Scales[up], AnimationPose.NormalizeSafe(pose.Rotations[up]));
-            movement = Vector3.TransformNormal(movement, skin.Joints[up].ParentTransform);
-        }
-
-        return movement;
-    }
 
     // ---- What the names stand for ---------------------------------------------------------------------------------------------------
 
@@ -883,7 +888,7 @@ public sealed class AnimationGraphInstance
                 AnimationPose frozen = Spare();
                 Pose(machine, frozen);
                 (machine.Frozen ??= AnimationPose.FromRestPose(_skin!)).CopyFrom(frozen);
-                machine.Frozen.RootTravel = Vector3.Zero;
+                (machine.Frozen.RootTravel, machine.Frozen.RootTurn) = (Vector3.Zero, 0f);
                 _spareUsed--;
             }
 
@@ -1021,7 +1026,7 @@ public sealed class AnimationGraphInstance
                 Pose(node.InputA, pose);
                 if (!_atStart) // what a layer does away from its start has the action in it
                 {
-                    Actions?.Show(node.Slot, pose, new ActionPlace(node.Mask, node.Adds, node.FromRest, node.InCharacter), RootJointIndex, HasRoot(_skin!));
+                    Actions?.Show(node.Slot, pose, new ActionPlace(node.Mask, node.Adds, node.FromRest, node.InCharacter), RootJointIndex, _path);
                 }
 
                 break;
@@ -1148,7 +1153,7 @@ public sealed class AnimationGraphInstance
 
         AnimationPose other = Spare();
         PoseAsIs(play, other);
-        _mirror!.Apply(other, pose, RootJointIndex);
+        _mirror!.Apply(other, pose);
         _spareUsed--;
     }
 
@@ -1171,23 +1176,12 @@ public sealed class AnimationGraphInstance
         if (_atStart)
         {
             AnimationSampler.Sample(clip, skin, 0f, pose, loop: false);
-            pose.RootTravel = Vector3.Zero;
+            (pose.RootTravel, pose.RootTurn) = (Vector3.Zero, 0f);
             return;
         }
 
         AnimationSampler.Sample(clip, skin, TimeAt(play, play.Position, clip), pose, play.Def.Loop);
-        if (HasRoot(skin))
-        {
-            Vector3 start = AnimationSampler.SampleTranslation(clip, skin, RootJointIndex, 0f);
-            pose.RootTravel = pose.Translations[RootJointIndex] - AnimationSampler.SampleTranslation(clip, skin, RootJointIndex, TimeAt(play, play.Previous, clip));
-            if (play.Def.Loop && clip.Duration > 0f)
-            {
-                float loops = (float)(Math.Floor(play.Position) - Math.Floor(play.Previous));
-                pose.RootTravel += loops * (AnimationSampler.SampleTranslation(clip, skin, RootJointIndex, clip.Duration) - start);
-            }
-
-            pose.Translations[RootJointIndex] = start;
-        }
+        _path?.Take(clip, pose, play.Previous, play.Position, play.Def.Loop);
     }
 
     private static float TimeAt(Play play, double position, AnimationClipData clip) => (float)((play.Def.Loop ? position - Math.Floor(position) : position) * clip.Duration);

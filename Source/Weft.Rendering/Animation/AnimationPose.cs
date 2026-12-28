@@ -46,6 +46,9 @@ public sealed class AnimationPose
     /// <summary>How far the root joint moved to get to this pose, in its parent's space, when the pose is of a graph with root motion (<see cref="AnimationGraphInstance.RootMotion"/>).</summary>
     internal Vector3 RootTravel { get; set; }
 
+    /// <summary>How far it turned to the left meanwhile, about the up axis of the model, in radians.</summary>
+    internal float RootTurn { get; set; }
+
     /// <summary>Number of joints in this pose.</summary>
     public int JointCount => Translations.Length;
 
@@ -76,6 +79,7 @@ public sealed class AnimationPose
 
         Array.Clear(MorphWeights);
         RootTravel = Vector3.Zero;
+        RootTurn = 0f;
     }
 
     /// <summary>
@@ -124,6 +128,7 @@ public sealed class AnimationPose
         Array.Copy(other.Scales, Scales, Math.Min(Scales.Length, other.Scales.Length));
         Array.Copy(other.MorphWeights, MorphWeights, Math.Min(MorphWeights.Length, other.MorphWeights.Length));
         RootTravel = other.RootTravel;
+        RootTurn = other.RootTurn;
     }
 
     /// <summary>

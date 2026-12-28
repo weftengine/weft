@@ -61,7 +61,7 @@ public class PoseMirrorTests
             pose.Translations[0] += new Vector3(random.NextSingle(), random.NextSingle(), random.NextSingle()) * (armature ? 100 : 1);
             pose.RootTravel = new Vector3(0.1f, 0.2f, 0.3f);
             AnimationPose mirrored = AnimationPose.FromRestPose(skin);
-            PoseMirror.For(skin).Apply(pose, mirrored, 0);
+            PoseMirror.For(skin).Apply(pose, mirrored);
 
             Matrix4x4[] was = World(pose, skin);
             Matrix4x4[] now = World(mirrored, skin);
@@ -73,7 +73,7 @@ public class PoseMirrorTests
 
             // Twice is as it was.
             AnimationPose again = AnimationPose.FromRestPose(skin);
-            PoseMirror.For(skin).Apply(mirrored, again, 0);
+            PoseMirror.For(skin).Apply(mirrored, again);
             Assert.True(Vector3.Distance(pose.RootTravel, again.RootTravel) < 1e-5f);
             for (int i = 0; i < now.Length; i++)
             {
@@ -89,7 +89,7 @@ public class PoseMirrorTests
         SkinData skin = Body(new Random(9), armature: true);
         AnimationPose rest = AnimationPose.FromRestPose(skin);
         AnimationPose mirrored = AnimationPose.FromRestPose(skin);
-        PoseMirror.For(skin).Apply(rest, mirrored, 0);
+        PoseMirror.For(skin).Apply(rest, mirrored);
         for (int i = 0; i < rest.JointCount; i++)
         {
             Assert.Equal(rest.Translations[i], mirrored.Translations[i]);
