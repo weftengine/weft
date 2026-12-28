@@ -28,6 +28,8 @@ using var swapchain = device.CreateSwapchain(vsync: true);
 using var loop = device.CreateFrameLoop(swapchain);
 ```
 
+`device.CreateSwapchain(otherWindow, vsync: false)` makes one for another window, with its own frame loop. Let one window alone wait for the display: every window that does makes the thread wait once more per frame.
+
 ## Vulkan and Metal backend notes
 
 ### Vulkan (`Weft.Graphics.Vulkan`)

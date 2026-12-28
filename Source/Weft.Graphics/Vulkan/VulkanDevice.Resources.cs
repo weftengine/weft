@@ -106,6 +106,41 @@ public sealed unsafe partial class VulkanDevice
         return new VulkanSwapchain(this, _surface, () => window.PixelSize, vsync);
     }
 
+    public override Swapchain CreateSwapchain(Window window, bool vsync = true)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        if (ReferenceEquals(window, _window))
+        {
+            return CreateSwapchain(vsync);
+        }
+
+        if (!SupportsSwapchain)
+        {
+            throw new InvalidOperationException("The device was created without a window, so it cannot present.");
+        }
+
+        VkSurfaceKHR surface = CreateSurface(Instance, window);
+        try
+        {
+            uint present;
+            VulkanException.Check(Instance.Commands.GetPhysicalDeviceSurfaceSupportKHR(Physical.Handle, QueueFamily, surface, &present), "vkGetPhysicalDeviceSurfaceSupportKHR");
+            if (present == 0)
+            {
+                throw new VulkanException($"{Name} cannot present to the window '{window.Title}' with the queue the engine uses.");
+            }
+
+            return new VulkanSwapchain(this, surface, () => window.PixelSize, vsync, ownsSurface: true);
+        }
+        catch
+        {
+            DestroySurface(Instance, surface);
+            throw;
+        }
+    }
+
+    /// <summary>Frees a surface that <see cref="CreateSwapchain(Window, bool)"/> made, once its swapchain is gone.</summary>
+    internal void DestroySurface(VkSurfaceKHR surface) => DestroySurface(Instance, surface);
+
     public override FrameLoop CreateFrameLoop(Swapchain? swapchain = null, int framesInFlight = 2, int arenaBytes = 4 * 1024 * 1024) =>
         new VulkanFrameLoop(this, swapchain, framesInFlight, arenaBytes);
 

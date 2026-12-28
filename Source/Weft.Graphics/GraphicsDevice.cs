@@ -246,6 +246,12 @@ public abstract unsafe class GraphicsDevice : IDisposable
     /// <summary>A swapchain for the window the device was created for (<see cref="GraphicsDeviceOptions.Window"/>).</summary>
     public abstract Swapchain CreateSwapchain(bool vsync = true);
 
+    /// <summary>
+    /// A swapchain for another window of the application, in addition to the one the device was created for (which there has to be). The window is made with <see cref="RequiredWindowOptions"/>, has a <see cref="FrameLoop"/> of its
+    /// own, and outlives its swapchain. When several windows are drawn from one thread, let one of them wait for the display (<paramref name="vsync"/>) and not the others: each that waits makes the thread wait again.
+    /// </summary>
+    public abstract Swapchain CreateSwapchain(Window window, bool vsync = true);
+
     /// <summary>The loop that records and submits frames, to <paramref name="swapchain"/> or headless. <paramref name="arenaBytes"/> is the upload memory each frame in flight starts with; it grows when a frame needs more.</summary>
     public abstract FrameLoop CreateFrameLoop(Swapchain? swapchain = null, int framesInFlight = 2, int arenaBytes = 4 * 1024 * 1024);
 

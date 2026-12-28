@@ -26,6 +26,7 @@ public sealed unsafe class VulkanSwapchain : Swapchain
     private readonly VulkanDevice _device;
     private readonly VkSurfaceKHR _surface;
     private readonly Func<PixelSize> _sizeSource;
+    private readonly bool _ownsSurface;   // made for this swapchain, and freed with it; the surface of the device's own window is the device's
     private VkSwapchainKHR _handle;
     private VkImage[] _images = [];
     private VkImageView[] _views = [];
@@ -35,7 +36,7 @@ public sealed unsafe class VulkanSwapchain : Swapchain
     private PixelFormat _format;
     private VkSemaphore[] _presentSemaphores = [];
 
-    internal VulkanSwapchain(VulkanDevice device, VkSurfaceKHR surface, Func<PixelSize> sizeSource, bool vsync = true)
+    internal VulkanSwapchain(VulkanDevice device, VkSurfaceKHR surface, Func<PixelSize> sizeSource, bool vsync = true, bool ownsSurface = false)
     {
         if (!device.SupportsSwapchain)
         {
@@ -45,6 +46,7 @@ public sealed unsafe class VulkanSwapchain : Swapchain
         _device = device;
         _surface = surface;
         _sizeSource = sizeSource;
+        _ownsSurface = ownsSurface;
         VSync = vsync;
         VkSurfaceCapabilitiesKHR capabilities = Capabilities();
         if (!HasArea(capabilities))
@@ -262,7 +264,7 @@ public sealed unsafe class VulkanSwapchain : Swapchain
             _device.SetDebugName(VkObjectType.Image, _images[i].Value, $"Swapchain image {i}");
         }
 
-        Log.Info(LogCategory, $"Swapchain {width}x{height} {format.Format}, {count} images, {mode}");
+        Log.Write(old.Value == 0 ? LogLevel.Information : LogLevel.Debug, LogCategory, $"Swapchain {width}x{height} {format.Format}, {count} images, {mode}");
     }
 
     private void DestroyImages()
@@ -294,5 +296,9 @@ public sealed unsafe class VulkanSwapchain : Swapchain
         DestroyImages();
         _device.Commands.DestroySwapchainKHR(_device.Handle, _handle, null);
         _handle = default;
+        if (_ownsSurface)
+        {
+            _device.DestroySurface(_surface);
+        }
     }
 }

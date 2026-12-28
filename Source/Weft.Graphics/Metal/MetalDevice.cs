@@ -398,6 +398,12 @@ public sealed unsafe partial class MetalDevice : GraphicsDevice
         return new MetalSwapchain(this, window, vsync);
     }
 
+    public override Swapchain CreateSwapchain(Window window, bool vsync = true)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        return new MetalSwapchain(this, window, vsync);
+    }
+
     public override FrameLoop CreateFrameLoop(Swapchain? swapchain = null, int framesInFlight = 2, int arenaBytes = 4 * 1024 * 1024) => new MetalFrameLoop(this, swapchain, framesInFlight, arenaBytes);
 
     // ---- Lifetime ------------------------------------------------------------------------------------------------------------
