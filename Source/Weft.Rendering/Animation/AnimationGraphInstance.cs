@@ -66,6 +66,17 @@ public sealed class AnimationGraphInstance
         /// <summary>How much of it has played since its start, in lengths.</summary>
         public double Progress => Clip is not { Duration: > 0f } ? 1 : Def.Speed < 0f ? 1 - Position : Position;
 
+        /// <summary>How many seconds it takes to play once, or 0 for one that stands still.</summary>
+        public float Length => Clip is { Duration: > 0f } clip && Def.Speed != 0f ? clip.Duration / MathF.Abs(Def.Speed) : 0f;
+
+        /// <summary>Moves it to where it is when <paramref name="progress"/> lengths of what it is played in step with have played.</summary>
+        public void MoveTo(double progress)
+        {
+            Previous = Position;
+            Position = StartOf(Def, Def.Offset + progress);
+            Position = Def.Loop ? Position : Math.Clamp(Position, 0, 1);
+        }
+
         public void Begin(double offset)
         {
             Position = Previous = StartOf(Def, offset);
@@ -90,6 +101,10 @@ public sealed class AnimationGraphInstance
         public int InputB = -1;
         public int Parameter = -1;
         public float Weight;
+
+        /// <summary>Whether a blend plays its inputs in step, and how much it has played, in lengths.</summary>
+        public bool Sync;
+        public double Position;
         public string MaskJoint = "";
         public bool[]? Mask;
         public (float Threshold, int Node)[] Entries = [];
@@ -182,6 +197,7 @@ public sealed class AnimationGraphInstance
             InputB = Input(1),
             Parameter = node.Parameter,
             Weight = node.Weight,
+            Sync = node.Sync && node.Type != AnimationGraphRegistry.Layer,
             MaskJoint = node.MaskJoint,
             Entries = [.. node.InputNodeIndices.Zip(node.Thresholds, static (input, threshold) => (Threshold: threshold, Node: input)).Where(static entry => entry.Node >= 0).OrderBy(static entry => entry.Threshold)],
             Machine = node.Type == AnimationGraphRegistry.Machine ? new Machine(node) : null,
@@ -401,16 +417,9 @@ public sealed class AnimationGraphInstance
                 break;
 
             case NodeKind.Lerp or NodeKind.Blend1D:
-                Weigh(node);
-                int loud = node.Mix > 0.5f ? node.B : node.A;
-                Advance(loud, dt, heard);
-                Advance(node.InputA, dt, heard: false);
-                Advance(node.InputB, dt, heard: false);
-                foreach ((_, int input) in node.Entries)
-                {
-                    Advance(input, dt, heard: false);
-                }
-
+                float length = Length(index);
+                node.Position += length > 0f ? dt / length : 0f;
+                AdvanceInputs(node, length > 0f, dt, heard);
                 break;
 
             case NodeKind.Layer:
@@ -423,6 +432,71 @@ public sealed class AnimationGraphInstance
                 Advance(node.Machine!, dt, heard);
                 break;
         }
+    }
+
+    private void AdvanceInputs(Node node, bool inStep, float dt, bool heard)
+    {
+        Weigh(node);
+        int loud = node.Mix > 0.5f ? node.B : node.A;
+        AdvanceInput(node, loud, inStep, dt, heard);
+        AdvanceInput(node, node.InputA, inStep, dt, heard: false);
+        AdvanceInput(node, node.InputB, inStep, dt, heard: false);
+        foreach ((_, int input) in node.Entries)
+        {
+            AdvanceInput(node, input, inStep, dt, heard: false);
+        }
+    }
+
+    // An input of a blend that plays its inputs in step goes where the blend is; one that has no length of its own (a state machine) goes on by itself.
+    private void AdvanceInput(Node blend, int index, bool inStep, float dt, bool heard)
+    {
+        if (!inStep || index < 0 || Length(index) <= 0f)
+        {
+            Advance(index, dt, heard);
+            return;
+        }
+
+        Node node = _nodes[index];
+        if (node.Frame == _frame)
+        {
+            return;
+        }
+
+        node.Frame = _frame;
+        if (node.Play is { } play)
+        {
+            play.MoveTo(blend.Position);
+            TellTimed(play, play.Clip!, heard);
+            return;
+        }
+
+        node.Position = blend.Position;
+        AdvanceInputs(node, inStep: true, dt, heard);
+    }
+
+    // How many seconds a node takes to play once, for the nodes that can be played in step: a clip, and a blend that plays its inputs in step, whose length is between theirs. 0 for the others.
+    private float Length(int index)
+    {
+        if (index < 0)
+        {
+            return 0f;
+        }
+
+        Node node = _nodes[index];
+        if (node.Kind == NodeKind.Clip)
+        {
+            return node.Play!.Length;
+        }
+
+        if (!node.Sync)
+        {
+            return 0f;
+        }
+
+        Weigh(node);
+        float a = node.Mix < 1f ? Length(node.A) : 0f;
+        float b = node.Mix > 0f ? Length(node.B) : 0f;
+        return a <= 0f ? b : b <= 0f ? a : a + ((b - a) * node.Mix);
     }
 
     // What a blend mixes with the parameter as it is.
@@ -482,6 +556,11 @@ public sealed class AnimationGraphInstance
             play.Position = Math.Clamp(play.Position, 0, 1);
         }
 
+        TellTimed(play, clip, heard);
+    }
+
+    private void TellTimed(Play play, AnimationClipData clip, bool heard)
+    {
         if (heard && _onEvent is not null)
         {
             foreach (GraphEvent item in play.Timed)
@@ -619,12 +698,14 @@ public sealed class AnimationGraphInstance
             machine.Leaving = machine.Active;
         }
 
-        Tell(machine.States[machine.Active].Leave, heard);
+        Play left = machine.States[machine.Active];
+        double played = transition.Sync ? Progress(left) : 0;
+        Tell(left.Leave, heard);
         machine.Active = transition.To;
         machine.Fade = transition.Duration > 0f ? transition : null;
         machine.Elapsed = 0f;
         Play entered = machine.States[transition.To];
-        Begin(entered, entered.Def.Offset);
+        Begin(entered, entered.Def.Offset + played - Math.Floor(played));
         Tell(entered.Enter, heard);
         for (int i = 0; i < transition.Conditions.Count; i++)
         {
@@ -670,6 +751,7 @@ public sealed class AnimationGraphInstance
             return;
         }
 
+        node.Position = offset;
         node.Play?.Begin(node.Play.Def.Offset + offset);
         Restart(node.InputA, offset);
         Restart(node.InputB, offset);
@@ -694,6 +776,7 @@ public sealed class AnimationGraphInstance
         {
             NodeKind.Clip => node.Play!.Progress,
             NodeKind.StateMachine => node.Machine is { Active: >= 0 } machine ? Progress(machine.States[machine.Active]) : 0,
+            NodeKind.Lerp or NodeKind.Blend1D when node.Sync && Length(index) > 0f => node.Position,
             NodeKind.Lerp or NodeKind.Blend1D => Progress(node.Mix > 0.5f ? node.B : node.A),
             _ => Progress(node.A),
         };

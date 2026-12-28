@@ -90,6 +90,9 @@ public sealed record AnimationTransitionDef(int From, int To)
 
     /// <summary>Which transitions may begin while it goes on.</summary>
     public TransitionInterrupt Interrupt { get; init; } = TransitionInterrupt.Target;
+
+    /// <summary>Whether the state it goes to begins where the one it leaves is (<see cref="GraphTransition.Sync"/>).</summary>
+    public bool Sync { get; init; }
 }
 
 /// <summary>A node of a <see cref="CompiledAnimationGraph"/>.</summary>
@@ -106,6 +109,9 @@ public sealed record CompiledAnimNode(string Id, string Type, int[] InputNodeInd
 
     /// <summary>The weight of a blend that follows no parameter.</summary>
     public float Weight { get; init; }
+
+    /// <summary>Whether a blend plays its inputs in step: all at the same share of their lengths, which take as long as the blend of them does.</summary>
+    public bool Sync { get; init; }
 
     /// <summary>The joint that a <c>blend.additive</c> node begins at, or empty for the whole body.</summary>
     public string MaskJoint { get; init; } = "";

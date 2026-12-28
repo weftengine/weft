@@ -181,11 +181,12 @@ public static class AnimationGraphCompiler
                     Parameter = Parameter(work, node, path),
                     Weight = Number(work, node, path, "weight", node.Type == AnimationGraphRegistry.Blend ? 0.5f : 1f),
                     MaskJoint = Text(node, "maskJoint"),
+                    Sync = Flag(node, "sync"),
                 };
                 break;
 
             case AnimationGraphRegistry.Blend1D:
-                compiled = compiled with { Parameter = Parameter(work, node, path), Thresholds = Thresholds(work, Text(node, "thresholds"), path) };
+                compiled = compiled with { Parameter = Parameter(work, node, path), Thresholds = Thresholds(work, Text(node, "thresholds"), path), Sync = Flag(node, "sync") };
                 break;
 
             case AnimationGraphRegistry.Machine:
@@ -303,6 +304,7 @@ public static class AnimationGraphCompiler
                 Curve = transition.Curve,
                 Exit = transition.Exit,
                 Interrupt = transition.Interrupt,
+                Sync = transition.Sync,
             });
         }
 
@@ -319,6 +321,8 @@ public static class AnimationGraphCompiler
     private static string Join(string path, string id) => path.Length == 0 ? id : $"{path}/{id}";
 
     private static string Text(GraphNode node, string name) => node.FindProperty(name)?.Value ?? "";
+
+    private static bool Flag(GraphNode node, string name) => bool.TryParse(Text(node, name), out bool value) && value;
 
     private static float Number(Work work, GraphNode node, string path, string name, float usual)
     {

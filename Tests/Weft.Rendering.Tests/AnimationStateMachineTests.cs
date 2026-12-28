@@ -301,6 +301,103 @@ public class AnimationStateMachineTests
         Assert.Equal(2f, player.Graph.GetParam("sped"));
     }
 
+    // A walk of a second and a run of half of one, whose steps are at the same share of them: X is how far through its stride the walk is, Z the run.
+    private static readonly AnimationClipData[] s_strides = [Moves("Walk", 1f, Vector3.Zero, new(1, 0, 0)), Moves("Run", 0.5f, Vector3.Zero, new(0, 0, 1)), Moves("Still", 0f, Vector3.Zero, Vector3.Zero)];
+
+    private static AnimationGraphInstance Strides(string blend, string walk = "", string run = "", string runClip = "Run")
+    {
+        string xml = $"""
+            <AnimationGraph version="2"><Parameter name="speed" type="number"/>
+              <Node id="w" type="clip.sample"><Pin name="out" direction="out"/><Property name="clip" value="Walk"/>{walk}</Node>
+              <Node id="r" type="clip.sample"><Pin name="out" direction="out"/><Property name="clip" value="{runClip}"/>{run}</Node>
+              <Node id="b" type="{blend}"><Pin name="a" direction="in"/><Pin name="b" direction="in"/><Pin name="out" direction="out"/><Property name="param" value="speed"/><Property name="thresholds" value="0,1"/><Property name="sync" value="true"/></Node>
+              <Node id="o" type="output.pose"><Pin name="in" direction="in"/></Node>
+              <Link from="w" fromPin="out" to="b" toPin="a"/><Link from="r" fromPin="out" to="b" toPin="b"/><Link from="b" fromPin="out" to="o" toPin="in"/>
+            </AnimationGraph>
+            """;
+        return new AnimationGraphInstance(AnimationGraphCompiler.Compile(GraphDocument.Parse(xml, "test.wagh", AssetFormats.AnimationGraph)).Graph!);
+    }
+
+    [Theory]
+    [InlineData("blend.lerp")]
+    [InlineData("blend.1d")]
+    public void AWalkAndARunThatAreBlendedKeepTheirStepsTogether(string blend)
+    {
+        AnimationGraphInstance graph = Strides(blend);
+        AnimationPose pose = AnimationPose.FromRestPose(s_skin);
+        double stride = 0;
+        var random = new Random(3);
+        for (int i = 0; i < 300; i++)
+        {
+            float speed = random.NextSingle();
+            graph.SetParam("speed", speed);
+            graph.Evaluate(s_skin, s_strides, 0.02f, pose);
+            stride += 0.02 / (1 - (speed * 0.5));              // the stride takes from a second to half of one
+            float share = (float)(stride - Math.Floor(stride));
+            if (share is > 0.001f and < 0.999f)
+            {
+                Assert.Equal(share * (1 - speed), pose.Translations[0].X, 3);
+                Assert.Equal(share * speed, pose.Translations[0].Z, 3);
+            }
+        }
+    }
+
+    [Fact]
+    public void StepsThatAreAtOtherPlacesInTheClipsAreBroughtTogetherByAnOffset()
+    {
+        AnimationGraphInstance graph = Strides("blend.lerp", run: "<Property name=\"offset\" value=\"0.25\"/>");
+        AnimationPose pose = AnimationPose.FromRestPose(s_skin);
+        graph.SetParam("speed", 0.5f);
+        graph.Evaluate(s_skin, s_strides, 0.75f * 0.5f, pose);
+        Assert.Equal(0.25f, pose.Translations[0].X, 3);
+        Assert.Equal(0.375f, pose.Translations[0].Z, 3);
+    }
+
+    [Fact]
+    public void OnlyTheClipWithMoreWeightPutsItsFootDown()
+    {
+        AnimationGraphInstance graph = Strides("blend.lerp", "<Event at=\"0.5\" name=\"walk\"/>", "<Event at=\"0.25\" name=\"run\"/>");
+        AnimationPose pose = AnimationPose.FromRestPose(s_skin);
+        var events = new List<string>();
+        graph.SetParam("speed", 0.4f);
+        for (int i = 0; i < 8; i++)
+        {
+            graph.Evaluate(s_skin, s_strides, Step, pose, events.Add);
+        }
+
+        graph.SetParam("speed", 0.6f);
+        for (int i = 0; i < 7; i++)
+        {
+            graph.Evaluate(s_skin, s_strides, Step, pose, events.Add);
+        }
+
+        Assert.Equal(["walk", "run"], events);
+    }
+
+    [Fact]
+    public void WhatHasNoLengthDoesNotStopABlendThatIsInStep()
+    {
+        AnimationGraphInstance graph = Strides("blend.lerp", runClip: "Still");
+        AnimationPose pose = AnimationPose.FromRestPose(s_skin);
+        graph.SetParam("speed", 0.5f);
+        graph.Evaluate(s_skin, s_strides, 0.5f, pose);
+        Assert.Equal(0.25f, pose.Translations[0].X, 3);
+        graph.SetParam("speed", 1f);
+        graph.Evaluate(s_skin, s_strides, 0.5f, pose);
+        Assert.Equal(Vector3.Zero, pose.Translations[0]);
+    }
+
+    [Theory]
+    [InlineData("true", 0.65f)]
+    [InlineData("false", 0.05f)]
+    public void ATransitionInStepGoesOnWhereTheStateWas(string sync, float expected)
+    {
+        var player = new Player("<Parameter name=\"go\" type=\"boolean\"/>", State("a", "Climb") + State("b", "Slow") + Goes("a", "b", $"duration=\"0\" sync=\"{sync}\"", "parameter=\"go\""));
+        Assert.Equal(new Vector3(0, 0, 0.6f), player.Run(16));
+        player.Graph.SetParam("go", 1f);
+        Assert.Equal(new Vector3(0, 0, expected), player.Run());
+    }
+
     [Fact]
     public void ABusyMachineMakesNoGarbage()
     {
