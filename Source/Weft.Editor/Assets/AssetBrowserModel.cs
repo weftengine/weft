@@ -368,6 +368,7 @@ public sealed partial class AssetBrowserModel(EditorProject project)
     public void Tick(double now)
     {
         TakeReimportOutcome();
+        MakeWaitingRenames();
         if (_seenListing != _project.ListingVersion)
         {
             _seenListing = _project.ListingVersion;

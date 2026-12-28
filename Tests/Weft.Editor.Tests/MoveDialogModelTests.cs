@@ -688,7 +688,8 @@ public sealed class MoveDialogModelTests
             Assert.Equal(MoveOutcome.Refused, busy.Outcome);
             Assert.Contains("import is running", busy.Message, StringComparison.Ordinal);
             Assert.True(rig.Project.ImportGate.IsHeld);                              // the gate is the importer's: not taken, not given back
-            Assert.False(browser.BeginRename("res://a.txt"));
+            Assert.False(browser.BeginMoveInto(["res://a.txt"], "res://"));
+            Assert.Null(browser.PendingMove);
         }
         finally
         {

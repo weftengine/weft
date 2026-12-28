@@ -19,14 +19,40 @@ public sealed partial class AssetBrowserModel
         : _project.ImportBusy ? "An import is running. Try again when it has ended."
         : Files is null ? "The game has no file system." : null;
 
+    // The only thing in the way is an import, which ends by itself: a name can be typed meanwhile, and the file gets it afterwards.
+    private bool OnlyImporting => !_project.IsPlaying && _project.ImportBusy && Files is not null;
+
+    private readonly Queue<(string From, string To)> _renames = [];
+
+    /// <summary>The renames that were asked for while an import ran, which are made when it has ended.</summary>
+    public int WaitingRenames => _renames.Count;
+
+    // Makes the renames that waited for an import, one after the other: one that needs an answer has its dialog first.
+    private void MakeWaitingRenames()
+    {
+        while (_renames.Count > 0 && PendingMove is null && MoveBlocker is null)
+        {
+            (string from, string to) = _renames.Dequeue();
+            if (Files!.Exists(from))
+            {
+                Notice = "";
+                _ = BeginMove([(from, to)]);
+            }
+            else
+            {
+                Notice = $"{VfsPath.FileName(from)} is not there any more.";
+            }
+        }
+    }
+
     /// <summary>
     /// Asks for the new name of the file or folder at <paramref name="path"/> (F2, a slow click): a prompt with the current name. False, with <see cref="Notice"/>, for what cannot be renamed: a sub-asset (it follows
-    /// its model), the import cache, a root, something read-only, or while the game plays or an import runs.
+    /// its model), the import cache, a root, something read-only, or while the game plays.
     /// </summary>
     public bool BeginRename(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        if (MoveBlocker is { } blocker)
+        if (!OnlyImporting && MoveBlocker is { } blocker)
         {
             Notice = blocker;
             return false;
@@ -98,7 +124,7 @@ public sealed partial class AssetBrowserModel
             : null;
     }
 
-    /// <summary>Goes on from the rename prompt: makes the move of the file to its new name (see <see cref="BeginMove"/>). False when the name is wrong (<see cref="Notice"/> says why and the prompt stays) or nothing was asked.</summary>
+    /// <summary>Goes on from the rename prompt: makes the move of the file to its new name (see <see cref="BeginMove"/>), or has it wait for an import that runs. False when the name is wrong (<see cref="Notice"/> says why and the prompt stays) or nothing was asked.</summary>
     public bool AcceptRename()
     {
         if (Prompt is not { Kind: PromptKind.Rename, Source: { } source } prompt)
@@ -113,7 +139,15 @@ public sealed partial class AssetBrowserModel
         }
 
         Prompt = null;
-        return BeginMove([(source, VfsPath.Combine(VfsPath.DirectoryOf(source), prompt.FileName))]);
+        string target = VfsPath.Combine(VfsPath.DirectoryOf(source), prompt.FileName);
+        if (OnlyImporting)
+        {
+            _renames.Enqueue((source, target));
+            Notice = $"{VfsPath.FileName(source)} is renamed when the import has ended.";
+            return true;
+        }
+
+        return BeginMove([(source, target)]);
     }
 
     /// <summary>

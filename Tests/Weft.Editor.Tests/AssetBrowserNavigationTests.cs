@@ -90,6 +90,44 @@ public sealed class AssetBrowserNavigationTests
     }
 
     [Fact]
+    public void ANameTypedWhileAnImportRunsIsGivenWhenItHasEnded()
+    {
+        using var rig = new ProjectRig();
+        AssetBrowserModel browser = rig.Project.Browser;
+        Assert.Equal("res://New Material.wmat", browser.Create(AssetTemplates.Find("material")!));
+        browser.CancelPrompt();
+        rig.Write("game/gone.txt", "x");
+        browser.Invalidate();
+
+        Assert.True(rig.Project.ImportGate.TryEnter());       // the editor imports what was just made
+        try
+        {
+            Assert.True(browser.BeginRename("res://New Material.wmat"));
+            browser.Prompt!.Text = "steel";
+            Assert.True(browser.AcceptRename());
+            Assert.Null(browser.Prompt);
+            Assert.True(browser.BeginRename("res://gone.txt"));
+            browser.Prompt!.Text = "other";
+            Assert.True(browser.AcceptRename());
+            browser.Tick(1);
+            Assert.Equal(2, browser.WaitingRenames);
+            Assert.Contains("when the import has ended", browser.Notice, StringComparison.Ordinal);
+            Assert.True(File.Exists(Path.Combine(Game(rig), "New Material.wmat")));
+        }
+        finally
+        {
+            rig.Project.ImportGate.Exit();
+        }
+
+        File.Delete(Path.Combine(Game(rig), "gone.txt"));
+        browser.Tick(2);
+        Assert.Equal(0, browser.WaitingRenames);
+        Assert.True(File.Exists(Path.Combine(Game(rig), "steel.wmat")));
+        Assert.False(File.Exists(Path.Combine(Game(rig), "New Material.wmat")));
+        Assert.Contains("gone.txt is not there any more", browser.Notice, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ANewFileIsMadeAtOnceSelectedAndOpenForRenaming()
     {
         using var rig = new ProjectRig();
