@@ -38,6 +38,7 @@ public sealed unsafe class HierarchyPanel
     private HashSet<Entity>? _found;          // the entities the filter is about; null while there is none
     private int _count;                       // the entities of the scene, counted now and then
     private int _counted = -1000;             // the frame they were counted in
+    private World? _countedWorld;             // and the world: a prefab that opens is another one
 
     public void Draw(EditorContext ctx)
     {
@@ -149,10 +150,11 @@ public sealed unsafe class HierarchyPanel
     private void DrawCount(World world, Selection selection)
     {
         int frame = ImGui.GetFrameCount();
-        if (frame - _counted > 20 || frame < _counted)
+        if (frame - _counted > 20 || frame < _counted || !ReferenceEquals(world, _countedWorld))
         {
             _count = world.UserEntities().Count;
             _counted = frame;
+            _countedWorld = world;
         }
 
         string text = Plural.Of(_count, "entity", "entities");

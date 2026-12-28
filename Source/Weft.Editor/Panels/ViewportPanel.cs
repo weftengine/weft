@@ -131,6 +131,7 @@ public sealed unsafe class ViewportPanel
             return;
         }
 
+        ctx.FollowStage(size.X / size.Y);
         renderer.Settings.Debug = ctx.Gizmo.View;
         uint index = renderer.Acquire(frame, (uint)(size.X * density), (uint)(size.Y * density));
         Wanted = true;

@@ -27,6 +27,9 @@ public enum AxisView
     Bottom,
 }
 
+/// <summary>Where an <see cref="EditorCamera"/> is and what it looks at, to come back to.</summary>
+public readonly record struct CameraView(Double3 Target, float Distance, float Yaw, float Pitch, bool Orthographic);
+
 /// <summary>
 /// The camera the editor looks through, which is not an entity of the scene. It orbits a target point (right mouse drag), pans (middle drag), zooms toward the target (the wheel) and flies (the right
 /// button with WASD): all of these move the same three things, the target, the distance to it and the two angles, so switching between them is seamless.
@@ -67,6 +70,13 @@ public sealed class EditorCamera
 
     /// <summary>Parallel projection: sizes do not shrink with distance.</summary>
     public bool Orthographic { get; set; }
+
+    /// <summary>The place and the direction of the camera, to keep and to come back to.</summary>
+    public CameraView View
+    {
+        get => new(Target, Distance, Yaw, Pitch, Orthographic);
+        set => (Target, Distance, Yaw, Pitch, Orthographic) = value;
+    }
 
     public Vector3 Forward => new(-MathF.Sin(Yaw) * MathF.Cos(Pitch), MathF.Sin(Pitch), -MathF.Cos(Yaw) * MathF.Cos(Pitch));
 

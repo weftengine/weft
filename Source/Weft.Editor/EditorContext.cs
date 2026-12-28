@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Weft.DevTools;
 using Weft.Editor.Editing;
 using Weft.Editor.Input;
@@ -101,14 +102,53 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
 
     /// <summary>Points the camera at what is selected, near enough that it fills the view. Nothing selected, or nothing with a place: the camera stays.</summary>
     /// <param name="aspect">The width of the view over its height.</param>
-    public void FrameSelection(float aspect = 1f)
+    public void FrameSelection(float aspect = 1f) => Frame(Project.Selected.TopLevel(), aspect);
+
+    private void Frame(IEnumerable<Weft.Reflection.Entity> entities, float aspect)
     {
-        Weft.Rendering.ModelLibrary models = Project.Session.Models;
-        if (Editing.Picking.Sphere(Project.World, Project.Selected.TopLevel(), models.BoundsOf) is { } around)
+        const float smallest = 0.1f; // a coin still fills the view
+        if (Editing.Picking.Sphere(Project.World, entities, Project.Session.Models.BoundsOf, smallest) is { } around)
         {
-            Camera.Frame(around.Center, around.Radius, aspect);
+            Camera.Frame(around.Center, around.Radius > smallest ? around.Radius : 1f, aspect); // what has no size (a light, an empty entity) is seen from a few steps away
         }
     }
+
+    // The prefabs that are open, outermost first, each with the view that was left to look at it.
+    private readonly List<(Editing.PrefabStageEntry Stage, CameraView Left)> _stageViews = [];
+
+    /// <summary>
+    /// Moves the camera along with prefab mode: a prefab that was opened is framed (it is at the origin of a world of its own, wherever the scene was being looked at), and closing it brings back the view that was left. The
+    /// viewport calls it every frame.
+    /// </summary>
+    /// <param name="aspect">The width of the view over its height.</param>
+    public void FollowStage(float aspect = 1f)
+    {
+        IReadOnlyList<Editing.PrefabStageEntry> stages = Project.PrefabStages;
+        int same = 0;
+        while (same < stages.Count && same < _stageViews.Count && ReferenceEquals(stages[same], _stageViews[same].Stage))
+        {
+            same++;
+        }
+
+        if (same < _stageViews.Count)
+        {
+            Camera.View = _stageViews[same].Left;
+            _stageViews.RemoveRange(same, _stageViews.Count - same);
+        }
+
+        for (; same < stages.Count; same++)
+        {
+            _stageViews.Add((stages[same], Camera.View));
+            if (same == stages.Count - 1)
+            {
+                Project.World.Progress(0f); // it was opened in this frame: nothing has its place yet
+                Frame([stages[same].Stage.Root], aspect);
+            }
+        }
+    }
+
+    /// <summary>Forgets the views that prefab mode would come back to: another project was opened.</summary>
+    public void ForgetStages() => _stageViews.Clear();
 
     public bool ViewportFocused { get; set; }
 

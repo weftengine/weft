@@ -166,6 +166,9 @@ public sealed class ViewportRenderer : IDisposable
         return slot.Index;
     }
 
+    /// <summary>The light of the sun a prefab stage has when the prefab has none, in lux: a clear day, like a scene's own sun (<see cref="ScenePresets.SunIlluminance"/>), so the exposure hardly moves on the way in and out.</summary>
+    private const float StageIlluminance = ScenePresets.SunIlluminance;
+
     /// <summary>
     /// Records the scene into this frame's image (after <see cref="Acquire"/>). While playing, the world's main camera is used when it has one and <paramref name="preferGameCamera"/> is set.
     /// </summary>
@@ -183,9 +186,11 @@ public sealed class ViewportRenderer : IDisposable
             _renderWorld = new RenderWorld(world, _session.Models, _session.Environments, _session.Materials, _session.Animation, ReferenceEquals(world, _session.World) ? _session.Particles : null, _session.Terrain);
             if (!ReferenceEquals(world, _session.World))
             {
-                // A prefab edited on its own rarely carries a sun light: give it clear studio lighting so models stay visible.
-                _renderWorld.DefaultSunColor = new Vector3(2.4f, 2.35f, 2.25f);
-                _renderWorld.AmbientSky = new Vector3(0.22f, 0.25f, 0.30f);
+                // A prefab edited on its own rarely carries a sun: it is seen in daylight, as bright as a scene's own sun. (A few lux would be a night to the auto-exposure, which leaves a night dark.)
+                _renderWorld.DefaultSunColor = new Vector3(1f, 0.98f, 0.95f) * StageIlluminance;
+                _renderWorld.DefaultSunCastsShadows = true;
+                _renderWorld.AmbientSky = new Vector3(0.15f, 0.17f, 0.2f) * StageIlluminance;
+                _renderWorld.AmbientGround = new Vector3(0.06f, 0.055f, 0.05f) * StageIlluminance;
             }
         }
 
@@ -224,6 +229,9 @@ public sealed class ViewportRenderer : IDisposable
         Renderer.Render(frame, _renderWorld, _camera, RenderTarget.Texture(slot.Image!, slot.Index), Settings, overlay);
         slot.Rendered = true;
     }
+
+    /// <summary>The image the frame's picture was drawn into, for tests.</summary>
+    internal GpuImage ImageOf(Frame frame) => _slots[frame.SlotIndex % _slots.Length].Image!;
 
     public void Dispose()
     {

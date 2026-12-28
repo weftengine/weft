@@ -520,6 +520,98 @@ public sealed unsafe class PrefabModeTests
         }
     }
 
+    /// <summary>A prefab has no sun of its own. Its stage has one, as bright as a scene's: a few lux are a night to the auto-exposure, and its models were black.</summary>
+    [Fact]
+    public void AModelInAPrefabWithoutALightIsSeenInDaylight()
+    {
+        if (!GraphicsDevice.TryCreate(new GraphicsDeviceOptions { ApplicationName = "Weft editor tests" }, out GraphicsDevice? device, out string? error))
+        {
+            if (Environment.GetEnvironmentVariable("WEFT_REQUIRE_VULKAN") == "1")
+            {
+                Assert.Fail($"A GPU is required here: {error}");
+            }
+
+            Assert.Skip(error ?? "no GPU");
+        }
+
+        using (device)
+        {
+            using var rig = new ProjectRig();
+            string model = rig.Write("game/models/box.glb", "");
+            File.WriteAllBytes(model, TestAssets.Glb());
+            rig.Write("game/prefabs/box.wprf", $"""
+                <?xml version="1.0" encoding="utf-8"?>
+                <Prefab version="1" uid="{LampUid}" nextId="2">
+                  <Entity id="1" name="Box"><Transform Position="0 0 0" Rotation="0 0 0 1" Scale="1 1 1"/><ModelRenderer Model="res://models/box.glb"/></Entity>
+                </Prefab>
+                """);
+            EditorProject project = rig.Project;
+            project.NotifyAssetsChanged();
+            Assert.True(project.TryOpenPrefab("res://prefabs/box.wprf", out string? err), err);
+            project.World.Progress(0f);
+
+            ShaderLibrary shaders = ShaderLibrary.Standard(GpuFixture.ShaderCacheFolder);
+            using FrameLoop loop = device!.CreateFrameLoop();
+            var viewport = new ViewportRenderer(device, shaders, project.Session, loop.FramesInFlight, playing: false, () => false, () => false);
+            try
+            {
+                // The triangle fills the middle of the view; from the scene's exposure to the stage's takes no time to wait for.
+                var camera = new EditorCamera { Target = new Double3(0.3, 0.3, 0), Distance = 0.6f, Yaw = 0f, Pitch = 0f };
+                Assert.NotNull(project.Session.Models.FindBlocking(project.World.Get<ModelRenderer>(project.ActiveStage!.Stage.Root).Model));
+                byte[] pixels = [];
+                for (int i = 0; i < 4; i++)
+                {
+                    Frame frame = loop.BeginFrame()!;
+                    _ = viewport.Acquire(frame, 64, 64);
+                    viewport.Render(frame, project.World, camera, playing: false, preferGameCamera: false, density: 1f);
+                    loop.EndFrame(frame);
+                    loop.WaitIdle();
+                    pixels = device.ReadImage(viewport.ImageOf(frame), ImageState.ShaderRead);
+                }
+
+                int middle = ((32 * 64) + 32) * 4;
+                int light = pixels[middle] + pixels[middle + 1] + pixels[middle + 2];
+                Assert.InRange(light, 180, 740);   // neither black nor burnt out
+            }
+            finally
+            {
+                viewport.Dispose();
+            }
+        }
+    }
+
+    [Fact]
+    public void OpeningAPrefabFramesItAndClosingItBringsBackTheViewOfTheScene()
+    {
+        using var rig = new ProjectRig();
+        SeedPrefabs(rig);
+        using var host = new Weft.DevTools.ImGuiHost();
+        var context = new EditorContext(rig.Project, new EditorCamera(), new EditorLog(), host);
+        context.Camera.View = new CameraView(new Double3(5000, 40, -3000), 90f, 1f, -0.2f, Orthographic: true);
+        CameraView scene = context.Camera.View;
+        context.FollowStage();
+        Assert.Equal(scene, context.Camera.View);
+
+        Assert.True(rig.Project.TryOpenPrefab(CornerPath, out string? error), error);
+        context.FollowStage();
+        Assert.InRange((context.Camera.Target - new Double3(1, 0.9, 1.5)).Length(), 0, 1);     // the middle of the lamp at 2 0 0 and the bench at 0 0 3
+        Assert.Equal(scene.Yaw, context.Camera.Yaw);
+        context.Camera.Distance = 3f;                                                               // the view is one's own from then on
+        context.FollowStage();
+        Assert.Equal(3f, context.Camera.Distance);
+        CameraView corner = context.Camera.View;
+
+        Assert.True(rig.Project.TryOpenPrefab(LampPath, out error), error);                         // a prefab in the prefab
+        context.FollowStage();
+        Assert.InRange((context.Camera.Target - new Double3(0, 0.9, 0)).Length(), 0, 0.01);
+        rig.Project.ClosePrefabStage();
+        context.FollowStage();
+        Assert.Equal(corner, context.Camera.View);
+        rig.Project.ExitPrefabMode();
+        context.FollowStage();
+        Assert.Equal(scene, context.Camera.View);
+    }
+
     [Fact]
     public void CopyAndPastePreservesPrefabInstanceAndOverrides()
     {

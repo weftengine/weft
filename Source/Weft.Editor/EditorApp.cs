@@ -422,6 +422,7 @@ public static unsafe partial class EditorApp
             {
                 _context.Project = project;
                 _context.Camera.Reset();
+                _context.ForgetStages();
                 _context.Message = null;
             }
 
