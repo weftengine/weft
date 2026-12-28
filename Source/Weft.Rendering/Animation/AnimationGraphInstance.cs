@@ -1,28 +1,36 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using Weft.Content.Animation;
 using Weft.Content.FileSystem;
+using Weft.Content.Graphs;
 
 namespace Weft.Rendering.Animation;
 
 /// <summary>
-/// Per-entity runtime evaluator for a <see cref="CompiledAnimationGraph"/>.
-/// Holds parameter values, per-node playback timers, state-machine crossfade state, and root motion.
+/// What an entity has of the <see cref="CompiledAnimationGraph"/> it plays: the values of the parameters, where each clip is, the states its state machines are in, and root motion.
+/// <para>
+/// A frame has two passes from the output down. The first moves time on: it decides what the blends mix, begins and ends transitions, and tells of events; a clip that does not show keeps its time too. The second makes the pose of what
+/// shows. A clip keeps its place as a share of its length, counted on through the loops: events, exit times and the travel of the root all come from it. Nothing is looked up by name, and nothing is allocated once the graph has met
+/// its model.
+/// </para>
 /// </summary>
 public sealed class AnimationGraphInstance
 {
+    // How close two places in a clip are the same: an event at 0.3 s is met by three steps of 0.1 s.
+    private const double Near = 1e-6;
+
     private readonly CompiledAnimationGraph _graph;
-    private readonly Dictionary<string, float> _parameters = new(StringComparer.Ordinal);
-    private readonly BoundNode[] _nodes;
-    private readonly float[] _nodeTimes;
-    private readonly float[] _weights;
-    private readonly bool[] _needed;
-    private readonly StateMachineRuntime?[] _stateMachines;
-    private readonly AnimationPose[] _nodePoses;
-    private AnimationPose? _scratchPose;
+    private readonly float[] _values;
+    private readonly bool[] _usedTriggers;
+    private Dictionary<string, float>? _undeclared; // what scripts set and the graph has not: it may once it is edited and read again
+    private readonly Node[] _nodes;
+    private readonly int _source;
+    private readonly List<AnimationPose> _spare = [];
+    private int _spareUsed;
+    private uint _frame;
+    private Action<string>? _onEvent;
     private SkinData? _skin;
     private IReadOnlyList<AnimationClipData>? _clips;
     private readonly AnimationLibrary? _library;
@@ -37,38 +45,75 @@ public sealed class AnimationGraphInstance
         Blend1D,
         Layer,
         StateMachine,
-        Output,
     }
 
-    /// <summary>A node with what its properties name looked up in the model it plays on: the clips, the joints of its mask.</summary>
-    private sealed class BoundNode
+    /// <summary>A clip that is played, by a node or a state, or the graph that a state plays instead.</summary>
+    private sealed class Play(AnimationStateDef def)
+    {
+        public readonly AnimationStateDef Def = def;
+        public readonly GraphEvent[] Timed = [.. def.Events.Where(static e => e.Moment == GraphEventMoment.Time)];
+        public readonly GraphEvent[] Enter = [.. def.Events.Where(static e => e.Moment == GraphEventMoment.Enter)];
+        public readonly GraphEvent[] Leave = [.. def.Events.Where(static e => e.Moment == GraphEventMoment.Leave)];
+        public AnimationClipData? Clip;
+
+        /// <summary>Where the clip is, as a share of its length, counted on through the loops, and where it was a frame before.</summary>
+        public double Position = StartOf(def, def.Offset);
+        public double Previous;
+
+        /// <summary>Whether it has begun and not moved yet: an event where it begins counts.</summary>
+        public bool Begins = true;
+
+        /// <summary>How much of it has played since its start, in lengths.</summary>
+        public double Progress => Clip is not { Duration: > 0f } ? 1 : Def.Speed < 0f ? 1 - Position : Position;
+
+        public void Begin(double offset)
+        {
+            Position = Previous = StartOf(Def, offset);
+            Begins = true;
+        }
+
+        private static double StartOf(AnimationStateDef def, double offset) => def.Speed < 0f ? 1 - offset : offset;
+    }
+
+    private sealed class Node
     {
         public NodeKind Kind;
+        public uint Frame;
+        public Play? Play;
 
-        /// <summary>The nodes of its first two inputs, -1 for one that is not connected.</summary>
+        /// <summary>The two nodes that a blend mixes, -1 for none, and how much of the second.</summary>
         public int A = -1;
         public int B = -1;
-        public BoundClip Clip;
-        public string Param = string.Empty;
+        public float Mix;
+
+        public int InputA = -1;
+        public int InputB = -1;
+        public int Parameter = -1;
         public float Weight;
+        public string MaskJoint = "";
         public bool[]? Mask;
         public (float Threshold, int Node)[] Entries = [];
-        public BoundClip[] States = [];
-        public (int From, int To, AnimationTransitionDef Rule)[] Transitions = [];
-        public int DefaultState;
+        public Machine? Machine;
     }
 
-    private readonly record struct BoundClip(AnimationClipData? Data, bool Loop, float Speed, AnimationEventDef[] Events);
-
-    private sealed class StateMachineRuntime
+    private sealed class Machine(CompiledAnimNode node)
     {
-        public int ActiveState;
-        public float ActiveTime;
-        public bool Entered = true;
-        public int FromState = -1;
-        public float FromTime;
-        public float BlendElapsed;
-        public float BlendDuration;
+        public readonly Play[] States = [.. node.States.Select(static state => new Play(state))];
+        public readonly AnimationTransitionDef[] Transitions = [.. node.Transitions];
+        public readonly int Start = node.DefaultState;
+
+        /// <summary>The state that plays, -1 before the first frame.</summary>
+        public int Active = -1;
+
+        /// <summary>The transition that goes on, or null.</summary>
+        public AnimationTransitionDef? Fade;
+
+        /// <summary>The state that is left, or -1 when the pose it is left from is <see cref="Frozen"/>.</summary>
+        public int Leaving = -1;
+        public float Elapsed;
+
+        /// <summary>The pose at the moment a transition was interrupted.</summary>
+        public AnimationPose? Frozen;
     }
 
     /// <summary>Creates a runtime instance for <paramref name="graph"/>.</summary>
@@ -79,40 +124,74 @@ public sealed class AnimationGraphInstance
         ArgumentNullException.ThrowIfNull(graph);
         _graph = graph;
         _library = library;
+        _values = [.. graph.Parameters.Select(static parameter => parameter.Start)];
+        _usedTriggers = new bool[_values.Length];
+        _nodes = [.. graph.Nodes.Select(Make)];
+        _source = graph.Nodes[graph.OutputNodeIndex].InputNodeIndices[0];
         if (library is not null)
         {
-            foreach (CompiledAnimNode node in graph.Nodes)
+            foreach (Play play in Plays())
             {
-                foreach (string clip in node.States.Select(static state => state.ClipName).Append(node.Properties.GetValueOrDefault("clip", "")))
+                string clip = play.Def.ClipName;
+                if (VfsPath.IsVirtual(clip) && !_shared.ContainsKey(clip) && library.TryLoad(clip, out uint id))
                 {
-                    if (VfsPath.IsVirtual(clip) && !_shared.ContainsKey(clip) && library.TryLoad(clip, out uint id))
-                    {
-                        _shared[clip] = id;
-                    }
+                    _shared[clip] = id;
                 }
             }
 
             _sharedVersions = [.. _shared.Values.Select(static id => (id, -1))];
         }
-
-        int count = graph.Nodes.Count;
-        _nodes = new BoundNode[count];
-        _nodeTimes = new float[count];
-        _weights = new float[count];
-        _needed = new bool[count];
-        _stateMachines = new StateMachineRuntime?[count];
-        _nodePoses = new AnimationPose[count];
     }
 
     /// <summary>Creates a runtime instance for <paramref name="graph"/> with the parameters of <paramref name="previous"/>.</summary>
     internal AnimationGraphInstance(CompiledAnimationGraph graph, AnimationLibrary library, AnimationGraphInstance? previous)
         : this(graph, library)
     {
-        if (previous is not null)
+        if (previous is null)
         {
-            _parameters = previous._parameters;
+            return;
+        }
+
+        for (int i = 0; i < previous._values.Length; i++)
+        {
+            SetParam(previous._graph.Parameters[i].Name, previous._values[i]);
+        }
+
+        foreach ((string name, float value) in previous._undeclared ?? [])
+        {
+            SetParam(name, value);
         }
     }
+
+    private static Node Make(CompiledAnimNode node)
+    {
+        int Input(int index) => index < node.InputNodeIndices.Length ? node.InputNodeIndices[index] : -1;
+        return new Node
+        {
+            Kind = node.Type switch
+            {
+                AnimationGraphRegistry.Clip => NodeKind.Clip,
+                AnimationGraphRegistry.Blend => NodeKind.Lerp,
+                AnimationGraphRegistry.Blend1D => NodeKind.Blend1D,
+                AnimationGraphRegistry.Layer => NodeKind.Layer,
+                AnimationGraphRegistry.Machine => NodeKind.StateMachine,
+                _ => NodeKind.Other,
+            },
+            Play = node.Play is { } play ? new Play(play) : null,
+            InputA = Input(0),
+            InputB = Input(1),
+            Parameter = node.Parameter,
+            Weight = node.Weight,
+            MaskJoint = node.MaskJoint,
+            Entries = [.. node.InputNodeIndices.Zip(node.Thresholds, static (input, threshold) => (Threshold: threshold, Node: input)).Where(static entry => entry.Node >= 0).OrderBy(static entry => entry.Threshold)],
+            Machine = node.Type == AnimationGraphRegistry.Machine ? new Machine(node) : null,
+        };
+    }
+
+    private IEnumerable<Play> Plays() => _nodes.SelectMany(static node => node.Machine is { } machine ? machine.States : node.Play is { } play ? [play] : []);
+
+    /// <summary>The graph that is played.</summary>
+    public CompiledAnimationGraph Graph => _graph;
 
     /// <summary>
     /// Whether the translation of the root joint is taken out of the pose and given as <see cref="LastRootMotionDelta"/> instead: the root of each clip stays where the clip starts, and what the clips move it by, across the
@@ -143,18 +222,37 @@ public sealed class AnimationGraphInstance
         }
     }
 
-    /// <summary>Sets a float parameter used by blend nodes and state-machine transitions.</summary>
-    public void SetParam(string name, float value)
+    /// <summary>
+    /// Sets a parameter: a number, the nearest whole number for a whole one, and for yes/no and a trigger anything but 0 for yes. A trigger stays set until a transition uses it, or it is set to 0. A value that is not finite is left out.
+    /// One that the graph has not is kept, for a graph that has it when it is read again.
+    /// </summary>
+    /// <returns>Whether the graph has a parameter of that name.</returns>
+    public bool SetParam(string name, float value)
     {
-        if (!string.IsNullOrEmpty(name) && float.IsFinite(value))
+        if (string.IsNullOrEmpty(name))
         {
-            _parameters[name] = value;
+            return false;
         }
+
+        int index = _graph.FindParameter(name);
+        if (float.IsFinite(value))
+        {
+            if (index < 0)
+            {
+                (_undeclared ??= new(StringComparer.Ordinal))[name] = value;
+            }
+            else
+            {
+                _values[index] = AnimationParameterDef.Fit(_graph.Parameters[index].Type, value);
+            }
+        }
+
+        return index >= 0;
     }
 
-    /// <summary>Gets a float parameter value, or <c>0</c> if not set.</summary>
+    /// <summary>The value of a parameter, 0 or 1 for no or yes. For one that the graph has not it is what it was set to, and <c>0</c> when it was not set.</summary>
     public float GetParam(string name) =>
-        !string.IsNullOrEmpty(name) && _parameters.TryGetValue(name, out float v) ? v : 0f;
+        string.IsNullOrEmpty(name) ? 0f : _graph.FindParameter(name) is >= 0 and var index ? _values[index] : _undeclared?.GetValueOrDefault(name) ?? 0f;
 
     /// <summary>Evaluates the animation graph for <paramref name="deltaSeconds"/> into <paramref name="output"/>.</summary>
     public void Evaluate(
@@ -168,47 +266,21 @@ public sealed class AnimationGraphInstance
         ArgumentNullException.ThrowIfNull(clips);
         ArgumentNullException.ThrowIfNull(output);
 
-        float dt = float.IsFinite(deltaSeconds) ? MathF.Max(deltaSeconds, 0f) : 0f;
         Bind(skin, clips);
-        FindNeeded();
-        for (int i = 0; i < _nodes.Length; i++)
+        _frame++;
+        _onEvent = onEvent;
+        Advance(_source, float.IsFinite(deltaSeconds) ? MathF.Max(deltaSeconds, 0f) : 0f, heard: true);
+        _onEvent = null;
+        for (int i = 0; i < _usedTriggers.Length; i++)
         {
-            BoundNode node = _nodes[i];
-            AnimationPose pose = _nodePoses[i];
-            switch (node.Kind)
+            if (_usedTriggers[i])
             {
-                case NodeKind.Clip:
-                    float from = _nodeTimes[i];
-                    _nodeTimes[i] = Advance(node.Clip, from, dt);
-                    if (_needed[i])
-                    {
-                        SampleClip(node.Clip, skin, from, dt, _nodeTimes[i], pose);
-                    }
-
-                    break;
-
-                case NodeKind.StateMachine:
-                    EvaluateStateMachine(i, node, skin, dt, pose, onEvent);
-                    break;
-
-                case NodeKind.Lerp or NodeKind.Layer or NodeKind.Blend1D when _needed[i]:
-                    EvaluateBlend(node, _weights[i], skin, pose);
-                    break;
-
-                case NodeKind.Output:
-                    if (node.A >= 0)
-                    {
-                        output.CopyFrom(_nodePoses[node.A]);
-                    }
-                    else
-                    {
-                        output.ResetToRestPose(skin);
-                    }
-
-                    break;
+                _usedTriggers[i] = false;
+                _values[i] = 0f;
             }
         }
 
+        Pose(_source, output);
         LastRootMotionDelta = HasRoot(skin) ? ToModel(output, skin, RootJointIndex, output.RootTravel) : Vector3.Zero;
     }
 
@@ -228,7 +300,9 @@ public sealed class AnimationGraphInstance
         return movement;
     }
 
-    // What the nodes' properties name is looked up when the graph meets a model, not in every frame.
+    // ---- What the names stand for ---------------------------------------------------------------------------------------------------
+
+    // What the nodes name is looked up when the graph meets a model, not in every frame.
     private void Bind(SkinData skin, IReadOnlyList<AnimationClipData> clips)
     {
         if (!SharedClipsChanged() && ReferenceEquals(_skin, skin) && ReferenceEquals(_clips, clips))
@@ -236,22 +310,40 @@ public sealed class AnimationGraphInstance
             return;
         }
 
-        if (_skin?.Joints.Length != skin.Joints.Length)
+        bool resized = _skin?.Joints.Length != skin.Joints.Length;
+        if (resized)
         {
-            for (int i = 0; i < _nodePoses.Length; i++)
-            {
-                _nodePoses[i] = AnimationPose.FromRestPose(skin);
-            }
-
-            _scratchPose = AnimationPose.FromRestPose(skin);
+            _spare.Clear();
         }
 
         _skin = skin;
         _clips = clips;
-        for (int i = 0; i < _nodes.Length; i++)
+        foreach (Node node in _nodes)
         {
-            _nodes[i] = Bind(_graph.Nodes[i], skin, clips);
+            if (node.Machine is { } machine && resized)
+            {
+                machine.Frozen = null;
+                machine.Fade = machine.Leaving < 0 ? null : machine.Fade;
+            }
+
+            node.Mask = node.MaskJoint.Length > 0 && skin.FindJoint(node.MaskJoint) is >= 0 and var root ? MaskFrom(skin, root) : null;
         }
+
+        foreach (Play play in Plays())
+        {
+            play.Clip = FindClip(clips, play.Def.ClipName, skin);
+        }
+    }
+
+    private static bool[] MaskFrom(SkinData skin, int root)
+    {
+        bool[] mask = new bool[skin.Joints.Length];
+        for (int joint = 0; joint < mask.Length; joint++)
+        {
+            mask[joint] = skin.IsInSubtree(joint, root);
+        }
+
+        return mask;
     }
 
     // The clips of other files: when one is read, or read again because it changed, the nodes look theirs up again.
@@ -272,125 +364,82 @@ public sealed class AnimationGraphInstance
         return changed;
     }
 
-    private AnimationClipData? FindClip(IReadOnlyList<AnimationClipData> clips, string name, SkinData skin) =>
-        _shared.TryGetValue(name, out uint id) ? _library!.ClipFor(id, skin) : FindClip(clips, name);
-
-    private BoundNode Bind(CompiledAnimNode node, SkinData skin, IReadOnlyList<AnimationClipData> clips)
+    private AnimationClipData? FindClip(IReadOnlyList<AnimationClipData> clips, string name, SkinData skin)
     {
-        string Text(string name) => node.Properties.TryGetValue(name, out string? value) ? value : string.Empty;
-        float Number(string name, float fallback) => float.TryParse(Text(name), NumberStyles.Float, CultureInfo.InvariantCulture, out float value) ? value : fallback;
-        int Input(int index) => index < node.InputNodeIndices.Length ? node.InputNodeIndices[index] : -1;
-
-        var bound = new BoundNode { A = Input(0), B = Input(1), Param = Text("param") };
-        switch (node.Type)
+        if (_shared.TryGetValue(name, out uint id))
         {
-            case "clip.sample":
-                bound.Kind = NodeKind.Clip;
-                bound.Clip = new BoundClip(FindClip(clips, Text("clip"), skin), !bool.TryParse(Text("loop"), out bool loop) || loop, Number("speed", 1f), []);
+            return _library!.ClipFor(id, skin);
+        }
+
+        for (int i = 0; i < clips.Count && name.Length > 0; i++)
+        {
+            if (string.Equals(clips[i].Name, name, StringComparison.Ordinal))
+            {
+                return clips[i];
+            }
+        }
+
+        return null;
+    }
+
+    // ---- The first pass: time -------------------------------------------------------------------------------------------------------
+
+    // Moves a node and those that feed it on by dt. A node that feeds two is moved once. What is not heard tells of no events: of the poses that a blend mixes the one with more weight does, so that a walk and a run do not
+    // both put a foot down.
+    private void Advance(int index, float dt, bool heard)
+    {
+        if (index < 0 || _nodes[index] is not { } node || node.Frame == _frame)
+        {
+            return;
+        }
+
+        node.Frame = _frame;
+        switch (node.Kind)
+        {
+            case NodeKind.Clip:
+                Advance(node.Play!, dt, heard);
                 break;
 
-            case "blend.lerp":
-                bound.Kind = NodeKind.Lerp;
-                bound.Weight = Number("weight", 0.5f);
-                break;
-
-            case "blend.additive":
-                bound.Kind = NodeKind.Layer;
-                bound.Weight = Number("weight", 1f);
-                int maskRoot = Text("maskJoint") is { Length: > 0 } joint ? skin.FindJoint(joint) : -1;
-                if (maskRoot >= 0)
+            case NodeKind.Lerp or NodeKind.Blend1D:
+                Weigh(node);
+                int loud = node.Mix > 0.5f ? node.B : node.A;
+                Advance(loud, dt, heard);
+                Advance(node.InputA, dt, heard: false);
+                Advance(node.InputB, dt, heard: false);
+                foreach ((_, int input) in node.Entries)
                 {
-                    bound.Mask = new bool[skin.Joints.Length];
-                    for (int j = 0; j < bound.Mask.Length; j++)
-                    {
-                        bound.Mask[j] = skin.IsInSubtree(j, maskRoot);
-                    }
+                    Advance(input, dt, heard: false);
                 }
 
                 break;
 
-            case "blend.1d":
-                bound.Kind = NodeKind.Blend1D;
-                bound.Entries = [.. node.InputNodeIndices.Zip(node.Thresholds, static (input, threshold) => (Threshold: threshold, Node: input)).Where(static entry => entry.Node >= 0).OrderBy(static entry => entry.Threshold)];
+            case NodeKind.Layer:
+                Weigh(node);
+                Advance(node.A, dt, heard && (node.Mix < 1f || node.Mask is not null));
+                Advance(node.B, dt, heard && node.Mix > 0f);
                 break;
 
-            case "state.machine":
-                bound.Kind = NodeKind.StateMachine;
-                bound.States = [.. node.States.Select(state =>
-                {
-                    AnimationClipData? clip = FindClip(clips, state.ClipName, skin);
-                    return new BoundClip(clip, state.Loop, state.Speed, clip is null ? [] : [.. node.Events.Where(e => e.ClipName == clip.Name || e.ClipName == state.ClipName)]);
-                })];
-                bound.DefaultState = Math.Max(0, FindState(node.States, Text("defaultState")));
-                bound.Transitions = [.. node.Transitions
-                    .Select(rule => (From: rule.FromState == "*" ? AnyState : FindState(node.States, rule.FromState), To: FindState(node.States, rule.ToState), Rule: rule))
-                    .Where(static transition => transition.From != -1 && transition.To != -1)];
+            case NodeKind.StateMachine:
+                Advance(node.Machine!, dt, heard);
                 break;
-
-            case "output.pose":
-                bound.Kind = NodeKind.Output;
-                break;
-        }
-
-        return bound;
-    }
-
-    private const int AnyState = -2;
-
-    // Which nodes show in the output with the parameters as they are, from the output down: a clip that has no weight only keeps its time. What a blend mixes is decided here too.
-    private void FindNeeded()
-    {
-        Array.Clear(_needed);
-        for (int i = _nodes.Length - 1; i >= 0; i--)
-        {
-            BoundNode node = _nodes[i];
-            if (node.Kind == NodeKind.Output)
-            {
-                Need(node.A);
-                continue;
-            }
-
-            if (!_needed[i])
-            {
-                continue;
-            }
-
-            if (node.Kind == NodeKind.Blend1D)
-            {
-                (node.A, node.B, _weights[i]) = Place(node.Entries, GetParam(node.Param));
-            }
-            else if (node.Kind is NodeKind.Lerp or NodeKind.Layer)
-            {
-                float weight = node.Param.Length > 0 && _parameters.TryGetValue(node.Param, out float value) ? value : node.Weight;
-                _weights[i] = node.A < 0 ? 1f : node.B < 0 ? 0f : Math.Clamp(weight, 0f, 1f);
-            }
-            else
-            {
-                continue;
-            }
-
-            if (_weights[i] < 1f || node.Mask is not null)
-            {
-                Need(node.A);
-            }
-
-            if (_weights[i] > 0f)
-            {
-                Need(node.B);
-            }
         }
     }
 
-    private void Need(int node)
+    // What a blend mixes with the parameter as it is.
+    private void Weigh(Node node)
     {
-        if (node >= 0)
+        if (node.Kind == NodeKind.Blend1D)
         {
-            _needed[node] = true;
+            (node.A, node.B, node.Mix) = Place(node.Entries, node.Parameter >= 0 ? _values[node.Parameter] : 0f);
+            return;
         }
+
+        (node.A, node.B) = (node.InputA, node.InputB);
+        node.Mix = node.A < 0 ? 1f : node.B < 0 ? 0f : Math.Clamp(node.Parameter >= 0 ? _values[node.Parameter] : node.Weight, 0f, 1f);
     }
 
     // The two inputs of a 1D blend the parameter is between, and how far.
-    private static (int A, int B, float Weight) Place((float Threshold, int Node)[] entries, float x)
+    private static (int A, int B, float Mix) Place((float Threshold, int Node)[] entries, float x)
     {
         if (entries.Length == 0)
         {
@@ -413,139 +462,244 @@ public sealed class AnimationGraphInstance
         return (entries[^1].Node, -1, 0f);
     }
 
-    private static float Advance(in BoundClip clip, float time, float dt) =>
-        clip.Data is { Duration: > 0f } data ? AnimationSampler.WrapTime(time + (dt * clip.Speed), data.Duration, clip.Loop) : 0f;
-
-    // The pose of a clip that played from one time to another. With root motion the root stays where the clip starts and what it moved by goes with the pose, whole loops included.
-    private void SampleClip(in BoundClip clip, SkinData skin, float from, float dt, float to, AnimationPose pose)
+    private void Advance(Play play, float dt, bool heard)
     {
-        if (clip.Data is not { } data)
+        if (play.Def.Graph >= 0)
         {
-            pose.ResetToRestPose(skin);
+            Advance(play.Def.Graph, dt * play.Def.Speed, heard);
             return;
         }
 
-        AnimationSampler.Sample(data, skin, to, pose, clip.Loop);
-        if (HasRoot(skin))
+        play.Previous = play.Position;
+        if (play.Clip is not { Duration: > 0f } clip)
         {
-            Vector3 start = AnimationSampler.SampleTranslation(data, skin, RootJointIndex, 0f);
-            pose.RootTravel = pose.Translations[RootJointIndex] - AnimationSampler.SampleTranslation(data, skin, RootJointIndex, from);
-            if (clip.Loop && data.Duration > 0f)
-            {
-                float loops = MathF.Floor((from + (dt * clip.Speed)) / data.Duration);
-                pose.RootTravel += loops * (AnimationSampler.SampleTranslation(data, skin, RootJointIndex, data.Duration) - start);
-            }
-
-            pose.Translations[RootJointIndex] = start;
-        }
-    }
-
-    private void EvaluateBlend(BoundNode node, float weight, SkinData skin, AnimationPose pose)
-    {
-        if (node.A < 0 && node.B < 0)
-        {
-            pose.ResetToRestPose(skin);
-        }
-        else if (weight >= 1f && (node.Mask is null || node.A < 0))
-        {
-            pose.CopyFrom(_nodePoses[node.B]);
-        }
-        else if (weight <= 0f)
-        {
-            pose.CopyFrom(_nodePoses[node.A]);
-        }
-        else
-        {
-            PoseBlender.Blend(_nodePoses[node.A], _nodePoses[node.B], weight, pose, node.Mask, RootJointIndex);
-        }
-    }
-
-    private void EvaluateStateMachine(int nodeIndex, BoundNode node, SkinData skin, float dt, AnimationPose pose, Action<string>? onEvent)
-    {
-        if (node.States.Length == 0)
-        {
-            pose.ResetToRestPose(skin);
             return;
         }
 
-        StateMachineRuntime sm = _stateMachines[nodeIndex] ??= new StateMachineRuntime { ActiveState = node.DefaultState };
-        foreach ((int from, int to, AnimationTransitionDef rule) in node.Transitions)
+        play.Position += (double)dt * play.Def.Speed / clip.Duration;
+        if (!play.Def.Loop)
         {
-            if ((from == AnyState || from == sm.ActiveState) && to != sm.ActiveState && EvaluateCondition(GetParam(rule.ParamName), rule.Compare, rule.Value))
-            {
-                sm.FromState = sm.ActiveState;
-                sm.FromTime = sm.ActiveTime;
-                sm.ActiveState = to;
-                sm.ActiveTime = 0f;
-                sm.Entered = true;
-                sm.BlendElapsed = 0f;
-                sm.BlendDuration = rule.Duration;
-                break;
-            }
+            play.Position = Math.Clamp(play.Position, 0, 1);
         }
 
-        BoundClip active = node.States[sm.ActiveState];
-        float previous = sm.ActiveTime;
-        sm.ActiveTime = Advance(active, previous, dt);
-        bool entered = sm.Entered;
-        sm.Entered = false;
-        if (_needed[nodeIndex])
+        if (heard && _onEvent is not null)
         {
-            SampleClip(active, skin, previous, dt, sm.ActiveTime, pose);
-        }
-
-        if (sm.BlendDuration > 0f && sm.FromState >= 0)
-        {
-            BoundClip leaving = node.States[sm.FromState];
-            float leavingFrom = sm.FromTime;
-            sm.FromTime = Advance(leaving, leavingFrom, dt);
-            sm.BlendElapsed += dt;
-            if (sm.BlendElapsed >= sm.BlendDuration)
+            foreach (GraphEvent item in play.Timed)
             {
-                sm.BlendDuration = 0f;
-                sm.FromState = -1;
-            }
-            else if (_needed[nodeIndex])
-            {
-                SampleClip(leaving, skin, leavingFrom, dt, sm.FromTime, _scratchPose!);
-                PoseBlender.Blend(_scratchPose!, pose, sm.BlendElapsed / sm.BlendDuration, pose);
-            }
-        }
-
-        if (onEvent is not null && active.Data is { } clip)
-        {
-            foreach (AnimationEventDef evt in active.Events)
-            {
-                if (Crosses(evt.Time, previous, sm.ActiveTime, dt * active.Speed, clip.Duration, entered))
+                if (item.Time <= clip.Duration && Meets((double)item.Time / clip.Duration, play))
                 {
-                    onEvent(evt.EventName);
+                    _onEvent(item.Name);
                 }
             }
         }
+
+        play.Begins = false;
     }
 
-    // Whether a clip that played by `delta` from `previous` to `next` came past `time`, in either direction and across the end of a loop. A state that is entered begins at a time nothing has played yet, so that one counts too.
-    private static bool Crosses(float time, float previous, float next, float delta, float duration, bool entered)
+    // Whether a clip has come past a place, in either direction and across the end of a loop. Where a clip begins nothing has played yet, so an event there counts too.
+    private static bool Meets(double place, Play play)
     {
-        if (!(time >= 0f && time <= duration))
-        {
-            return false;
-        }
-
-        if (entered && time == previous)
+        if (play.Begins && Math.Abs(place - (play.Def.Loop ? play.Previous - Math.Floor(play.Previous) : play.Previous)) <= Near)
         {
             return true;
         }
 
-        if (delta > 0f)
+        double low = Math.Min(play.Previous, play.Position);
+        double high = Math.Max(play.Previous, play.Position);
+        double shift = play.Position >= play.Previous ? Near : -Near; // the moment itself is of the frame that reaches it
+        if (!play.Def.Loop)
         {
-            return next < previous || (next == previous && delta >= duration) ? time > previous || time <= next : time > previous && time <= next;
+            return place > low + shift && place <= high + shift;
         }
 
-        return delta < 0f && (next > previous || (next == previous && -delta >= duration) ? time < previous || time >= next : time < previous && time >= next);
+        return Math.Floor(high + shift - place) > Math.Floor(low + shift - place);
     }
 
-    private static bool EvaluateCondition(float actual, TransitionCompare cmp, float target) => cmp switch
+    private void Advance(Machine machine, float dt, bool heard)
+    {
+        if (machine.States.Length == 0)
+        {
+            return;
+        }
+
+        if (machine.Active < 0)
+        {
+            machine.Active = machine.Start;
+            Begin(machine.States[machine.Active], machine.States[machine.Active].Def.Offset);
+            Tell(machine.States[machine.Active].Enter, heard);
+        }
+
+        foreach (AnimationTransitionDef transition in machine.Transitions)
+        {
+            if (CanBegin(machine, transition))
+            {
+                Begin(machine, transition, heard);
+                break;
+            }
+        }
+
+        Advance(machine.States[machine.Active], dt, heard);
+        if (machine.Fade is { } fade)
+        {
+            machine.Elapsed += MathF.Abs(dt); // in a state that plays its graph backwards too
+            if (machine.Elapsed >= fade.Duration)
+            {
+                machine.Fade = null;
+                machine.Leaving = -1;
+            }
+            else if (machine.Leaving >= 0)
+            {
+                Advance(machine.States[machine.Leaving], dt, heard: false);
+            }
+        }
+    }
+
+    private bool CanBegin(Machine machine, AnimationTransitionDef transition)
+    {
+        TransitionInterrupt allowed = machine.Fade?.Interrupt ?? TransitionInterrupt.Target;
+        int from = machine.Active;
+        if (transition.From == AnimationTransitionDef.AnyState)
+        {
+            if (allowed == TransitionInterrupt.None || transition.To == machine.Active)
+            {
+                return false;
+            }
+        }
+        else if (transition.From == machine.Active)
+        {
+            if ((allowed & TransitionInterrupt.Target) == 0)
+            {
+                return false;
+            }
+        }
+        else if (machine.Fade is not null && transition.From == machine.Leaving && transition.To != machine.Active && (allowed & TransitionInterrupt.Source) != 0)
+        {
+            from = machine.Leaving;
+        }
+        else
+        {
+            return false;
+        }
+
+        if (transition.Exit is { } exit && Progress(machine.States[from]) < exit - Near)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < transition.Conditions.Count; i++)
+        {
+            AnimationConditionDef condition = transition.Conditions[i];
+            if (!Holds(_values[condition.Parameter], condition.Compare, condition.Value))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void Begin(Machine machine, AnimationTransitionDef transition, bool heard)
+    {
+        // A transition that is interrupted is left from the pose it had got to, which stays as it is. So is a state that is entered again: it cannot be in two places.
+        if (machine.Fade is not null || transition.To == machine.Active)
+        {
+            if (transition.Duration > 0f)
+            {
+                AnimationPose frozen = Spare();
+                Pose(machine, frozen);
+                (machine.Frozen ??= AnimationPose.FromRestPose(_skin!)).CopyFrom(frozen);
+                machine.Frozen.RootTravel = Vector3.Zero;
+                _spareUsed--;
+            }
+
+            machine.Leaving = -1;
+        }
+        else
+        {
+            machine.Leaving = machine.Active;
+        }
+
+        Tell(machine.States[machine.Active].Leave, heard);
+        machine.Active = transition.To;
+        machine.Fade = transition.Duration > 0f ? transition : null;
+        machine.Elapsed = 0f;
+        Play entered = machine.States[transition.To];
+        Begin(entered, entered.Def.Offset);
+        Tell(entered.Enter, heard);
+        for (int i = 0; i < transition.Conditions.Count; i++)
+        {
+            int parameter = transition.Conditions[i].Parameter;
+            _usedTriggers[parameter] |= _graph.Parameters[parameter].Type == GraphParameterType.Trigger;
+        }
+    }
+
+    private void Tell(GraphEvent[] events, bool heard)
+    {
+        if (heard && _onEvent is not null)
+        {
+            foreach (GraphEvent item in events)
+            {
+                _onEvent(item.Name);
+            }
+        }
+    }
+
+    // A state that is entered begins at its start, with everything in the graph it plays.
+    private void Begin(Play play, double offset)
+    {
+        play.Begin(offset);
+        if (play.Def.Graph >= 0)
+        {
+            Restart(play.Def.Graph, offset);
+        }
+    }
+
+    private void Restart(int index, double offset)
+    {
+        if (index < 0)
+        {
+            return;
+        }
+
+        Node node = _nodes[index];
+        if (node.Machine is { } machine)
+        {
+            machine.Active = -1;
+            machine.Leaving = -1;
+            machine.Fade = null;
+            return;
+        }
+
+        node.Play?.Begin(node.Play.Def.Offset + offset);
+        Restart(node.InputA, offset);
+        Restart(node.InputB, offset);
+        foreach ((_, int input) in node.Entries)
+        {
+            Restart(input, offset);
+        }
+    }
+
+    // How much of a state or of what a node plays has played since its start, in lengths.
+    private double Progress(Play play) => play.Def.Graph >= 0 ? Progress(play.Def.Graph) : play.Progress;
+
+    private double Progress(int index)
+    {
+        if (index < 0)
+        {
+            return 1;
+        }
+
+        Node node = _nodes[index];
+        return node.Kind switch
+        {
+            NodeKind.Clip => node.Play!.Progress,
+            NodeKind.StateMachine => node.Machine is { Active: >= 0 } machine ? Progress(machine.States[machine.Active]) : 0,
+            NodeKind.Lerp or NodeKind.Blend1D => Progress(node.Mix > 0.5f ? node.B : node.A),
+            _ => Progress(node.A),
+        };
+    }
+
+    private static bool Holds(float actual, TransitionCompare compare, float target) => compare switch
     {
         TransitionCompare.Greater => actual > target,
         TransitionCompare.GreaterOrEqual => actual >= target,
@@ -556,34 +710,128 @@ public sealed class AnimationGraphInstance
         _ => false,
     };
 
-    private static int FindState(IReadOnlyList<AnimationStateDef> states, string name)
+    // ---- The second pass: the pose --------------------------------------------------------------------------------------------------
+
+    private AnimationPose Spare()
     {
-        for (int i = 0; i < states.Count; i++)
+        if (_spareUsed == _spare.Count)
         {
-            if (string.Equals(states[i].Name, name, StringComparison.Ordinal))
-            {
-                return i;
-            }
+            _spare.Add(AnimationPose.FromRestPose(_skin!));
         }
 
-        return -1;
+        return _spare[_spareUsed++];
     }
 
-    private static AnimationClipData? FindClip(IReadOnlyList<AnimationClipData> clips, string name)
+    private void Pose(int index, AnimationPose pose)
     {
-        if (string.IsNullOrEmpty(name))
+        if (index < 0)
         {
-            return null;
+            pose.ResetToRestPose(_skin!);
+            return;
         }
 
-        for (int i = 0; i < clips.Count; i++)
+        Node node = _nodes[index];
+        switch (node.Kind)
         {
-            if (string.Equals(clips[i].Name, name, StringComparison.Ordinal))
-            {
-                return clips[i];
-            }
-        }
+            case NodeKind.Clip:
+                Pose(node.Play!, pose);
+                break;
 
-        return null;
+            case NodeKind.StateMachine:
+                Pose(node.Machine!, pose);
+                break;
+
+            case NodeKind.Lerp or NodeKind.Blend1D or NodeKind.Layer:
+                if (node.Mix <= 0f || (node.A < 0 && node.B < 0))
+                {
+                    Pose(node.A, pose);
+                }
+                else if (node.Mix >= 1f && (node.Mask is null || node.A < 0))
+                {
+                    Pose(node.B, pose);
+                }
+                else
+                {
+                    Pose(node.A, pose);
+                    AnimationPose other = Spare();
+                    Pose(node.B, other);
+                    PoseBlender.Blend(pose, other, node.Mix, pose, node.Mask, RootJointIndex);
+                    _spareUsed--;
+                }
+
+                break;
+
+            default:
+                pose.ResetToRestPose(_skin!);
+                break;
+        }
     }
+
+    private void Pose(Machine machine, AnimationPose pose)
+    {
+        if (machine.Active < 0)
+        {
+            pose.ResetToRestPose(_skin!);
+            return;
+        }
+
+        Pose(machine.States[machine.Active], pose);
+        if (machine.Fade is not { } fade)
+        {
+            return;
+        }
+
+        float share = Shape(fade.Curve, machine.Elapsed / fade.Duration);
+        if (machine.Leaving < 0)
+        {
+            PoseBlender.Blend(machine.Frozen!, pose, share, pose);
+            return;
+        }
+
+        AnimationPose leaving = Spare();
+        Pose(machine.States[machine.Leaving], leaving);
+        PoseBlender.Blend(leaving, pose, share, pose);
+        _spareUsed--;
+    }
+
+    private static float Shape(TransitionCurve curve, float x) => curve switch
+    {
+        TransitionCurve.Smooth => x * x * (3f - (2f * x)),
+        TransitionCurve.EaseIn => x * x,
+        TransitionCurve.EaseOut => x * (2f - x),
+        _ => x,
+    };
+
+    // The pose of a clip that played from one place to another. With root motion the root stays where the clip starts and what it moved by goes with the pose, whole loops included.
+    private void Pose(Play play, AnimationPose pose)
+    {
+        SkinData skin = _skin!;
+        if (play.Def.Graph >= 0)
+        {
+            Pose(play.Def.Graph, pose);
+            return;
+        }
+
+        if (play.Clip is not { } clip)
+        {
+            pose.ResetToRestPose(skin);
+            return;
+        }
+
+        AnimationSampler.Sample(clip, skin, TimeAt(play, play.Position, clip), pose, play.Def.Loop);
+        if (HasRoot(skin))
+        {
+            Vector3 start = AnimationSampler.SampleTranslation(clip, skin, RootJointIndex, 0f);
+            pose.RootTravel = pose.Translations[RootJointIndex] - AnimationSampler.SampleTranslation(clip, skin, RootJointIndex, TimeAt(play, play.Previous, clip));
+            if (play.Def.Loop && clip.Duration > 0f)
+            {
+                float loops = (float)(Math.Floor(play.Position) - Math.Floor(play.Previous));
+                pose.RootTravel += loops * (AnimationSampler.SampleTranslation(clip, skin, RootJointIndex, clip.Duration) - start);
+            }
+
+            pose.Translations[RootJointIndex] = start;
+        }
+    }
+
+    private static float TimeAt(Play play, double position, AnimationClipData clip) => (float)((play.Def.Loop ? position - Math.Floor(position) : position) * clip.Duration);
 }

@@ -1,400 +1,376 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Weft.Content.Assets;
-using Weft.Content.FileSystem;
 using Weft.Content.Graphs;
 
 namespace Weft.Content.Animation;
 
-/// <summary>Comparison operator for a state-machine transition condition.</summary>
-public enum TransitionCompare : byte
-{
-    /// <summary>Parameter &gt; Value.</summary>
-    Greater = 0,
-
-    /// <summary>Parameter &gt;= Value.</summary>
-    GreaterOrEqual = 1,
-
-    /// <summary>Parameter &lt; Value.</summary>
-    Less = 2,
-
-    /// <summary>Parameter &lt;= Value.</summary>
-    LessOrEqual = 3,
-
-    /// <summary>Parameter == Value (within 1e-4).</summary>
-    Equal = 4,
-
-    /// <summary>Parameter != Value.</summary>
-    NotEqual = 5,
-}
-
-/// <summary>One state inside a <c>state.machine</c> node.</summary>
-/// <param name="Name">The state's name.</param>
-/// <param name="ClipName">The clip it plays: the name of one of the model's, or one of another file, <c>res://anims/walk.glb#Walk</c>.</param>
-/// <param name="Loop">Whether the clip starts again at its end.</param>
-/// <param name="Speed">The clip's speed.</param>
-public sealed record AnimationStateDef(string Name, string ClipName, bool Loop, float Speed);
-
-/// <summary>One transition rule inside a <c>state.machine</c> node.</summary>
-public sealed record AnimationTransitionDef(
-    string FromState,
-    string ToState,
-    string ParamName,
-    TransitionCompare Compare,
-    float Value,
-    float Duration);
-
-/// <summary>An animation event triggered when a clip crosses <see cref="Time"/> seconds.</summary>
-public sealed record AnimationEventDef(string ClipName, float Time, string EventName);
-
-/// <summary>A topologically sorted node inside a <see cref="CompiledAnimationGraph"/>.</summary>
-public sealed record CompiledAnimNode(
-    string Id,
-    string Type,
-    int[] InputNodeIndices,
-    IReadOnlyDictionary<string, string> Properties,
-    float[] Thresholds,
-    IReadOnlyList<AnimationStateDef> States,
-    IReadOnlyList<AnimationTransitionDef> Transitions,
-    IReadOnlyList<AnimationEventDef> Events);
-
-/// <summary>Compiled, topologically sorted animation graph ready for runtime evaluation.</summary>
-public sealed class CompiledAnimationGraph(IReadOnlyList<CompiledAnimNode> nodes, int outputNodeIndex)
-{
-    /// <summary>Topologically sorted reachable nodes (dependencies before consumers).</summary>
-    public IReadOnlyList<CompiledAnimNode> Nodes { get; } = nodes;
-
-    /// <summary>Index of the <c>output.pose</c> node in <see cref="Nodes"/>.</summary>
-    public int OutputNodeIndex { get; } = outputNodeIndex;
-}
-
-/// <summary>Result of compiling an animation <see cref="GraphDocument"/>.</summary>
-public sealed class AnimationGraphCompileResult(CompiledAnimationGraph? graph, IReadOnlyList<string> diagnostics)
-{
-    /// <summary>Compiled graph, or <c>null</c> if compilation failed.</summary>
-    public CompiledAnimationGraph? Graph { get; } = graph;
-
-    /// <summary>Validation errors and warnings.</summary>
-    public IReadOnlyList<string> Diagnostics { get; } = diagnostics;
-
-    /// <summary>True when compilation succeeded with no errors.</summary>
-    public bool Success => Graph is not null && Diagnostics.Count == 0;
-}
-
-/// <summary>Compiles a <see cref="GraphDocument"/> of kind <c>"animation"</c> into a <see cref="CompiledAnimationGraph"/>.</summary>
+/// <summary>Compiles an animation graph (<see cref="GraphDocument"/>, <c>.wagh</c>) into a <see cref="CompiledAnimationGraph"/>, all its levels into one list of nodes, and says what is wrong with it and where.</summary>
 public static class AnimationGraphCompiler
 {
-    /// <summary>Validates and compiles <paramref name="document"/>.</summary>
+    /// <summary>How long a chain of nodes that feed each other may be, through the graphs inside nodes too.</summary>
+    public const int MaxChain = 256;
+
+    private sealed class Work(IReadOnlyDictionary<string, int> parameterIndices, IReadOnlyList<AnimationParameterDef> parameters, bool strict)
+    {
+        public readonly List<CompiledAnimNode> Nodes = [];
+        public readonly List<int> Depths = [];
+        public readonly List<AnimationGraphProblem> Problems = [];
+        public readonly IReadOnlyDictionary<string, int> ParameterIndices = parameterIndices;
+        public readonly IReadOnlyList<AnimationParameterDef> Parameters = parameters;
+
+        /// <summary>Whether a text that should be a number and is not is a problem: version 1 took the usual value.</summary>
+        public readonly bool Strict = strict;
+
+        public int Add(CompiledAnimNode node, int depth)
+        {
+            Nodes.Add(node);
+            Depths.Add(depth);
+            return Nodes.Count - 1;
+        }
+
+        public int DepthOf(int node) => node < 0 ? 0 : Depths[node];
+    }
+
+    /// <summary>Validates and compiles <paramref name="document"/>, of any version.</summary>
     public static AnimationGraphCompileResult Compile(GraphDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        var diagnostics = new List<string>();
-
         if (document.Format != AssetFormats.AnimationGraph)
         {
-            diagnostics.Add($"Expected an animation graph ({AssetFormats.AnimationGraph.Extension}), got {document.Format.Label.ToLowerInvariant()} ({document.Format.Extension}).");
-            return new AnimationGraphCompileResult(null, diagnostics);
+            return new AnimationGraphCompileResult(null, [new AnimationGraphProblem("", $"Expected an animation graph ({AssetFormats.AnimationGraph.Extension}), got {document.Format.Label.ToLowerInvariant()} ({document.Format.Extension}).")]);
         }
 
-        if (document.HasCycle())
-        {
-            diagnostics.Add("Animation graph contains a cycle.");
-            return new AnimationGraphCompileResult(null, diagnostics);
-        }
+        var problems = new List<AnimationGraphProblem>();
+        bool strict = document.Version >= AnimationGraphUpgrade.Current;
+        var texts = new List<AnimationGraphProblem>();
+        document = AnimationGraphUpgrade.Upgrade(document, texts);
 
-        GraphNode? outputNode = null;
-        foreach (GraphNode node in document.Nodes)
+        var parameters = new List<AnimationParameterDef>(document.Parameters.Count);
+        var indices = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (GraphParameter parameter in document.Parameters)
         {
-            if (node.Type == "output.pose")
+            float value = 0f;
+            if (parameter.Value.Length > 0 && !TryValue(parameter.Value, out value) && strict)
             {
-                if (outputNode is not null)
-                {
-                    diagnostics.Add("Animation graph must have exactly one 'output.pose' node.");
-                    return new AnimationGraphCompileResult(null, diagnostics);
-                }
-
-                outputNode = node;
+                problems.Add(new AnimationGraphProblem("", $"The parameter '{parameter.Name}' starts as '{parameter.Value}', which is not a number, true or false."));
             }
+
+            if (!indices.TryAdd(parameter.Name, parameters.Count))
+            {
+                problems.Add(new AnimationGraphProblem("", $"The parameter '{parameter.Name}' is there twice."));
+                continue;
+            }
+
+            parameters.Add(new AnimationParameterDef(parameter.Name, parameter.Type, AnimationParameterDef.Fit(parameter.Type, parameter.Type == GraphParameterType.Trigger ? 0f : value)));
         }
 
-        if (outputNode is null)
+        var work = new Work(indices, parameters, strict);
+        work.Problems.AddRange(problems);
+        int source = Body(work, document, "", out bool complete);
+        work.Problems.AddRange(texts.Where(problem => work.Nodes.Exists(node => node.Id == problem.Node))); // of the nodes that show, as version 1 did
+        if (!complete || work.Problems.Count > 0)
         {
-            diagnostics.Add("Animation graph is missing an 'output.pose' node.");
-            return new AnimationGraphCompileResult(null, diagnostics);
+            return new AnimationGraphCompileResult(null, work.Problems);
         }
 
-        var incoming = new Dictionary<(string NodeId, string PinName), string>();
-        foreach (GraphLink link in document.Links)
+        int output = work.Add(new CompiledAnimNode("", AnimationGraphRegistry.Output, [source]), 0);
+        return new AnimationGraphCompileResult(new CompiledAnimationGraph(work.Nodes, output, parameters), []);
+    }
+
+    /// <summary>Reads what a parameter or a condition is written as: a number, <c>true</c> (1) or <c>false</c> (0).</summary>
+    public static bool TryValue(string text, out float value)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        string trimmed = text.Trim();
+        if (trimmed is "true" or "false")
+        {
+            value = trimmed == "true" ? 1f : 0f;
+            return true;
+        }
+
+        return float.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && float.IsFinite(value);
+    }
+
+    // A graph that ends in a Pose Output: gives the node that is linked to it, or -1.
+    private static int Body(Work work, GraphDocument body, string path, out bool complete)
+    {
+        complete = false;
+        string where = path.Length == 0 ? "Animation graph" : "The graph inside";
+        if (body.HasCycle())
+        {
+            work.Problems.Add(new AnimationGraphProblem(path, $"{where} contains a cycle."));
+            return -1;
+        }
+
+        GraphNode[] outputs = [.. body.Nodes.Where(static node => node.Type == AnimationGraphRegistry.Output)];
+        if (outputs.Length != 1)
+        {
+            work.Problems.Add(outputs.Length == 0
+                ? new AnimationGraphProblem(path, $"{where} is missing an '{AnimationGraphRegistry.Output}' node.")
+                : new AnimationGraphProblem(Join(path, outputs[1].Id), $"{where} must have exactly one '{AnimationGraphRegistry.Output}' node."));
+            return -1;
+        }
+
+        var incoming = new Dictionary<(string Node, string Pin), string>();
+        foreach (GraphLink link in body.Links)
         {
             incoming[(link.ToNode, link.ToPin)] = link.FromNode;
         }
 
-        var order = new List<GraphNode>();
-        var visited = new HashSet<string>(StringComparer.Ordinal);
-        void Visit(GraphNode node)
+        var done = new Dictionary<string, int>(StringComparer.Ordinal);
+        int Visit(string id, int chain)
         {
-            if (!visited.Add(node.Id))
+            if (done.TryGetValue(id, out int known))
             {
-                return;
+                return known;
             }
 
-            foreach (GraphPin pin in node.Pins)
+            GraphNode? node = body.FindNode(id);
+            if (node is null || chain > MaxChain)
             {
-                if (pin.Direction == GraphPinDirection.In
-                    && incoming.TryGetValue((node.Id, pin.Name), out string? fromId)
-                    && document.FindNode(fromId) is { } fromNode)
+                if (node is not null)
                 {
-                    Visit(fromNode);
+                    work.Problems.Add(new AnimationGraphProblem(Join(path, id), $"There are more than {MaxChain} nodes in a row."));
                 }
+
+                return done[id] = -1;
             }
 
-            order.Add(node);
-        }
-
-        Visit(outputNode);
-
-        var indexById = new Dictionary<string, int>(order.Count, StringComparer.Ordinal);
-        for (int i = 0; i < order.Count; i++)
-        {
-            indexById[order[i].Id] = i;
-        }
-
-        var compiled = new List<CompiledAnimNode>(order.Count);
-        for (int i = 0; i < order.Count; i++)
-        {
-            GraphNode node = order[i];
-            if (AnimationGraphRegistry.Find(node.Type) is null)
-            {
-                diagnostics.Add($"Node '{node.Id}' has unknown type '{node.Type}'.");
-                continue;
-            }
-
-            var props = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (GraphProperty p in node.Properties)
-            {
-                props[p.Name] = p.Value;
-            }
-
-            var inputPins = new List<GraphPin>();
+            var inputs = new List<int>();
             foreach (GraphPin pin in node.Pins)
             {
                 if (pin.Direction == GraphPinDirection.In)
                 {
-                    inputPins.Add(pin);
+                    inputs.Add(incoming.TryGetValue((id, pin.Name), out string? from) ? Visit(from, chain + 1) : -1);
                 }
             }
 
-            var inputIndices = new int[inputPins.Count];
-            for (int p = 0; p < inputPins.Count; p++)
-            {
-                inputIndices[p] = incoming.TryGetValue((node.Id, inputPins[p].Name), out string? fromId)
-                    && indexById.TryGetValue(fromId, out int idx)
-                    ? idx
-                    : -1;
-            }
-
-            float[] thresholds = props.TryGetValue("thresholds", out string? threshText)
-                ? ParseThresholds(threshText, node.Id, diagnostics)
-                : [];
-            IReadOnlyList<AnimationStateDef> states = props.TryGetValue("states", out string? statesText)
-                ? ParseStates(statesText, node.Id, diagnostics)
-                : [];
-            IReadOnlyList<AnimationTransitionDef> transitions = props.TryGetValue("transitions", out string? transText)
-                ? ParseTransitions(transText, node.Id, diagnostics)
-                : [];
-            IReadOnlyList<AnimationEventDef> events = props.TryGetValue("events", out string? eventsText)
-                ? ParseEvents(eventsText, node.Id, diagnostics)
-                : [];
-
-            compiled.Add(new CompiledAnimNode(node.Id, node.Type, inputIndices, props, thresholds, states, transitions, events));
+            return done[id] = Node(work, node, Join(path, id), [.. inputs]);
         }
 
-        if (diagnostics.Count > 0)
+        int source = -1;
+        foreach (GraphPin pin in outputs[0].Pins)
         {
-            return new AnimationGraphCompileResult(null, diagnostics);
+            if (pin.Direction == GraphPinDirection.In && incoming.TryGetValue((outputs[0].Id, pin.Name), out string? from))
+            {
+                source = Visit(from, 1);
+                break;
+            }
         }
 
-        return new AnimationGraphCompileResult(new CompiledAnimationGraph(compiled, compiled.Count - 1), diagnostics);
+        complete = true;
+        return source;
     }
 
-    private static float[] ParseThresholds(string text, string nodeId, List<string> diagnostics)
+    private static int Node(Work work, GraphNode node, string path, int[] inputs)
     {
-        if (string.IsNullOrWhiteSpace(text))
+        int depth = 1 + inputs.Select(work.DepthOf).DefaultIfEmpty(0).Max();
+        var compiled = new CompiledAnimNode(path, node.Type, inputs);
+        switch (node.Type)
         {
-            return [];
+            case AnimationGraphRegistry.Clip:
+                compiled = compiled with { Play = Play(work, node, path) };
+                break;
+
+            case AnimationGraphRegistry.Blend or AnimationGraphRegistry.Layer:
+                compiled = compiled with
+                {
+                    Parameter = Parameter(work, node, path),
+                    Weight = Number(work, node, path, "weight", node.Type == AnimationGraphRegistry.Blend ? 0.5f : 1f),
+                    MaskJoint = Text(node, "maskJoint"),
+                };
+                break;
+
+            case AnimationGraphRegistry.Blend1D:
+                compiled = compiled with { Parameter = Parameter(work, node, path), Thresholds = Thresholds(work, Text(node, "thresholds"), path) };
+                break;
+
+            case AnimationGraphRegistry.Machine:
+                compiled = Machine(work, node, path, compiled, ref depth);
+                break;
+
+            default:
+                work.Problems.Add(new AnimationGraphProblem(path, AnimationGraphRegistry.Find(node.Type) is null
+                    ? $"The node has unknown type '{node.Type}'."
+                    : $"A node of the type '{node.Type}' has no place here."));
+                break;
         }
 
+        if (depth > MaxChain)
+        {
+            work.Problems.Add(new AnimationGraphProblem(path, $"There are more than {MaxChain} nodes in a row, with those inside nodes."));
+        }
+
+        return work.Add(compiled, depth);
+    }
+
+    // The clip of a Sample Clip node or of a state and how it plays.
+    private static AnimationStateDef Play(Work work, GraphNode node, string path) =>
+        new(Text(node, "name") is { Length: > 0 } name ? name : node.Id, Text(node, "clip"), !bool.TryParse(Text(node, "loop"), out bool loop) || loop, Number(work, node, path, "speed", 1f))
+        {
+            Id = node.Id,
+            Offset = Number(work, node, path, "offset", 0f),
+            Events = [.. node.Events],
+        };
+
+    private static CompiledAnimNode Machine(Work work, GraphNode node, string path, CompiledAnimNode compiled, ref int depth)
+    {
+        if (node.Inner is not { } inner)
+        {
+            return compiled;
+        }
+
+        var states = new List<AnimationStateDef>();
+        var indices = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (GraphNode state in inner.Nodes)
+        {
+            string statePath = Join(path, state.Id);
+            if (state.Type == AnimationGraphRegistry.AnyState)
+            {
+                indices[state.Id] = AnimationTransitionDef.AnyState;
+                continue;
+            }
+
+            if (state.Type != AnimationGraphRegistry.State)
+            {
+                work.Problems.Add(new AnimationGraphProblem(statePath, $"A state machine holds states, and '{state.Type}' is none."));
+                continue;
+            }
+
+            AnimationStateDef play = Play(work, state, statePath);
+            if (state.Inner is { } graph)
+            {
+                play = play with { ClipName = "", Graph = Body(work, graph, statePath, out _) };
+                depth = Math.Max(depth, 1 + work.DepthOf(play.Graph));
+                if (play.Events.Any(static e => e.Moment == GraphEventMoment.Time))
+                {
+                    work.Problems.Add(new AnimationGraphProblem(statePath, "An event at a time needs a clip: put it on the clip in the graph of the state."));
+                }
+            }
+            else if (play.ClipName.Length == 0)
+            {
+                work.Problems.Add(new AnimationGraphProblem(statePath, $"The state '{play.Name}' has neither a clip nor a graph."));
+            }
+
+            indices[state.Id] = states.Count;
+            states.Add(play);
+        }
+
+        var transitions = new List<AnimationTransitionDef>();
+        for (int i = 0; i < inner.Transitions.Count; i++)
+        {
+            GraphTransition transition = inner.Transitions[i];
+            void Problem(string message) => work.Problems.Add(new AnimationGraphProblem(path, $"The transition {transition.From} -> {transition.To} {message}") { Transition = i });
+            if (!indices.TryGetValue(transition.From, out int from) || !indices.TryGetValue(transition.To, out int to) || to < 0)
+            {
+                Problem("is not to a state.");
+                continue;
+            }
+
+            if (transition.Conditions.Count == 0 && transition.Exit is null)
+            {
+                Problem("has no condition and does not wait for the state to have played: it would begin at once.");
+            }
+
+            var conditions = new List<AnimationConditionDef>(transition.Conditions.Count);
+            foreach (GraphCondition condition in transition.Conditions)
+            {
+                if (!work.ParameterIndices.TryGetValue(condition.Parameter, out int parameter))
+                {
+                    Problem($"looks at '{condition.Parameter}', which is no parameter of the graph.");
+                }
+                else if (!TryValue(condition.Value, out float value))
+                {
+                    Problem($"compares '{condition.Parameter}' to '{condition.Value}', which is not a number, true or false.");
+                }
+                else if (work.Parameters[parameter].Type == GraphParameterType.Trigger && (condition.Compare != TransitionCompare.Equal || value != 1f))
+                {
+                    Problem($"compares the trigger '{condition.Parameter}': a trigger is set or not.");
+                }
+                else
+                {
+                    conditions.Add(new AnimationConditionDef(parameter, condition.Compare, value));
+                }
+            }
+
+            transitions.Add(new AnimationTransitionDef(from, to)
+            {
+                Conditions = conditions,
+                Duration = transition.Duration,
+                Curve = transition.Curve,
+                Exit = transition.Exit,
+                Interrupt = transition.Interrupt,
+            });
+        }
+
+        string first = Text(node, "default");
+        int start = 0;
+        if (first.Length > 0 && (!indices.TryGetValue(first, out start) || start < 0))
+        {
+            work.Problems.Add(new AnimationGraphProblem(path, $"The state machine starts in '{first}', which is no state of it."));
+        }
+
+        return compiled with { States = states, Transitions = transitions, DefaultState = Math.Max(0, start) };
+    }
+
+    private static string Join(string path, string id) => path.Length == 0 ? id : $"{path}/{id}";
+
+    private static string Text(GraphNode node, string name) => node.FindProperty(name)?.Value ?? "";
+
+    private static float Number(Work work, GraphNode node, string path, string name, float usual)
+    {
+        string text = Text(node, name);
+        if (float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float value) && float.IsFinite(value))
+        {
+            return value;
+        }
+
+        if (text.Length > 0 && work.Strict)
+        {
+            work.Problems.Add(new AnimationGraphProblem(path, $"'{text}' in {name} is not a number."));
+        }
+
+        return usual;
+    }
+
+    // The parameter that a blend follows, or -1.
+    private static int Parameter(Work work, GraphNode node, string path)
+    {
+        string name = Text(node, "param");
+        if (name.Length == 0)
+        {
+            return -1;
+        }
+
+        if (!work.ParameterIndices.TryGetValue(name, out int index))
+        {
+            work.Problems.Add(new AnimationGraphProblem(path, $"'{name}' is no parameter of the graph."));
+            return -1;
+        }
+
+        if (work.Parameters[index].Type == GraphParameterType.Trigger)
+        {
+            work.Problems.Add(new AnimationGraphProblem(path, $"A blend cannot follow '{name}', which is a trigger."));
+        }
+
+        return index;
+    }
+
+    private static float[] Thresholds(Work work, string text, string path)
+    {
         string[] parts = text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         var result = new float[parts.Length];
         for (int i = 0; i < parts.Length; i++)
         {
             if (!float.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out result[i]))
             {
-                diagnostics.Add($"Node '{nodeId}': invalid threshold '{parts[i]}'.");
+                work.Problems.Add(new AnimationGraphProblem(path, $"invalid threshold '{parts[i]}'."));
             }
         }
 
         return result;
-    }
-
-    private static List<AnimationStateDef> ParseStates(string text, string nodeId, List<string> diagnostics)
-    {
-        var list = new List<AnimationStateDef>();
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return list;
-        }
-
-        foreach (string raw in text.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-        {
-            string[] parts = SplitState(raw);
-            if (parts.Length < 2 || string.IsNullOrEmpty(parts[0]) || string.IsNullOrEmpty(parts[1]))
-            {
-                diagnostics.Add($"Node '{nodeId}': invalid state '{raw}' (expected 'name:clip[:loop[:speed]]').");
-                continue;
-            }
-
-            bool loop = parts.Length < 3 || !bool.TryParse(parts[2], out bool parsedLoop) || parsedLoop;
-            float speed = 1f;
-            if (parts.Length >= 4 && !float.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out speed))
-            {
-                diagnostics.Add($"Node '{nodeId}': invalid speed in state '{raw}'.");
-                continue;
-            }
-
-            list.Add(new AnimationStateDef(parts[0], parts[1], loop, speed));
-        }
-
-        return list;
-    }
-
-    // name:clip[:loop[:speed]]. A clip of another file (res://anims/walk.glb#Walk) has a colon of its own, and may have more: what follows it is taken off the end.
-    private static string[] SplitState(string raw)
-    {
-        string[] parts = raw.Split(':', StringSplitOptions.TrimEntries);
-        if (parts.Length < 3 || !VfsPath.IsVirtual(raw[(raw.IndexOf(':') + 1)..].Trim()))
-        {
-            return parts;
-        }
-
-        int options = bool.TryParse(parts[^1], out _) ? 1 : bool.TryParse(parts[^2], out _) ? 2 : 0;
-        string clip = raw[(raw.IndexOf(':') + 1)..];
-        for (int i = 0; i < options; i++)
-        {
-            clip = clip[..clip.LastIndexOf(':')];
-        }
-
-        return [parts[0], clip.Trim(), .. parts[^options..]];
-    }
-
-    private static List<AnimationTransitionDef> ParseTransitions(string text, string nodeId, List<string> diagnostics)
-    {
-        var list = new List<AnimationTransitionDef>();
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return list;
-        }
-
-        foreach (string raw in text.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-        {
-            int arrow = raw.IndexOf("->", StringComparison.Ordinal);
-            int colon = arrow >= 0 ? raw.IndexOf(':', arrow + 2) : -1;
-            if (arrow <= 0 || colon <= arrow + 2)
-            {
-                diagnostics.Add($"Node '{nodeId}': invalid transition '{raw}' (expected 'from->to:param op value[:duration]').");
-                continue;
-            }
-
-            string from = raw[..arrow].Trim();
-            string to = raw[(arrow + 2)..colon].Trim();
-            string rest = raw[(colon + 1)..].Trim();
-
-            float duration = 0.2f;
-            int durColon = rest.LastIndexOf(':');
-            if (durColon > 0)
-            {
-                if (!float.TryParse(rest[(durColon + 1)..].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out duration))
-                {
-                    diagnostics.Add($"Node '{nodeId}': invalid duration in transition '{raw}'.");
-                    continue;
-                }
-
-                rest = rest[..durColon].Trim();
-            }
-
-            if (!TryParseCondition(rest, out string param, out TransitionCompare cmp, out float value))
-            {
-                diagnostics.Add($"Node '{nodeId}': invalid condition '{rest}' in transition '{raw}'.");
-                continue;
-            }
-
-            list.Add(new AnimationTransitionDef(from, to, param, cmp, value, MathF.Max(duration, 0f)));
-        }
-
-        return list;
-    }
-
-    private static bool TryParseCondition(string expr, out string param, out TransitionCompare cmp, out float value)
-    {
-        param = string.Empty;
-        cmp = TransitionCompare.Greater;
-        value = 0f;
-
-        (string Op, TransitionCompare Kind)[] ops =
-        [
-            (">=", TransitionCompare.GreaterOrEqual),
-            ("<=", TransitionCompare.LessOrEqual),
-            ("==", TransitionCompare.Equal),
-            ("!=", TransitionCompare.NotEqual),
-            (">", TransitionCompare.Greater),
-            ("<", TransitionCompare.Less),
-        ];
-
-        foreach ((string op, TransitionCompare kind) in ops)
-        {
-            int idx = expr.IndexOf(op, StringComparison.Ordinal);
-            if (idx > 0)
-            {
-                param = expr[..idx].Trim();
-                cmp = kind;
-                return float.TryParse(expr[(idx + op.Length)..].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
-            }
-        }
-
-        return false;
-    }
-
-    private static List<AnimationEventDef> ParseEvents(string text, string nodeId, List<string> diagnostics)
-    {
-        var list = new List<AnimationEventDef>();
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return list;
-        }
-
-        foreach (string raw in text.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-        {
-            int at = VfsPath.IsVirtual(raw) ? raw.LastIndexOf('@') : raw.IndexOf('@'); // a path may have one
-            int colon = at > 0 ? raw.IndexOf(':', at + 1) : -1;
-            if (at <= 0 || colon <= at + 1 || colon >= raw.Length - 1)
-            {
-                diagnostics.Add($"Node '{nodeId}': invalid event '{raw}' (expected 'clip@time:eventName').");
-                continue;
-            }
-
-            string clip = raw[..at].Trim();
-            string timeStr = raw[(at + 1)..colon].Trim();
-            string evtName = raw[(colon + 1)..].Trim();
-            if (!float.TryParse(timeStr, NumberStyles.Float, CultureInfo.InvariantCulture, out float time) || time < 0f)
-            {
-                diagnostics.Add($"Node '{nodeId}': invalid time in event '{raw}'.");
-                continue;
-            }
-
-            list.Add(new AnimationEventDef(clip, time, evtName));
-        }
-
-        return list;
     }
 }

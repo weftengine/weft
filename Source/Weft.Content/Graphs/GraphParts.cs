@@ -204,7 +204,7 @@ public enum TransitionInterrupt : byte
     /// <summary>Those of the state it leaves.</summary>
     Source = 2,
 
-    /// <summary>Those of both; the state it goes to is looked at first.</summary>
+    /// <summary>Those of both.</summary>
     Both = Target | Source,
 }
 

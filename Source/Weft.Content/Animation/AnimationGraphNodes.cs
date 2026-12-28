@@ -27,6 +27,30 @@ public sealed record AnimationNodeDef(
 /// <summary>Registry of built-in animation graph node types (<c>.wagh</c> files).</summary>
 public static class AnimationGraphRegistry
 {
+    /// <summary>The node that gives a graph its pose.</summary>
+    public const string Output = "output.pose";
+
+    /// <summary>A node that plays a clip.</summary>
+    public const string Clip = "clip.sample";
+
+    /// <summary>A blend of two poses.</summary>
+    public const string Blend = "blend.lerp";
+
+    /// <summary>A blend of poses along one parameter.</summary>
+    public const string Blend1D = "blend.1d";
+
+    /// <summary>A pose over another, for the whole body or a part.</summary>
+    public const string Layer = "blend.additive";
+
+    /// <summary>A state machine: the graph inside the node holds its <see cref="State"/> nodes and the transitions between them.</summary>
+    public const string Machine = "state.machine";
+
+    /// <summary>A state, in the graph of a <see cref="Machine"/>. It plays a clip, or the graph inside the node.</summary>
+    public const string State = "state";
+
+    /// <summary>Whatever state is played, in the graph of a <see cref="Machine"/>: where transitions start that do not mind.</summary>
+    public const string AnyState = "state.any";
+
     private static readonly Dictionary<string, string> EmptyProps = new();
 
     /// <summary>All registered animation node definitions.</summary>
@@ -43,7 +67,7 @@ public static class AnimationGraphRegistry
             "Sample Clip",
             "Clips",
             [new("out", GraphPinDirection.Out)],
-            new Dictionary<string, string> { ["clip"] = "", ["loop"] = "true", ["speed"] = "1" }),
+            new Dictionary<string, string> { ["clip"] = "", ["loop"] = "true", ["speed"] = "1", ["offset"] = "0" }),
         new(
             "blend.lerp",
             "Blend",
@@ -73,30 +97,35 @@ public static class AnimationGraphRegistry
             "State Machine",
             "Flow",
             [new("out", GraphPinDirection.Out)],
-            new Dictionary<string, string>
-            {
-                ["defaultState"] = "Idle",
-                ["states"] = "Idle:Idle:true:1",
-                ["transitions"] = "",
-                ["events"] = "",
-            }),
+            new Dictionary<string, string> { ["default"] = FirstState }),
     ];
 
+    /// <summary>The nodes of the graph inside a state machine: they have no pins, transitions go between them.</summary>
+    public static IReadOnlyList<AnimationNodeDef> MachineNodes { get; } =
+    [
+        new(State, "State", "Flow", [], new Dictionary<string, string> { ["name"] = "State", ["clip"] = "", ["loop"] = "true", ["speed"] = "1", ["offset"] = "0" }),
+        new(AnyState, "Any State", "Flow", [], EmptyProps),
+    ];
+
+    private const string FirstState = "s1";
+
     /// <summary>Finds the node definition for <paramref name="type"/>, or <c>null</c>.</summary>
-    public static AnimationNodeDef? Find(string type)
+    public static AnimationNodeDef? Find(string type) => Find(All, type) ?? Find(MachineNodes, type);
+
+    private static AnimationNodeDef? Find(IReadOnlyList<AnimationNodeDef> nodes, string type)
     {
-        for (int i = 0; i < All.Count; i++)
+        for (int i = 0; i < nodes.Count; i++)
         {
-            if (All[i].Type == type)
+            if (nodes[i].Type == type)
             {
-                return All[i];
+                return nodes[i];
             }
         }
 
         return null;
     }
 
-    /// <summary>Creates a <see cref="GraphNode"/> with default pins and properties for <paramref name="type"/>.</summary>
+    /// <summary>Creates a <see cref="GraphNode"/> with default pins and properties for <paramref name="type"/>; a state machine has a first state.</summary>
     public static GraphNode CreateNode(string id, string type, float x, float y)
     {
         AnimationNodeDef? def = Find(type);
@@ -115,7 +144,10 @@ public static class AnimationGraphRegistry
             }
         }
 
-        return new GraphNode(id, type, x, y, pins, props);
+        return new GraphNode(id, type, x, y, pins, props)
+        {
+            Inner = type == Machine ? new GraphDocument { Format = AssetFormats.AnimationGraph, Version = AssetFormats.AnimationGraph.Version, Nodes = [CreateNode(FirstState, State, 0f, 0f)] } : null,
+        };
     }
 
     /// <summary>Creates a default animation graph with the given <paramref name="uid"/>, sampling <paramref name="defaultClip"/> into <c>output.pose</c>.</summary>

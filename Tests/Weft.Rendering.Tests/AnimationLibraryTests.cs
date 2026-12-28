@@ -316,7 +316,8 @@ public sealed class AnimationLibraryTests : IDisposable, ILogSink
         WriteGraph("state", "state.machine", ("states", states));
         AnimationGraphCompileResult result = AnimationGraphCompiler.Compile(GraphDocument.Load(_files, "res://state.wagh"));
         Assert.True(result.Success, string.Join(" ", result.Diagnostics));
-        Assert.Equal(new AnimationStateDef("A", clip, loop, speed), result.Graph!.Nodes[0].States[0]);
+        AnimationStateDef state = result.Graph!.Nodes[0].States[0];
+        Assert.Equal(("A", clip, loop, speed), (state.Name, state.ClipName, state.Loop, state.Speed));
     }
 
     [Fact]
