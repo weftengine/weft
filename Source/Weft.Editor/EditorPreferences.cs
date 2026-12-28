@@ -7,6 +7,7 @@ using System.Text;
 using Weft.Content.FileSystem;
 using Weft.Content.Xml;
 using Weft.Core.Logging;
+using Weft.Editor.Assets;
 using Weft.Editor.Editing;
 using Weft.Editor.Input;
 using Weft.Editor.Themes;
@@ -93,6 +94,18 @@ public sealed class EditorPreferences
     /// <summary>Whether the node graph editors draw their minimap (off by default: it covers nodes).</summary>
     public const string GraphMinimapKey = "editor.graph.minimap";
 
+    /// <summary>Whether the Assets panel shows pictures or a list.</summary>
+    public const string AssetViewKey = "editor.assets.view";
+
+    /// <summary>The size of the pictures of the Assets panel, in points.</summary>
+    public const string AssetTileKey = "editor.assets.tile";
+
+    /// <summary>What the files of the Assets panel are ordered by.</summary>
+    public const string AssetSortKey = "editor.assets.sort";
+
+    /// <summary>Whether that order is reversed.</summary>
+    public const string AssetDescendingKey = "editor.assets.descending";
+
     /// <summary>The scale of the interface, 1 being normal.</summary>
     public const string UiScaleKey = "editor.ui.scale";
 
@@ -113,6 +126,8 @@ public sealed class EditorPreferences
     private static readonly string[] ColliderModes = ["off", "selected", "all"];
     private static readonly string[] NavigationModes = ["off", "selected", "all"];
     private static readonly string[] EffectModes = ["off", "selected", "all"];
+    private static readonly string[] AssetViews = ["grid", "list"];             // in the order of BrowserView
+    private static readonly string[] AssetSorts = ["name", "kind", "size", "date"]; // in the order of BrowserSort
 
     private readonly SettingsStore _store;
     private readonly List<string> _problems = [];
@@ -264,6 +279,10 @@ public sealed class EditorPreferences
         _store.Define(SettingDef.OfNumber(DebugPortKey, 4711, min: 1, max: 65535, help: "The port the Luau debugger listens on while a game plays (Debug > Luau debugger)."));
         _store.Define(SettingDef.OfBool(DebugWaitKey, false, help: "Play waits for a debugger to attach before the game's scripts start."));
         _store.Define(SettingDef.OfBool(GraphMinimapKey, false, help: "Draws a minimap in the node graph editors."));
+        _store.Define(SettingDef.OfChoice(AssetViewKey, "grid", AssetViews));
+        _store.Define(SettingDef.OfNumber(AssetTileKey, 96, min: AssetBrowserModel.MinTile, max: AssetBrowserModel.MaxTile));
+        _store.Define(SettingDef.OfChoice(AssetSortKey, "name", AssetSorts));
+        _store.Define(SettingDef.OfBool(AssetDescendingKey, false));
         _store.Define(SettingDef.OfNumber(UiScaleKey, 1, min: 0.5, max: 3, help: "The scale of the interface."));
         _store.Define(SettingDef.OfString(ThemeKey, ThemePreset.Dark.Name, help: "The editor's colors: Dark, Slate or Light."));
         _store.Define(SettingDef.OfString(AccentKey, ThemePreset.DefaultAccent.ToHex(), help: "The accent color, as #RRGGBB."));
@@ -426,6 +445,24 @@ public sealed class EditorPreferences
     /// Stores a single-precision value without disturbing the double the store holds: a value that is the same as a float is left alone (0.1f is not the double 0.1, and must not be written as a difference from the
     /// default), and a new one is stored as the shortest decimal that reads back as the float (0.1, not 0.10000000149).
     /// </summary>
+    /// <summary>Gives the Assets panel of a project the look that was saved (when the project opens).</summary>
+    internal void ApplyTo(AssetBrowserModel browser)
+    {
+        browser.View = (BrowserView)Array.IndexOf(AssetViews, _store.GetString(AssetViewKey));
+        browser.TileSize = (float)_store.GetNumber(AssetTileKey);
+        browser.Sort = (BrowserSort)Array.IndexOf(AssetSorts, _store.GetString(AssetSortKey));
+        browser.Descending = _store.GetBool(AssetDescendingKey);
+    }
+
+    /// <summary>Keeps how the Assets panel looks now (called every frame, like the one of the gizmo settings).</summary>
+    internal void CaptureFrom(AssetBrowserModel browser)
+    {
+        _store.Set(AssetViewKey, Value.String(AssetViews[(int)browser.View]));
+        SetSingle(AssetTileKey, browser.TileSize);
+        _store.Set(AssetSortKey, Value.String(AssetSorts[(int)browser.Sort]));
+        _store.Set(AssetDescendingKey, Value.Bool(browser.Descending));
+    }
+
     private void SetSingle(string key, float value)
     {
         if ((float)_store.GetNumber(key) != value)

@@ -37,6 +37,29 @@ public sealed class AssetBrowserModelTests
     private static string[] Names(AssetBrowserModel browser) => [.. browser.Entries.Select(e => e.Name)];
 
     [Fact]
+    public void ThePanelLooksAsItWasLeftInTheNextRunOfTheEditor()
+    {
+        using var rig = new ProjectRig();
+        AssetBrowserModel browser = Browser(rig);
+        string folder = Path.Combine(rig.Root, "editor");
+        string file = Path.Combine(folder, EditorPreferences.FileName);
+        EditorPreferences first = EditorPreferences.Open(folder);
+        first.CaptureFrom(browser);
+        first.Flush();
+        Assert.False(File.Exists(file));                    // as it is at first: nothing to write
+
+        foreach (BrowserSort sort in Enum.GetValues<BrowserSort>())
+        {
+            (browser.View, browser.TileSize, browser.Sort, browser.Descending) = (BrowserView.List, 72f, sort, true);
+            first.CaptureFrom(browser);
+            first.Flush();
+            (browser.View, browser.TileSize, browser.Sort, browser.Descending) = (BrowserView.Grid, 96f, BrowserSort.Name, false);
+            EditorPreferences.Open(folder).ApplyTo(browser);
+            Assert.Equal((BrowserView.List, 72f, sort, true), (browser.View, browser.TileSize, browser.Sort, browser.Descending));
+        }
+    }
+
+    [Fact]
     public void FoldersComeFirstAndSidecarsAreHidden()
     {
         using var rig = new ProjectRig();

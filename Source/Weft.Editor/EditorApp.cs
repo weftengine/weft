@@ -416,6 +416,7 @@ public static unsafe partial class EditorApp
         {
             if (_context is null)
             {
+                _prefs.ApplyTo(project.Browser);
                 _context = new EditorContext(project, new EditorCamera(), _log, _host) { Preferences = _prefs, Keymap = _keymap, Gizmo = _gizmo, Keys = _keys, Drops = _drops, Icons = _icons };
             }
             else
@@ -525,6 +526,7 @@ public static unsafe partial class EditorApp
                     _prefs.SetLastScene(folder, project.ScenePath);
                 }
 
+                _prefs.CaptureFrom(project.Browser);
                 _prefs.DebugPort = project.Debugging.Port;
                 _prefs.DebugWait = project.Debugging.WaitOnPlay;
             }
@@ -1659,7 +1661,7 @@ public static unsafe partial class EditorApp
 
             if (project is not null && Gui.Modal("Open scene"))
             {
-                var scenes = project.SceneFiles();
+                List<string> scenes = project.SceneFiles();
                 if (scenes.Count == 0)
                 {
                     Ui.Text("There are no .wscn files in the game folder.");
