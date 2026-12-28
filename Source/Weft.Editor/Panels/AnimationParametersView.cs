@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using Weft.Content.Animation;
 using Weft.Content.Graphs;
 using Weft.DevTools;
 using Weft.Editor.Graphs;
 using Weft.Editor.Icons;
 using Weft.Native.CImGui;
+using Weft.Rendering.Animation;
 
 namespace Weft.Editor.Panels;
 
@@ -32,8 +34,8 @@ internal sealed unsafe class AnimationParametersView
         _problem = null;
     }
 
-    /// <summary>Draws the header and, when it is open, the rows.</summary>
-    public void Draw(EditorContext ctx, GraphEditorModel model)
+    /// <summary>Draws the header and, when it is open, the rows. While the graph is tried, <paramref name="playing"/> is what plays it, and the values are those it has now.</summary>
+    public void Draw(EditorContext ctx, GraphEditorModel model, AnimationGraphInstance? playing)
     {
         if (!Ui.CollapsingHeader($"Parameters ({model.Root.Parameters.Count})###parameters"))
         {
@@ -53,7 +55,7 @@ internal sealed unsafe class AnimationParametersView
         for (int i = 0; i < model.Root.Parameters.Count; i++)
         {
             Gui.PushId(i);
-            bool changed = DrawRow(ctx, model, i, room, gap);
+            bool changed = DrawRow(ctx, model, playing, i, room, gap);
             Gui.PopId();
             if (changed)
             {
@@ -94,13 +96,30 @@ internal sealed unsafe class AnimationParametersView
 
         ImGui.EndDisabled();
         Gui.PopId();
+        if (playing is not null)
+        {
+            DrawJoined(model, playing);
+        }
+
         ImGui.Spacing();
+    }
+
+    // The parameters that only the graphs it uses have: there is a value to move all the same.
+    private static void DrawJoined(GraphEditorModel model, AnimationGraphInstance playing)
+    {
+        foreach (AnimationParameterDef parameter in playing.Graph.Parameters.Where(p => model.Root.FindParameter(p.Name) is null))
+        {
+            Gui.PushId(parameter.Name);
+            float width = Gui.BeginField(parameter.Name);
+            DrawLive(playing, parameter.Name, parameter.Type, width);
+            Gui.PopId();
+        }
     }
 
     private int _focus = -1; // the new one, whose name is typed next
 
     // The name, what it holds, what it starts as, and a menu. True when parameters were added, removed or moved.
-    private bool DrawRow(EditorContext ctx, GraphEditorModel model, int index, float room, float gap)
+    private bool DrawRow(EditorContext ctx, GraphEditorModel model, AnimationGraphInstance? playing, int index, float room, float gap)
     {
         GraphParameter parameter = model.Root.Parameters[index];
         string name = _typed is { } typed && typed.Index == index ? typed.Text : parameter.Name;
@@ -138,7 +157,7 @@ internal sealed unsafe class AnimationParametersView
 
         Gui.Tooltip(s_types[type].Says);
         Gui.SameLine(gap);
-        DrawValue(model, index, model.Root.Parameters[index], room * 0.27f);
+        DrawValue(model, playing, index, model.Root.Parameters[index], room * 0.27f);
         ImGui.SameLine(Gui.Available.X + ImGui.GetCursorPosX() - ImGui.GetFrameHeight() - 6f, 0f);
         if (IconUi.IconButton(ctx.Icons, IconId.Settings, "menu", "Move or delete"))
         {
@@ -173,34 +192,57 @@ internal sealed unsafe class AnimationParametersView
     private static string UsesText(GraphEditorModel model, string name) =>
         model.UsesOf(name) is > 0 and var uses ? $"The graph uses it in {Plural.Of(uses, "place")}." : "The graph does not use it yet.";
 
-    private static void DrawValue(GraphEditorModel model, int index, GraphParameter parameter, float width)
+    private static void DrawValue(GraphEditorModel model, AnimationGraphInstance? playing, int index, GraphParameter parameter, float width)
     {
-        _ = AnimationGraphCompiler.TryValue(parameter.Value, out float value);
-        switch (parameter.Type)
+        if (playing is not null)
         {
-            case GraphParameterType.Trigger:
-                break;
-
-            case GraphParameterType.Boolean:
-                bool yes = value != 0f;
-                if (Gui.Checkbox("##value", ref yes))
-                {
-                    _ = model.SetParameterValue(index, yes ? 1f : 0f);
-                }
-
-                Gui.Tooltip("What it is until a script sets it");
-                break;
-
-            default:
-                bool isWhole = parameter.Type == GraphParameterType.Integer;
-                ImGui.SetNextItemWidth(width);
-                if (Gui.DragFloat("##value", ref value, isWhole ? 0.1f : 0.01f, -1e6f, 1e6f, isWhole ? "%.0f" : "%.3g"))
-                {
-                    _ = model.SetParameterValue(index, value, merge: true);
-                }
-
-                Gui.Tooltip("What it is until a script sets it");
-                break;
+            ImGui.EndDisabled(); // nothing of the file is changed
+            DrawLive(playing, parameter.Name, parameter.Type, width);
+            ImGui.BeginDisabled(model.ReadOnly);
+            return;
         }
+
+        _ = AnimationGraphCompiler.TryValue(parameter.Value, out float value);
+        if (parameter.Type != GraphParameterType.Trigger && DrawNumber(parameter.Type, ref value, width))
+        {
+            _ = model.SetParameterValue(index, value, merge: parameter.Type != GraphParameterType.Boolean);
+        }
+
+        Gui.Tooltip("What it is until a script sets it");
+    }
+
+    // What the parameter is in the graph that is tried: the file is left as it is.
+    private static void DrawLive(AnimationGraphInstance playing, string name, GraphParameterType type, float width)
+    {
+        float value = playing.GetParam(name);
+        ImGui.PushStyleColorU32(ImGuiCol.Text, GraphStyle.Good);
+        if (type == GraphParameterType.Trigger)
+        {
+            if (Gui.Button(value != 0f ? "Waits" : "Set", new Vector2(width, 0f)))
+            {
+                _ = playing.SetParam(name, value != 0f ? 0f : 1f);
+            }
+        }
+        else if (DrawNumber(type, ref value, width))
+        {
+            _ = playing.SetParam(name, value);
+        }
+
+        ImGui.PopStyleColor(1);
+        Gui.Tooltip(type == GraphParameterType.Trigger ? "Sets it, as a script does. It waits until a transition uses it." : "What it is now, while you try the graph. What it starts as is shown when you stop.");
+    }
+
+    private static bool DrawNumber(GraphParameterType type, ref float value, float width)
+    {
+        if (type == GraphParameterType.Boolean)
+        {
+            bool yes = value != 0f;
+            bool changed = Gui.Checkbox("##value", ref yes);
+            value = yes ? 1f : 0f;
+            return changed;
+        }
+
+        ImGui.SetNextItemWidth(width);
+        return type == GraphParameterType.Integer ? Gui.DragFloat("##value", ref value, 0.1f, -1e6f, 1e6f, "%.0f") : Gui.DragFloat("##value", ref value, 0.01f, -1e6f, 1e6f, "%.3g");
     }
 }

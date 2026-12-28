@@ -295,6 +295,24 @@ public sealed class AssetCatalog : IDisposable
         return best;
     }
 
+    /// <summary>The first model in the listing's order that has a skeleton and the most of the clips called <paramref name="names"/>, or null when none has any. It reads files: call it from a worker thread.</summary>
+    internal string? CharacterThatPlays(IReadOnlyCollection<string> names, CancellationToken token)
+    {
+        string? best = null;
+        int most = 0;
+        foreach (CatalogEntry model in names.Count > 0 ? Entries("model") : [])
+        {
+            token.ThrowIfCancellationRequested();
+            int shared = _clipIndex.Of(model.Path).Distinct().Count(names.Contains);
+            if (shared > most && _clipIndex.JointsOf(model.Path).Count > 0)
+            {
+                (best, most) = (model.Path, shared);
+            }
+        }
+
+        return best;
+    }
+
     /// <summary>
     /// The model to show the skeleton at <paramref name="path"/> on: the first in the listing's order that names it in its import settings, or else the one that <see cref="CharacterWith"/> finds. It is for a worker thread too.
     /// </summary>

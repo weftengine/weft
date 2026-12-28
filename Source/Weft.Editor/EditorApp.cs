@@ -395,6 +395,8 @@ public static unsafe class EditorApp
             ctx.ClipPreview = null;
             ctx.SkeletonPreview?.Dispose();
             ctx.SkeletonPreview = null;
+            ctx.GraphPreview?.Dispose();
+            ctx.GraphPreview = null;
             ctx.PreviewModels?.Dispose();
             ctx.PreviewModels = null;
             _materialGraph.Close();
@@ -429,6 +431,7 @@ public static unsafe class EditorApp
             _context.Preview = new AssetPreview(project, _thumbnailGpu.Get);
             _context.ClipPreview = new ClipPreview(project, _thumbnailGpu.GetPreview, _thumbnailGpu.Caps);
             _context.SkeletonPreview = new ClipPreview(project, _thumbnailGpu.GetView, _thumbnailGpu.Caps);
+            _context.GraphPreview = new ClipPreview(project, _thumbnailGpu.GetPreview, _thumbnailGpu.Caps);
             _context.RequestExitPrefabStages = targetCount => RequestExitPrefabStages(project, targetCount);
             _context.RequestSaveActiveStage = () => _ = SaveActiveStage(project);
             _context.RequestCreatePrefab = entity => OpenCreatePrefab(project, entity);
@@ -446,6 +449,7 @@ public static unsafe class EditorApp
                 ctx.Preview?.CancelLoads();
                 ctx.ClipPreview?.CancelLoads();
                 ctx.SkeletonPreview?.CancelLoads();
+                ctx.GraphPreview?.CancelLoads();
             };
             project.SessionReplaced += MakeViewport;
             project.Debugging.Port = _prefs.DebugPort;
@@ -812,6 +816,7 @@ public static unsafe class EditorApp
                 ctx.Preview?.Update(frame.Defer);
                 ctx.ClipPreview?.Update(delta, frame.Defer);
                 ctx.SkeletonPreview?.Update(delta, frame.Defer);
+                ctx.GraphPreview?.Update(delta, frame.Defer);
             }
         }
 

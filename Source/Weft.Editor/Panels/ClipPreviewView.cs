@@ -35,7 +35,7 @@ internal static unsafe class ClipPreviewView
         DrawClips(ctx, preview, path);
     }
 
-    private static void DrawPicture(EditorContext ctx, ClipPreview preview, float side)
+    public static void DrawPicture(EditorContext ctx, ClipPreview preview, float side)
     {
         Vector2 at = Gui.CursorScreen;
         var size = new Vector2(side, side);

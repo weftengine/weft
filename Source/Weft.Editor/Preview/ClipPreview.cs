@@ -18,9 +18,17 @@ using Weft.Rendering.Animation;
 
 namespace Weft.Editor.Preview;
 
+/// <summary>Moves a body on by <paramref name="seconds"/> and writes the pose it is in then.</summary>
+/// <param name="skin">The skeleton of the body.</param>
+/// <param name="clips">The clips of the body's file, bound to its skeleton: the same list until the file is read again.</param>
+/// <param name="seconds">How much time has gone by.</param>
+/// <param name="pose">Where the pose goes.</param>
+public delegate void BodyPlayer(SkinData skin, IReadOnlyList<AnimationClipData> clips, float seconds, AnimationPose pose);
+
 /// <summary>
 /// The animation clips of the model file that is selected, played on a model: the file's own when it has a mesh, else the one of the project whose skeleton has the most of the joints the clips move, or the one the person chose.
-/// For a skeleton (<c>.wskl</c>) it is a model that has it, and the clips are those of <see cref="ClipsFrom"/>. The files are read on a worker; the model stays on the GPU (<see cref="IThumbnailGpu.Open"/>) and is drawn again when the pose or the camera changed. Everything but the reading runs on the main thread.
+/// For a skeleton (<c>.wskl</c>) it is a model that has it, and the clips are those of <see cref="ClipsFrom"/>. For an animation graph
+/// (<c>.wagh</c>) it is the model that has the most of the clips the graph names (<see cref="Wanted"/>), and <see cref="Player"/> moves it. The files are read on a worker; the model stays on the GPU (<see cref="IThumbnailGpu.Open"/>) and is drawn again when the pose or the camera changed. Everything but the reading runs on the main thread.
 /// </summary>
 public sealed class ClipPreview : IDisposable
 {
@@ -60,6 +68,9 @@ public sealed class ClipPreview : IDisposable
     private string? _drawProblem;
     private bool _wanted;
     private bool _dirty;
+    private IReadOnlyList<string> _wantedClips = [];
+    private IReadOnlyList<AnimationClipData> _bound = []; // for a graph: the clips of the body, for its joints
+    private float _elapsed;
     private bool _posed; // _world is what was drawn
     private bool _disposed;
 
@@ -125,6 +136,26 @@ public sealed class ClipPreview : IDisposable
             }
         }
     }
+
+    /// <summary>For an animation graph: what moves the body; without it the body stands in the pose its skeleton rests in.</summary>
+    public BodyPlayer? Player { get; set; }
+
+    /// <summary>For an animation graph: the clips it names, those of the model by their names and those of other files by their paths. They say which model is found.</summary>
+    public IReadOnlyList<string> Wanted
+    {
+        get => _wantedClips;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            if (!_wantedClips.SequenceEqual(value))
+            {
+                _wantedClips = value;
+                _stale |= IsGraph && _shown is not { Model: not null }; // a body that is there stays: the graph is being edited
+            }
+        }
+    }
+
+    private bool IsGraph => _path is { } path && AssetFormats.AnimationGraph.Matches(path);
 
     /// <summary>Whether the body stands in the pose its skeleton rests in, whatever clip there is.</summary>
     public bool AtRest
@@ -325,9 +356,9 @@ public sealed class ClipPreview : IDisposable
         return VersionOf(files, loader, path, _clipsFrom, body);
     }
 
-    // A skeleton is not in it: its joints say which body to look for, and nothing of what is drawn.
+    // A skeleton and a graph are not in it: they say which body to look for, and nothing of what is drawn.
     private static string VersionOf(VirtualFileSystem files, ContentLoader loader, string path, string? clipsFrom, string? body) =>
-        string.Join('|', new[] { AssetFormats.Skeleton.Matches(path) ? null : path, clipsFrom, body }.OfType<string>().Distinct().Select(file => ProjectThumbnailContent.VersionOf(files, loader, file)));
+        string.Join('|', new[] { AssetFormats.Skeleton.Matches(path) || AssetFormats.AnimationGraph.Matches(path) ? null : path, clipsFrom, body }.OfType<string>().Distinct().Select(file => ProjectThumbnailContent.VersionOf(files, loader, file)));
 
     private void Start()
     {
@@ -348,6 +379,7 @@ public sealed class ClipPreview : IDisposable
         StopLoad();
         string? chosen = _chosen;
         string? clipsFrom = _clipsFrom;
+        IReadOnlyList<string> wanted = _wantedClips;
         TextureCaps caps = _caps;
         string[] roots = [.. _project.Session.World.Assets?.Roots ?? []];
         CancellationToken token = _cancel.Token;
@@ -358,7 +390,7 @@ public sealed class ClipPreview : IDisposable
         {
             try
             {
-                source.SetResult(Read(files, roots, catalog, path, chosen, clipsFrom, caps, token));
+                source.SetResult(Read(files, roots, catalog, path, chosen, clipsFrom, wanted, caps, token));
             }
 #pragma warning disable CA1031 // The worker's last line of defence: whatever went wrong is the preview's error text.
             catch (Exception e) when (e is not OutOfMemoryException)
@@ -369,7 +401,7 @@ public sealed class ClipPreview : IDisposable
         }));
     }
 
-    private static Loaded Read(VirtualFileSystem files, string[] roots, AssetCatalog catalog, string path, string? chosen, string? clipsFrom, TextureCaps caps, CancellationToken token)
+    private static Loaded Read(VirtualFileSystem files, string[] roots, AssetCatalog catalog, string path, string? chosen, string? clipsFrom, IReadOnlyList<string> wanted, TextureCaps caps, CancellationToken token)
     {
         ContentLoader loader = ProjectThumbnailContent.NewLoader(files, roots);
         if (AssetFormats.Skeleton.Matches(path))
@@ -383,6 +415,14 @@ public sealed class ClipPreview : IDisposable
                 : WithBody(files, roots, loader, path, clipsFrom, wearer, clips, caps, token);
         }
 
+        if (AssetFormats.AnimationGraph.Matches(path))
+        {
+            string? player = chosen ?? catalog.CharacterThatPlays([.. wanted.Where(static clip => !VfsPath.IsVirtual(clip))], token) ?? catalog.CharacterWith(MovedBy(loader, wanted), token);
+            return player is null
+                ? new Loaded([], null, null, "No model of the project has the clips that the graph names. Choose a model to try it on.", "")
+                : WithBody(files, roots, loader, path, null, player, loader.LoadAnimations(player).Clips, caps, token);
+        }
+
         ModelAnimations animations = loader.LoadAnimations(path);
         string[] moved = [.. animations.Clips.SelectMany(clip => clip.Channels).Where(channel => channel.Path != AnimationTargetPath.Weights).Select(channel => channel.TargetName).Distinct()];
         string? body = chosen ?? (animations.HasSkinnedMesh ? path : catalog.CharacterWith(moved, token));
@@ -392,6 +432,25 @@ public sealed class ClipPreview : IDisposable
         }
 
         return WithBody(files, roots, loader, path, null, body, animations.Clips, caps, token);
+    }
+
+    // The joints that the clips of other files move.
+    private static string[] MovedBy(ContentLoader loader, IReadOnlyList<string> clips)
+    {
+        var joints = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string clip in clips.Where(VfsPath.IsVirtual))
+        {
+            try
+            {
+                joints.UnionWith(loader.LoadAnimations(AssetPart.TrySplit(clip, out string file, out _) ? file : clip).Clips.SelectMany(static c => c.Channels).Where(static c => c.Path != AnimationTargetPath.Weights).Select(static c => c.TargetName));
+            }
+            catch (Exception e) when (e is ContentException or System.IO.IOException or VfsException or UnauthorizedAccessException)
+            {
+                // A file that is not there, or does not load, says so where the clip is played.
+            }
+        }
+
+        return [.. joints];
     }
 
     private static Loaded WithBody(VirtualFileSystem files, string[] roots, ContentLoader loader, string path, string? clipsFrom, string body, IReadOnlyList<AnimationClipData> clips, TextureCaps caps, CancellationToken token)
@@ -497,6 +556,12 @@ public sealed class ClipPreview : IDisposable
             _world = new Matrix4x4[skin.Joints.Length];
         }
 
+        if (IsGraph)
+        {
+            BindAll(skin);
+            return;
+        }
+
         if (Selected >= Clips.Count)
         {
             return;
@@ -517,17 +582,40 @@ public sealed class ClipPreview : IDisposable
 
         _clip = clip;
 
-        // A clip that walks away is followed: the camera goes with the topmost joint that the clip carries somewhere.
-        int depth = int.MaxValue;
-        foreach (AnimationChannelData channel in clip.Channels)
+        _traveller = TravellerOf([clip], skin);
+        Frame(clip, skin);
+    }
+
+    // For a graph, which may play any of the clips.
+    private void BindAll(SkinData skin)
+    {
+        _bound = [.. Clips.Select(clip => clip.BindTo(skin, []))];
+        AnimationClipData[] played = [.. _bound.Where(clip => _wantedClips.Contains(clip.Name))];
+        _traveller = TravellerOf(played.Length > 0 ? played : _bound, skin) is >= 0 and var carried ? carried : skin.Joints.Length > 0 ? 0 : -1; // the clips of other files are not known here: they move the root
+        foreach (AnimationClipData clip in played)
         {
-            if (channel.Path == AnimationTargetPath.Translation && channel.Moves() && DepthOf(skin, channel.TargetIndex) is var at && at < depth)
+            Frame(clip, skin);
+        }
+
+        _pose.ResetToRestPose(skin);
+        _pose.ComputeWorldMatrices(skin, _world);
+        _start = _traveller >= 0 ? _world[_traveller].Translation : default;
+    }
+
+    // A clip that walks away is followed: the camera goes with the topmost joint that a clip carries somewhere.
+    private static int TravellerOf(IReadOnlyList<AnimationClipData> clips, SkinData skin)
+    {
+        int traveller = -1;
+        int depth = int.MaxValue;
+        foreach (AnimationChannelData channel in clips.SelectMany(static clip => clip.Channels))
+        {
+            if (channel.Path == AnimationTargetPath.Translation && channel.TargetIndex >= 0 && channel.Moves() && DepthOf(skin, channel.TargetIndex) is var at && at < depth)
             {
-                (_traveller, depth) = (channel.TargetIndex, at);
+                (traveller, depth) = (channel.TargetIndex, at);
             }
         }
 
-        Frame(clip, skin);
+        return traveller;
     }
 
     // Makes the box hold what the clip does, so that the camera stays where it is while someone jumps or raises an arm.
@@ -577,6 +665,17 @@ public sealed class ClipPreview : IDisposable
 
     private void Advance(float seconds)
     {
+        if (IsGraph)
+        {
+            if (Playing && Player is not null && float.IsFinite(seconds) && seconds > 0f)
+            {
+                _elapsed += seconds * Speed;
+                _dirty = true;
+            }
+
+            return;
+        }
+
         if (!Playing || AtRest || _clip is not { Duration: > 0f } clip || !float.IsFinite(seconds) || seconds <= 0f || Speed == 0f)
         {
             return;
@@ -609,7 +708,12 @@ public sealed class ClipPreview : IDisposable
         if (model.Skins.Count > 0)
         {
             SkinData skin = model.Skins[0];
-            if (_clip is { } clip && !AtRest)
+            if (IsGraph && Player is { } player)
+            {
+                player(skin, _bound, _elapsed, _pose);
+                _elapsed = 0f;
+            }
+            else if (_clip is { } clip && !AtRest)
             {
                 AnimationSampler.Sample(clip, skin, _time, _pose, loop: false);
             }

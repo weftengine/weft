@@ -8,6 +8,7 @@ using Weft.Editor.Graphs;
 using Weft.Editor.Icons;
 using Weft.Native.CImGui;
 using Weft.Native.ImNodes;
+using Weft.Rendering.Animation;
 using ContentGraphNode = Weft.Content.Graphs.GraphNode;
 
 namespace Weft.Editor.Panels;
@@ -195,9 +196,15 @@ internal sealed unsafe partial class GraphCanvas
     private void DrawTransitions(GraphEditorModel model, Dictionary<string, CanvasRect> places)
     {
         ImDrawList* draw = ImGui.GetWindowDrawList();
+        StateMachineStatus? status = hooks.Status?.Invoke(model);
         for (int i = 0; i < _paths.Count; i++)
         {
             GraphTransition transition = model.Document.Transitions[i];
+            if (status is { } doing && doing.Transition == i && doing.State.Id == transition.To)
+            {
+                DrawArrow(draw, _paths[i], GraphStyle.Good, 7f); // under it: it can be selected too
+            }
+
             bool isEmpty = transition.Conditions.Count == 0 && transition.Exit is null;
             uint color = i == _transition ? GraphStyle.Selection : isEmpty ? GraphStyle.Bad : i == _hoveredTransition ? GraphStyle.TransitionHovered : GraphStyle.Transition;
             DrawArrow(draw, _paths[i], color, i == _transition || i == _hoveredTransition ? 3f : 2f);
@@ -220,6 +227,15 @@ internal sealed unsafe partial class GraphCanvas
             }
         }
 
+        if (status is { } now)
+        {
+            DrawActivity(draw, places, now.State.Id, now.Shows, now.Played);
+            if (now.Leaving is { } leaving && leaving.Id != now.State.Id)
+            {
+                DrawActivity(draw, places, leaving.Id, 1f - now.Shows, null);
+            }
+        }
+
         _hoveredHandle = null;
         if (_pullingFrom is { } from && places.TryGetValue(from, out CanvasRect start))
         {
@@ -233,6 +249,25 @@ internal sealed unsafe partial class GraphCanvas
             }
 
             DrawArrow(draw, [HandleOf(start), mouse], GraphStyle.Selection, 2.5f);
+        }
+    }
+
+    // The state that plays while the graph is tried: a frame around it, as strong as the state shows, and under it a line as long as what it has played of its length.
+    private static void DrawActivity(ImDrawList* draw, Dictionary<string, CanvasRect> places, string id, float shows, float? played)
+    {
+        if (!places.TryGetValue(id, out CanvasRect place))
+        {
+            return;
+        }
+
+        uint color = GraphStyle.WithAlpha(GraphStyle.Good, (byte)(60f + (195f * Math.Clamp(shows, 0f, 1f))));
+        ImGui.ImDrawListAddRect(draw, Gui.V(place.Min - new Vector2(4f)), Gui.V(place.Max + new Vector2(4f)), color, GraphStyle.NodeRounding + 4f, 2.5f, ImDrawFlags.None);
+        if (played is { } share)
+        {
+            float part = share > 1f ? share - MathF.Floor(share) : MathF.Max(share, 0f);
+            Vector2 from = new(place.Min.X, place.Max.Y + 10f);
+            ImGui.ImDrawListAddRectFilled(draw, Gui.V(from), Gui.V(new Vector2(place.Max.X, from.Y + 3f)), GraphStyle.WithAlpha(GraphStyle.Good, 50), 1.5f, ImDrawFlags.None);
+            ImGui.ImDrawListAddRectFilled(draw, Gui.V(from), Gui.V(new Vector2(from.X + ((place.Max.X - place.Min.X) * part), from.Y + 3f)), GraphStyle.Good, 1.5f, ImDrawFlags.None);
         }
     }
 

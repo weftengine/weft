@@ -9,6 +9,7 @@ using Weft.Editor.Graphs;
 using Weft.Editor.Icons;
 using Weft.Interop;
 using Weft.Native.CImGui;
+using Weft.Rendering.Animation;
 using Weft.Native.ImNodes;
 using ContentGraphLink = Weft.Content.Graphs.GraphLink;
 using ContentGraphNode = Weft.Content.Graphs.GraphNode;
@@ -33,6 +34,9 @@ internal sealed class GraphCanvasHooks
 
     /// <summary>Whether a node with no graph inside opens something else: a file that it names.</summary>
     public Func<ContentGraphNode, bool>? Opens { get; init; }
+
+    /// <summary>What the state machine that is edited is doing while the graph is tried, or null.</summary>
+    public Func<GraphEditorModel, StateMachineStatus?>? Status { get; init; }
 
     /// <summary>Opens what <see cref="Opens"/> says a node does.</summary>
     public Action<ContentGraphNode>? Open { get; init; }

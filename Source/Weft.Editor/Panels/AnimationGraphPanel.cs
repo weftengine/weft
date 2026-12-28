@@ -11,6 +11,7 @@ using Weft.Editor.Assets;
 using Weft.Editor.Graphs;
 using Weft.Editor.Icons;
 using Weft.Editor.Inspector;
+using Weft.Editor.Preview;
 using Weft.Host.Editing;
 using Weft.Native.CImGui;
 using ContentGraphNode = Weft.Content.Graphs.GraphNode;
@@ -33,10 +34,31 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
         Title = static node => node.Type == AnimationGraphRegistry.State ? GraphEditorModel.NameOf(node) : null,
         Opens = node => AnimationNodeView.FileOf(Ctx!, node) is not null,
         Open = OpenNode,
+        Status = model => _trying && model.IsMachine ? _trial.Playing?.StatusOf(string.Join('/', model.Level)) : null,
     };
 
     /// <inheritdoc/>
-    protected override void OnOpened(EditorProject project) => _parameters.Clear();
+    protected override void OnOpened(EditorProject project)
+    {
+        _parameters.Clear();
+        _trial = new GraphTrial();
+    }
+
+    /// <inheritdoc/>
+    protected override void DrawToolbarExtras(EditorContext ctx, GraphEditorModel model)
+    {
+        Ui.SameLine();
+        if (Gui.Checkbox("Try it", ref _trying) && _trying)
+        {
+            _trial.Restart();
+        }
+
+        Gui.Tooltip("Plays the graph on a model as it is edited: the parameters are moved by hand, and the states and transitions that play are lit.");
+    }
+
+    private GraphTrial _trial = new();
+    private bool _trying;
+    private readonly ImGuiInspectorUi _ui = new();
 
     private readonly AnimationParametersView _parameters = new();
 
@@ -98,7 +120,16 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
     /// <inheritdoc/>
     private protected override void DrawSidePanel(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas)
     {
-        _parameters.Draw(ctx, model);
+        if (_trying && ctx.GraphPreview is { } preview)
+        {
+            _trial.Use(model.LastAnimationCompile?.Graph, ctx.Project.Session.Models.Animations);
+            preview.Player = _trial.Play;
+            preview.Wanted = _trial.Clips;
+            preview.Show(model.Path);
+            GraphTrialView.Draw(ctx, _ui, preview, _trial);
+        }
+
+        _parameters.Draw(ctx, model, _trying ? _trial.Playing : null);
         if (canvas.SelectedTransition is >= 0 and var transition && transition < model.Document.Transitions.Count)
         {
             TransitionView.Draw(ctx, model, canvas, transition);

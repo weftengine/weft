@@ -5,7 +5,11 @@ using System.Numerics;
 using System.Text;
 using System.Threading.Tasks;
 using Weft.Content;
+using Weft.Content.Animation;
+using Weft.Content.Assets;
+using Weft.Content.Graphs;
 using Weft.Content.Tests;
+using Weft.Core.Assets;
 using Weft.Core.Graphics;
 using Weft.Editor.Preview;
 using Weft.Editor.Thumbnails;
@@ -281,5 +285,83 @@ public sealed class ClipPreviewTests : IDisposable
         Step(0f);
         Assert.Null(_preview.Problem);
         Assert.Equal("res://hero.gltf", _preview.Body);
+    }
+
+    [Fact]
+    public void AGraphIsTriedOnTheModelThatHasItsClips()
+    {
+        var up = new RigGltf.Channel("Hips", Vector3.UnitY, Vector3.UnitY * 3f);
+        var away = new RigGltf.Channel("Hips", Vector3.UnitY, Vector3.UnitY + (Vector3.UnitZ * 4f));
+        Write("a_dog.gltf", Rig(s_person, mesh: true).Clip("Walk", 1f, up));
+        Write("b_clips.gltf", Rig(s_person).Clip("Walk", 1f, up).Clip("Jump", 1f, up));                                     // nothing to see
+        Write("c_hero.gltf", Rig(s_person, mesh: true).Clip("Walk", 2f, away).Clip("Jump", 1f, up).Clip("Wave", 1f, up));
+        GraphDocument document = GraphDocument.Parse("""
+            <AnimationGraph version="2"><Parameter name="jump" type="trigger"/>
+              <Node id="m" type="state.machine"><Pin name="out" direction="out" type="pose"/><Graph>
+                <Node id="walk" type="state"><Property name="clip" value="Walk"/><Event at="enter" name="step"/></Node>
+                <Node id="jump" type="state"><Property name="clip" value="Jump"/></Node>
+                <Node id="swim" type="state"><Property name="clip" value="Swim"/></Node>
+                <Transition from="walk" to="jump" duration="0"><Condition parameter="jump"/></Transition>
+              </Graph></Node>
+              <Node id="o" type="output.pose"><Pin name="in" direction="in" type="pose"/></Node><Link from="m" fromPin="out" to="o" toPin="in"/>
+            </AnimationGraph>
+            """, "hero.wagh", AssetFormats.AnimationGraph);
+        _rig.Write("game/hero.wagh", document.ToXml());
+        var trial = new GraphTrial();
+        trial.Use(AnimationGraphCompiler.Compile(document).Graph, null);
+        Assert.Equal(["Walk", "Jump", "Swim"], trial.Clips);
+        _preview.Player = trial.Play;
+        _preview.Wanted = trial.Clips;
+        Look("res://hero.wagh", 0.5f);
+
+        Assert.Null(_preview.Problem);
+        Assert.Equal("res://c_hero.gltf", _preview.Body);
+        Assert.Equal(["Swim"], trial.MissingFrom(_preview.Clips));
+        Assert.Equal(("step", 1), (trial.LastEvent, trial.Events));
+        FakeLiveModel live = Assert.Single(_gpu.Live);
+        float walked = live.Joints[0].Translation.Z;
+        Vector3 center = live.View.Center;
+        Step(0.5f);
+        Assert.Equal(1f, live.Joints[0].Translation.Z - walked, 3);
+        Assert.Equal(1f, live.View.Center.Z - center.Z, 3);                                                                 // the camera goes along
+
+        Assert.True(trial.Playing!.SetParam("jump", 1f));
+        Step(0.5f);
+        Assert.Equal("jump", trial.Playing.StatusOf()!.Value.State.Id);
+        Assert.Equal(2f, live.Joints[0].Translation.Y, 3);
+        _preview.TogglePlaying();
+        int draws = live.Draws;
+        Step(0.5f);
+        Assert.Equal((draws, 2f), (live.Draws, MathF.Round(live.Joints[0].Translation.Y, 3)));                              // held
+        _preview.TogglePlaying();
+
+        trial.Use(null, null);                                                                                              // an edit that does not compile: the last one plays on
+        Assert.Equal("jump", trial.Playing.StatusOf()!.Value.State.Id);
+        trial.Restart();
+        Step(0.1f);
+        Assert.Equal(("walk", 1), (trial.Playing!.StatusOf()!.Value.State.Id, trial.Events));
+
+        _preview.ChosenBody = "res://a_dog.gltf";
+        AssetsListed();
+        Step(0f);
+        Step(0f);
+        Assert.Equal("res://a_dog.gltf", _preview.Body);
+    }
+
+    [Fact]
+    public void AGraphOfClipsOfOtherFilesIsTriedOnAModelWithTheirJoints()
+    {
+        Write("anims/walk.gltf", Rig(s_person).Clip("Walk", 1f, new RigGltf.Channel("Hips", Vector3.UnitY, Vector3.UnitY * 2f), new RigGltf.Channel("Chest", Vector3.UnitY, Vector3.UnitY * 2f)));
+        Write("a_bird.gltf", Rig([new("Beak", -1, Vector3.UnitY)], mesh: true));
+        _rig.Write("game/hero.wagh", AnimationGraphRegistry.CreateDefaultGraph(AssetUid.New()).ToXml());
+        _preview.Wanted = ["res://anims/walk.gltf#Walk", "res://anims/gone.gltf#Run"];
+        Look("res://hero.wagh");
+        Assert.Null(_preview.Body);
+        Assert.Contains("Choose a model", _preview.Problem, StringComparison.Ordinal);
+
+        Write("b_hero.gltf", Rig(s_person, mesh: true));
+        Look("res://hero.wagh");
+        Assert.Equal("res://b_hero.gltf", _preview.Body);
+        Assert.Null(_preview.Problem);
     }
 }
