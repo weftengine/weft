@@ -352,6 +352,56 @@ public sealed class ClipPreviewTests : IDisposable
     }
 
     [Fact]
+    public void AnActionIsTriedOverAGraph()
+    {
+        Write("hero.gltf", Rig(s_person, mesh: true)
+            .Clip("Stand", 1f, new RigGltf.Channel("Hips", Vector3.UnitY, Vector3.UnitY))
+            .Clip("Jump", 1f, new RigGltf.Channel("Hips", Vector3.UnitY * 3f, Vector3.UnitY * 3f), new RigGltf.Channel("Chest", Vector3.UnitY * 5f, Vector3.UnitY * 5f)));
+        GraphNode Node(string id, string type, params GraphProperty[] properties) => AnimationGraphRegistry.CreateNode(id, type, 0f, 0f) with { Properties = properties };
+        var document = new GraphDocument
+        {
+            Format = AssetFormats.AnimationGraph,
+            Nodes = [Node("c", "clip.sample", GraphProperty.Text("clip", "Stand")), Node("s", AnimationGraphRegistry.Slot, GraphProperty.Text("slot", "upper"), GraphProperty.Text("mask", "Chest")), Node("o", AnimationGraphRegistry.Output)],
+            Links = [new GraphLink("c", "out", "s", "in"), new GraphLink("s", "out", "o", "in")],
+        };
+        _rig.Write("game/hero.wagh", document.ToXml());
+        var trial = new GraphTrial();
+        Assert.Equal("", trial.ActionSlot);
+        trial.Use(AnimationGraphCompiler.Compile(document).Graph, null);
+        Assert.Equal(["upper"], trial.Slots);
+        Assert.Equal("upper", trial.ActionSlot);
+        _preview.Player = trial.Play;
+        _preview.Wanted = trial.Clips;
+        Look("res://hero.wagh", 0.1f);
+        FakeLiveModel live = Assert.Single(_gpu.Live);
+
+        trial.ActionClip = "Jump";
+        trial.PlayAction();
+        Step(0.5f);
+        Assert.Equal((1f, 6f), (live.Joints[0].Translation.Y, live.Joints[1].Translation.Y));   // the chest alone, as the node says
+        Assert.Equal("Jump", trial.PlayingAction);
+        trial.StopAction();
+        Assert.Null(trial.PlayingAction);
+        Step(0.2f);
+        Assert.Equal(2f, live.Joints[1].Translation.Y, 3);
+
+        trial.ActionSlot = "";
+        trial.PlayAction();
+        Step(0.5f);
+        Assert.Equal(3f, live.Joints[0].Translation.Y, 3);                                      // the whole body
+        trial.Restart();
+        Assert.Null(trial.PlayingAction);
+
+        trial.ActionClip = "Swim";
+        trial.PlayAction();
+        Step(0.1f);
+        Assert.Contains("Swim", trial.ActionProblem, StringComparison.Ordinal);
+        trial.ActionClip = "res://other.glb#Swim";
+        trial.PlayAction();                                                                     // no library here
+        Assert.Contains("other.glb", trial.ActionProblem, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AGraphOfClipsOfOtherFilesIsTriedOnAModelWithTheirJoints()
     {
         Write("anims/walk.gltf", Rig(s_person).Clip("Walk", 1f, new RigGltf.Channel("Hips", Vector3.UnitY, Vector3.UnitY * 2f), new RigGltf.Channel("Chest", Vector3.UnitY, Vector3.UnitY * 2f)));

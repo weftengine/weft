@@ -66,10 +66,11 @@ When several could begin, the first one does. The arrows next to a transition's 
 | **Blend 1D** | Mixes poses along a parameter: each has a value where it plays alone. A free input appears when the last one is linked, so there are as many as you need. |
 | **Blend 2D** | Mixes poses over two parameters, such as how fast a character goes ahead and aside: each pose has a point where it plays alone, and between three points all three are mixed. |
 | **Layer Blend** | Puts a pose over another, for the whole body or a **Part of the body**: the upper body waves while the legs walk. The part is a [mask](animation.md#skeletons-that-models-share-wskl) of the model's skeleton (`UpperBody`), as much as the mask has of each joint, or a joint with those below it. |
+| **Action Slot** | Lets the pose through, and shows the [actions](animation-actions.md#in-a-graph) that scripts play in its slot over it: an attack, a wave. |
 | **State Machine** | Plays one of its states. |
 | **Sub-graph** | Plays another `.wagh`, to use one in several graphs. Its parameters join by name: one of the same name is the same. |
 
-![The menu Add a node: a search field, Sample Clip under Clips, three kinds of blend under Blending, State Machine and Sub-graph under Flow, and a Comment frame here button](../../assets/screenshots/graphics/anim-add-node.png){ width="304" }
+![The menu Add a node: a search field, Sample Clip under Clips, the blends and Action Slot under Blending, State Machine and Sub-graph under Flow, and a Comment frame here button](../../assets/screenshots/graphics/anim-add-node.png){ width="304" }
 
 The side panel of a **Blend 2D** shows its plane: the first parameter goes across, the second up. Put a stand in the middle and the walks around it, each at the speed it was made for: drag the points, or type them below. Drop a clip on the plane to add it there. While you [try the graph](#trying-it), a green cross shows where the parameters are; drag beside the points to move it. Outside of the points, the nearest edge plays.
 
@@ -89,6 +90,7 @@ Tick **Try it** and the graph plays on a model while you edit it. Drag the green
 
 - **Seen on** chooses another model. By itself the editor takes the one that has the most of the clips.
 - Slow the preview down to see a short transition.
+- **Action** plays a clip once over the graph, as a script would, in the slot you choose.
 - The values you try are not saved. What a parameter starts as is shown when you turn **Try it** off.
 
 A mistake in the graph is named under the canvas; click it to go there. The graph a game has goes on playing until the new one is right.

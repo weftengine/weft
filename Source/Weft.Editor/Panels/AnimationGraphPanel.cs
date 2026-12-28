@@ -106,7 +106,7 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
             return;
         }
 
-        GraphProperty? summary = node.FindProperty("clip") is { Value.Length: > 0 } clip ? clip : node.FindProperty("param") is { Value.Length: > 0 } param ? param : null;
+        GraphProperty? summary = node.FindProperty("clip") is { Value.Length: > 0 } clip ? clip : node.FindProperty("param") is { Value.Length: > 0 } param ? param : node.FindProperty("slot") is { Value.Length: > 0 } slot ? slot : null;
         if (summary is null)
         {
             return;

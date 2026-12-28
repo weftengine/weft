@@ -3,6 +3,7 @@ using System.Linq;
 using System.Numerics;
 using Weft.Content.FileSystem;
 using Weft.DevTools;
+using Weft.Editor.Assets;
 using Weft.Editor.Icons;
 using Weft.Editor.Inspector;
 using Weft.Editor.Preview;
@@ -60,7 +61,12 @@ internal static unsafe class GraphTrialView
 
         if (trial.Playing is { UnknownMasks: { Count: > 0 } masks } && preview.Body is { } wearer && preview.Problem is null)
         {
-            ui.ErrorText($"{VfsPath.FileName(wearer)} has no mask or joint {string.Join(", ", masks.Select(static mask => $"'{mask}'"))}: the layer does not show.");
+            ui.ErrorText($"{VfsPath.FileName(wearer)} has no mask or joint {string.Join(", ", masks.Select(static mask => $"'{mask}'"))}: what is for it does not show.");
+        }
+
+        if (trial.Playing is not null && preview.Body is not null)
+        {
+            DrawAction(ctx, ui, preview, trial);
         }
 
         if (trial.LastEvent is { } heard)
@@ -69,5 +75,71 @@ internal static unsafe class GraphTrialView
         }
 
         ImGui.Spacing();
+    }
+
+    // An action to play over the graph, as a script would: a clip of the model, or one of another file, and the slot.
+    private static void DrawAction(EditorContext ctx, ImGuiInspectorUi ui, ClipPreview preview, GraphTrial trial)
+    {
+        AssetCatalog catalog = ctx.Project.Catalog;
+        AssetPicker picker = catalog.PickerFor(AssetCatalog.ClipType);
+        float gap = ImGui.GetStyle()->ItemInnerSpacing.X;
+        string field = Gui.Field("Action", 2f * (ImGui.GetFrameHeight() + 6f + gap));
+        bool isOther = VfsPath.IsVirtual(trial.ActionClip);
+        string[] clips = [.. preview.Clips.Select(static clip => clip.Name), .. isOther ? [AnimationNodeView.ClipText(trial.ActionClip)] : Array.Empty<string>()];
+        int chosen = isOther ? clips.Length - 1 : Array.IndexOf(clips, trial.ActionClip);
+        if (Ui.Combo(field, ref chosen, clips) && chosen >= 0 && chosen < preview.Clips.Count)
+        {
+            trial.ActionClip = preview.Clips[chosen].Name;
+        }
+
+        Gui.Tooltip("A clip that plays once over the graph, as animation:play_action does it. A clip of another file can be dropped here");
+        string? picked = null;
+        if (Gui.BeginDropTarget())
+        {
+            picked = Gui.AcceptText("ASSET") is { } dropped ? AnimationNodeView.ClipOf(catalog, dropped) : null;
+            Gui.EndDropTarget();
+        }
+
+        Gui.PushId("action");
+        ImGui.SameLine(0f, gap);
+        if (IconUi.IconButton(ctx.Icons, IconId.FileAnimationGraph, "pick_asset", "Pick a clip of another file"))
+        {
+            picker.Open();
+            Gui.OpenPopup("pick");
+        }
+
+        trial.ActionClip = ImGuiInspectorUi.DrawPicker(picker) ?? picked ?? trial.ActionClip;
+        ImGui.SameLine(0f, gap);
+        bool plays = trial.PlayingAction is not null;
+        ImGui.BeginDisabled(!plays && trial.ActionClip.Length == 0);
+        if (IconUi.IconButton(ctx.Icons, plays ? IconId.Stop : IconId.Play, "play_action", plays ? "Stop the action" : "Play it over the graph"))
+        {
+            if (plays)
+            {
+                trial.StopAction();
+            }
+            else
+            {
+                trial.PlayAction();
+                preview.Playing = true;
+            }
+        }
+
+        ImGui.EndDisabled();
+        Gui.PopId();
+        if (trial.Slots.Count > 0)
+        {
+            string[] slots = trial.Slots.Contains("") ? [.. trial.Slots] : [.. trial.Slots, ""];
+            int at = Array.IndexOf(slots, trial.ActionSlot);
+            if (Ui.Combo(Gui.Field("In the slot"), ref at, [.. slots.Select(name => name.Length > 0 ? name : trial.Slots.Contains("") ? "The one with no name" : "None: over the whole pose")]) && at >= 0)
+            {
+                trial.ActionSlot = slots[at];
+            }
+        }
+
+        if (trial.ActionProblem is { } problem)
+        {
+            ui.ErrorText(problem);
+        }
     }
 }

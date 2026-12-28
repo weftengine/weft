@@ -208,7 +208,7 @@ public sealed class SkeletonLibraryTests : IDisposable, ILogSink
         _animation.Update(1f);
         _animation.Update(0f);
         Near(new Vector3(1, 1, 0), _animation.JointPose(hero, "Hand").Position);
-        Assert.Equal(1, Logged("res://typo.wagh has a layer for 'Arn', which is neither a mask of the skeleton of res://hero.gltf nor a joint of it"));
+        Assert.Equal(1, Logged("res://typo.wagh has something for the part 'Arn', which is neither a mask of the skeleton of res://hero.gltf nor a joint of it"));
     }
 
     [Theory]

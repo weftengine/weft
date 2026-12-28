@@ -255,7 +255,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
                 state.UnknownMasks = graph.UnknownMasks;
                 foreach (string mask in graph.UnknownMasks)
                 {
-                    _models.AnimationGraphs.Warn(animator.Graph, "mask " + mask, $"has a layer for '{mask}', which is neither a mask of the skeleton of {_models.PathOf(renderer.Model)} nor a joint of it: the layer does not show");
+                    _models.AnimationGraphs.Warn(animator.Graph, "mask " + mask, $"has something for the part '{mask}', which is neither a mask of the skeleton of {_models.PathOf(renderer.Model)} nor a joint of it: it does not show");
                 }
             }
 

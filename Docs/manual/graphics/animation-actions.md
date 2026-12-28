@@ -39,6 +39,18 @@ animation:play_action(hero, "Flinch", "hit", 0.05, 1, "Head")   -- the reload go
 
 Slot names are yours. The one that has none, `""`, is as good as any other.
 
+## In a graph
+
+An action shows over the whole graph, unless the graph has a place for its slot. Put an **Action Slot** node between the poses and the output, and give it the name of the slot:
+
+![The graph being tried: Sample Clip, Action Slot and Pose Output in a row. In the side panel the character walks and waves; the action is Wave in the slot arms, for the part UpperBody](../../assets/screenshots/graphics/anim-action-slot.png){ width="900" }
+
+- **Part of the body** is the part for each action of the slot that names none itself: the script then only says `play_action(hero, "Wave", "arms")`.
+- **Shows** and **Keeps direction** are those of a [layer](animation-graphs.md#blending): *Added to the pose* suits a flinch or a recoil, which should not stop the walk.
+- What comes after the node goes over the actions too: a layer that aims, for example.
+
+Tick **Try it** to play a clip in the slot without a script.
+
 ## Knowing when it ends
 
 `animation.action_ended` tells each action that ends, with whether it came to its end. It is `false` when it was stopped, or another took its slot.

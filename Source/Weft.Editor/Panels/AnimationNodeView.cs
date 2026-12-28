@@ -31,7 +31,10 @@ internal static unsafe class AnimationNodeView
     private const string AnimationGraphType = "animationgraph";
 
     /// <summary>What a person reads for an asset a node names: the name of a clip of the model, or for one of another file the file's and its own (<c>walk.glb#Walk</c>).</summary>
-    public static string AssetText(GraphProperty asset) => VfsPath.IsVirtual(asset.Value) && AssetRef.TryParse(asset.Value, out AssetRef reference) ? AssetCatalog.NameOf(reference.HasPath ? reference.Path : asset.Value) : asset.Value;
+    public static string AssetText(GraphProperty asset) => ClipText(asset.Value);
+
+    /// <summary>The same of what the property says.</summary>
+    public static string ClipText(string asset) => VfsPath.IsVirtual(asset) && AssetRef.TryParse(asset, out AssetRef reference) ? AssetCatalog.NameOf(reference.HasPath ? reference.Path : asset) : asset;
 
     /// <summary>The path of the graph that a sub-graph node names, or null.</summary>
     public static string? FileOf(EditorContext ctx, ContentGraphNode node) =>
@@ -59,6 +62,10 @@ internal static unsafe class AnimationNodeView
 
             case AnimationGraphRegistry.Blend or AnimationGraphRegistry.Layer:
                 DrawBlend(ctx, model, node);
+                break;
+
+            case AnimationGraphRegistry.Slot:
+                DrawSlot(ctx, model, node);
                 break;
 
             case AnimationGraphRegistry.Blend1D:
@@ -142,25 +149,45 @@ internal static unsafe class AnimationNodeView
 
         if (isLayer)
         {
-            DrawMask(ctx, model, node);
-            DrawWord(model, node, "mode", "Shows", "In place of the pose", "Added to the pose", AnimationGraphRegistry.LayerReplaces, AnimationGraphRegistry.LayerAdds, "Added, it leaves what is under it visible: a breath, a recoil, a head that looks aside");
-            if (Text(node, "mode") == AnimationGraphRegistry.LayerAdds)
-            {
-                DrawWord(model, node, "from", "Adds", "What its clips do", "What it is", AnimationGraphRegistry.LayerFromStart, AnimationGraphRegistry.LayerFromRest, "What its clips do away from their first frame, or how the pose differs from the rest pose");
-            }
-
-            bool keeps = Text(node, "space") == AnimationGraphRegistry.LayerInCharacter;
-            if (Gui.FieldCheckbox("Keeps direction", ref keeps))
-            {
-                Set(model, node, "space", keeps ? AnimationGraphRegistry.LayerInCharacter : AnimationGraphRegistry.LayerInJoints);
-            }
-
-            Gui.Tooltip("The part of the body points where the layer has it in the character, whatever the hips do under it: a weapon stays on its target");
+            DrawOver(ctx, model, node);
         }
         else
         {
             DrawInStep(model, node);
         }
+    }
+
+    // Where scripts have actions show.
+    private static void DrawSlot(EditorContext ctx, GraphEditorModel model, ContentGraphNode node)
+    {
+        string slot = Text(node, "slot");
+        if (Gui.InputText(Gui.Field("Slot"), ref slot, hint: "no name"))
+        {
+            Set(model, node, "slot", slot.Trim(), merge: true);
+        }
+
+        Gui.Tooltip("Actions that scripts play in the slot of this name show here, over the pose that comes in: animation:play_action(hero, \"Wave\", \"arms\")");
+        DrawOver(ctx, model, node);
+        TransitionView.Dim("Without an action the pose goes through as it is.");
+    }
+
+    // How a layer or an action is put over the pose under it.
+    private static void DrawOver(EditorContext ctx, GraphEditorModel model, ContentGraphNode node)
+    {
+        DrawMask(ctx, model, node);
+        DrawWord(model, node, "mode", "Shows", "In place of the pose", "Added to the pose", AnimationGraphRegistry.LayerReplaces, AnimationGraphRegistry.LayerAdds, "Added, it leaves what is under it visible: a breath, a recoil, a head that looks aside");
+        if (Text(node, "mode") == AnimationGraphRegistry.LayerAdds)
+        {
+            DrawWord(model, node, "from", "Adds", "What its clips do", "What it is", AnimationGraphRegistry.LayerFromStart, AnimationGraphRegistry.LayerFromRest, "What its clips do away from their first frame, or how the pose differs from the rest pose");
+        }
+
+        bool keeps = Text(node, "space") == AnimationGraphRegistry.LayerInCharacter;
+        if (Gui.FieldCheckbox("Keeps direction", ref keeps))
+        {
+            Set(model, node, "space", keeps ? AnimationGraphRegistry.LayerInCharacter : AnimationGraphRegistry.LayerInJoints);
+        }
+
+        Gui.Tooltip("The part of the body points where the layer has it in the character, whatever the hips do under it: a weapon stays on its target");
     }
 
     private static void DrawBlendAlong(GraphEditorModel model, ContentGraphNode node)
@@ -263,7 +290,7 @@ internal static unsafe class AnimationNodeView
             Set(model, node, MaskProperty, mask.Trim(), merge: true);
         }
 
-        Gui.Tooltip("A mask of the model's skeleton (UpperBody), or a joint: the layer then moves it and those that hang from it");
+        Gui.Tooltip("A mask of the model's skeleton (UpperBody), or a joint: it is then for that and those that hang from it");
         ImGui.SameLine(0f, ImGui.GetStyle()->ItemInnerSpacing.X);
         if (IconUi.IconButton(ctx.Icons, IconId.Expand, "pick_mask", "Pick a mask of a skeleton of the project"))
         {

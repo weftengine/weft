@@ -125,7 +125,7 @@ public sealed class AnimationLibrary
     }
 
     /// <summary>As <see cref="Load"/>, but false when there is no such file, which is logged the first time.</summary>
-    internal bool TryLoad(string clip, out uint id)
+    public bool TryLoad(string clip, out uint id)
     {
         try
         {
