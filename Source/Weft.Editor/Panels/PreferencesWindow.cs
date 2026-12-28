@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Weft.DevTools;
 using Weft.Editor.Editing;
@@ -10,7 +12,7 @@ using Weft.Native.CImGui;
 namespace Weft.Editor.Panels;
 
 /// <summary>
-/// <b>Edit &gt; Preferences</b>: a floating window with two tabs. <i>General</i> edits the values that are kept in <c>preferences.xml</c> (camera speed, gizmo space and snap steps, the interface scale, the theme and the accent), <i>Keys</i> lists
+/// <b>Edit &gt; Preferences</b>: a floating window with three pages. <i>Interface</i> (its size, the theme and the accent) and <i>Viewport</i> (camera speed, gizmo space and snap steps) edit the values that are kept in <c>preferences.xml</c>, <i>Shortcuts</i> lists
 /// every action with its chord and rebinds it (<see cref="KeyBindingEditor"/> does the work; this class only draws it). It works with or without an open project.
 /// </summary>
 public sealed unsafe partial class PreferencesWindow(EditorPreferences preferences, Keymap keymap, GizmoSettings gizmo, IKeyState keys)
@@ -49,7 +51,7 @@ public sealed unsafe partial class PreferencesWindow(EditorPreferences preferenc
         }
 
         _ = _editor.Poll(keys);
-        EditorUi.PlaceDialog(660f, 520f);
+        EditorUi.PlaceDialog(720f, 540f);
         if (Ui.Begin("Preferences", ref _open, ImGuiWindowFlags.NoDocking))
         {
             float footerH = ImGui.GetFrameHeightWithSpacing() + Gui.Scaled(10f);
@@ -207,82 +209,80 @@ public sealed unsafe partial class PreferencesWindow(EditorPreferences preferenc
             _editor.ResetAll();
         }
 
-        Ui.Text(_editor.Capturing is { } waiting
-            ? $"Press the new shortcut for {keymap.Action(waiting).Label}. Escape gives up."
-            : "Click Rebind, then press the new shortcut.");
         if (_editor.Notice is { } notice)
         {
+            ImGui.PushTextWrapPos(0f);
             Ui.TextColored(Red, notice);
+            ImGui.PopTextWrapPos();
         }
 
-        if (!Ui.BeginTable("##keys", 4))
-        {
-            return;
-        }
-
-        // The text columns share what the buttons leave, and a text that is longer than its column goes on the next line instead of being cut.
-        Column("Action", ImGuiTableColumnFlags.WidthStretch, 1f);
-        Column("Shortcut", ImGuiTableColumnFlags.WidthStretch, 0.95f);
-        Column("Where", ImGuiTableColumnFlags.WidthStretch, 1.25f);
-        Column("##buttons", ImGuiTableColumnFlags.WidthFixed, 0f);
-        ImGui.TableHeadersRow();
-        ImGui.PushTextWrapPos(0f);
+        // A table for each place, under its name: the place is said once, and the names have the room.
         string keyFilter = _keyFilter.Trim();
-        foreach (BindingRow row in _editor.Rows())
+        IEnumerable<BindingRow> shown = _editor.Rows().Where(row => keyFilter.Length == 0
+            || row.Action.Label.Contains(keyFilter, StringComparison.OrdinalIgnoreCase)
+            || row.Action.Id.Contains(keyFilter, StringComparison.OrdinalIgnoreCase)
+            || row.Chords.Contains(keyFilter, StringComparison.OrdinalIgnoreCase));
+        foreach (IGrouping<KeyContext, BindingRow> place in shown.GroupBy(row => row.Action.Context))
         {
-            if (keyFilter.Length > 0
-                && !row.Action.Label.Contains(keyFilter, StringComparison.OrdinalIgnoreCase)
-                && !row.Action.Id.Contains(keyFilter, StringComparison.OrdinalIgnoreCase))
+            Ui.Spacing();
+            string name = Keymap.Describe(place.Key);
+            Gui.SeparatorText(name);
+            if (!Ui.BeginTable("##keys_" + name, 3))
             {
                 continue;
             }
 
-            Gui.PushId(row.Action.Id);
-            Ui.Row();
-            ImGui.TableNextColumn();
-            Ui.Text(row.Action.Label);
-            ImGui.TableNextColumn();
-            bool waits = _editor.Capturing == row.Action.Id;
-            Ui.TextColored(waits ? Grey : row.Conflicts.Count > 0 ? Red : EditorTheme.Text.ToVector4(), waits ? "press a key..." : row.Chords);
-            foreach (string conflict in row.Conflicts)
+            Column("Action", ImGuiTableColumnFlags.WidthStretch, 1f);
+            Column("Shortcut", ImGuiTableColumnFlags.WidthStretch, 0.8f);
+            Column("##buttons", ImGuiTableColumnFlags.WidthFixed, 0f);
+            foreach (BindingRow row in place)
             {
-                Ui.TextColored(Red, conflict);
+                DrawBinding(row);
             }
 
-            ImGui.TableNextColumn();
-            Ui.Text(Keymap.Describe(row.Action.Context));
-            ImGui.TableNextColumn();
-            if (IconUi.SmallButton(Icons, waits ? IconId.Close : IconId.Keys, waits ? "Cancel##rebind" : "Rebind##rebind"))
-            {
-                if (waits)
-                {
-                    _editor.Cancel();
-                }
-                else
-                {
-                    _editor.Begin(row.Action.Id);
-                }
-            }
+            Ui.EndTable();
+        }
+    }
 
-            Gui.SameLine();
-            if (IconUi.SmallButton(Icons, IconId.Close, "Clear"))
+    // The name of an action, its shortcut as a field that a click begins to change, and the buttons to take it away and to have the first one back.
+    private void DrawBinding(BindingRow row)
+    {
+        Gui.PushId(row.Action.Id);
+        Ui.Row();
+        ImGui.TableNextColumn();
+        ImGui.AlignTextToFramePadding();
+        EditorUi.CutText(row.Action.Label);
+        ImGui.TableNextColumn();
+        bool waits = _editor.Capturing == row.Action.Id;
+        if (EditorUi.FieldButton("rebind", waits ? "Press a key..." : row.Chords, waits ? EditorTheme.AccentPacked : row.Conflicts.Count > 0 ? EditorTheme.Error.ToAbgr() : 0))
+        {
+            if (waits)
             {
-                _editor.Clear(row.Action.Id);
+                _editor.Cancel();
             }
-
-            Gui.SameLine();
-            Gui.Disabled(row.IsDefault, () =>
+            else
             {
-                if (IconUi.SmallButton(Icons, IconId.Undo, "Reset"))
-                {
-                    _editor.Reset(row.Action.Id);
-                }
-            });
-            Gui.PopId();
+                _editor.Begin(row.Action.Id);
+            }
         }
 
-        ImGui.PopTextWrapPos();
-        Ui.EndTable();
+        Gui.Tooltip(waits ? "Press the new shortcut. Escape gives up." : string.Join('\n', [.. row.Conflicts, "Click, then press the new shortcut"]));
+
+        ImGui.TableNextColumn();
+        if (EditorUi.ToolButton(Icons, IconId.Close, "clear", "No shortcut"))
+        {
+            _editor.Clear(row.Action.Id);
+        }
+
+        Gui.SameLine(0f);
+        Gui.Disabled(row.IsDefault, () =>
+        {
+            if (EditorUi.ToolButton(Icons, IconId.Undo, "reset", "Back to the shortcut it had"))
+            {
+                _editor.Reset(row.Action.Id);
+            }
+        });
+        Gui.PopId();
     }
 
     private static void Column(string label, ImGuiTableColumnFlags flags, float width)

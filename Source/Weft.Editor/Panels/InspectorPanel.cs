@@ -277,6 +277,8 @@ public sealed unsafe class InspectorPanel
             Gui.PopId();
         }
 
+        ImGui.Dummy(new ImVec2());     // the button on the bar of the last component moved the cursor: the end of the window is where an item ends
+
         if (!locked)
         {
             AcceptScriptDrop(ctx, targets);

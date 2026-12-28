@@ -414,6 +414,28 @@ public static unsafe class EditorUi
 
     // ---- Buttons ------------------------------------------------------------------------------------------------------------------
 
+    /// <summary>A button that is a field with a value in it, as wide as what is left of the row: what it holds is changed with a click and not typed (a shortcut). True when it was pressed.</summary>
+    /// <param name="id">The ID, which stays when the text changes.</param>
+    /// <param name="text">What is in the field.</param>
+    /// <param name="color">The color of the text; 0 for the usual one.</param>
+    public static bool FieldButton(string id, string text, uint color = 0)
+    {
+        ImGui.PushStyleColorU32(ImGuiCol.Button, ImGui.GetColorU32Col(ImGuiCol.FrameBg, 1f));
+        ImGui.PushStyleColorU32(ImGuiCol.ButtonHovered, ImGui.GetColorU32Col(ImGuiCol.FrameBgHovered, 1f));
+        ImGui.PushStyleColorU32(ImGuiCol.ButtonActive, ImGui.GetColorU32Col(ImGuiCol.FrameBgActive, 1f));
+        ImGui.PushStyleColorU32(ImGuiCol.Text, color == 0 ? ImGui.GetColorU32Col(ImGuiCol.Text, 1f) : color);
+        ImGui.PushStyleVarVec2(ImGuiStyleVar.ButtonTextAlign, new ImVec2 { X = 0f, Y = 0.5f });
+        bool pressed;
+        fixed (byte* label = Utf8.ToZeroTerminated(text + "###" + id))
+        {
+            pressed = ImGui.Button(label, new ImVec2 { X = MathF.Max(1f, Gui.Available.X), Y = 0f });
+        }
+
+        ImGui.PopStyleVar(1);
+        ImGui.PopStyleColor(4);
+        return pressed;
+    }
+
     /// <summary>
     /// A flat button of a toolbar: nothing but its icon (and <paramref name="text"/>) until the pointer is over it, and a ground in the accent color while <paramref name="active"/>. Its tooltip says what it does and its keys.
     /// Put the buttons that belong together side by side with <see cref="Gui.SameLine"/> and no space. True when it was pressed.
