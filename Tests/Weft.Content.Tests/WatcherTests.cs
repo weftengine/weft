@@ -82,14 +82,17 @@ public class WatcherTests
         watcher.TakeChanges();
 
         watcher.Lost(folder.Root, "res://", new InternalBufferOverflowException("too many changes"));
-        Assert.Equal(["res://deep/new.txt"], watcher.TakeChanges());
+        Assert.Equal(["res://deep/new.txt"], Files(watcher.TakeChanges()));
 
         // Once: the next time only what was written after this one.
         Thread.Sleep(50);
         watcher.Lost(folder.Root, "res://", new InternalBufferOverflowException("too many changes"));
-        Assert.Empty(watcher.TakeChanges());
+        Assert.Empty(Files(watcher.TakeChanges()));
         watcher.Lost(folder.Root, "res://", new IOException("no watches left"));
-        Assert.Empty(watcher.TakeChanges());
+        Assert.Empty(Files(watcher.TakeChanges()));
+
+        // Windows reports the folder of a new file too, and when it likes.
+        static IEnumerable<string> Files(IEnumerable<string> changes) => changes.Where(path => path.EndsWith(".txt", StringComparison.Ordinal));
     }
 
     [Fact]

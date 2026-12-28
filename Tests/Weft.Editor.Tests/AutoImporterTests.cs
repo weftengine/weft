@@ -362,12 +362,17 @@ public sealed class AutoImporterTests
         var importer = new AssetImporter(project.Session.Files!, project.Importers);
         Assert.Empty(importer.Run().Failed);
         File.WriteAllBytes(Path.Combine(Game(rig), "b.png"), TestAssets.Png(30));
+
+        // What was imported is what was written: the watcher may still report the first writes of both files.
+        string imported = Path.Combine(Game(rig), AssetImporter.LoadIndex(project.Session.Files!).Single(e => e.Source == "a.png").Artifact);
+        DateTime before = DateTime.UtcNow.AddDays(-1);
+        File.SetLastWriteTimeUtc(imported, before);
         var heard = new List<string>();
         project.Session.Reloader!.AssetsChanged += heard.AddRange;
         project.ImportOutdated();
         Settle(project);
         Assert.Contains("res://b.png", heard);
-        Assert.DoesNotContain("res://a.png", heard);
+        Assert.Equal(before, File.GetLastWriteTimeUtc(imported), TimeSpan.FromSeconds(3));
         Assert.Equal(AssetStatus.UpToDate, importer.StatusOf("b.png"));
     }
 
