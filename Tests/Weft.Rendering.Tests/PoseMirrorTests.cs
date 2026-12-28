@@ -16,10 +16,10 @@ public class PoseMirrorTests
     private static readonly int[] s_pairs = [0, 1, 4, 5, 2, 3, 6];
     private static readonly Vector3[] s_places = [new(0, 1, 0), new(0, 1.4f, 0.05f), new(0.2f, 1.5f, 0), new(0.7f, 1.5f, 0.1f), new(-0.2f, 1.5f, 0), new(-0.7f, 1.5f, 0.1f), new(0, 1, -0.4f)];
 
-    private static Quaternion Turn(Random random) => Quaternion.Normalize(new Quaternion(random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, random.NextSingle() - 0.5f));
+    internal static Quaternion Turn(Random random) => Quaternion.Normalize(new Quaternion(random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, random.NextSingle() - 0.5f));
 
     // A body that is the same on both sides, whose joints have axes of any direction, as they come from the tools; under an armature that is turned and scaled when asked.
-    private static SkinData Body(Random random, bool armature)
+    internal static SkinData Body(Random random, bool armature)
     {
         Matrix4x4 above = armature ? Matrix4x4.CreateScale(0.01f) * Matrix4x4.CreateRotationX(-MathF.PI / 2) : Matrix4x4.Identity;
         var world = new Matrix4x4[s_names.Length];
@@ -36,7 +36,7 @@ public class PoseMirrorTests
         return new SkinData("body", joints);
     }
 
-    private static Matrix4x4[] World(AnimationPose pose, SkinData skin)
+    internal static Matrix4x4[] World(AnimationPose pose, SkinData skin)
     {
         var world = new Matrix4x4[skin.Joints.Length];
         pose.ComputeWorldMatrices(skin, world);

@@ -42,6 +42,24 @@ public static class AnimationGraphRegistry
     /// <summary>A pose over another, for the whole body or a part.</summary>
     public const string Layer = "blend.layer";
 
+    /// <summary>The <c>mode</c> of a <see cref="Layer"/> that is shown in the place of the pose under it.</summary>
+    public const string LayerReplaces = "replace";
+
+    /// <summary>The <c>mode</c> of a <see cref="Layer"/> that is added to the pose under it: what it does away from its <c>from</c>.</summary>
+    public const string LayerAdds = "add";
+
+    /// <summary>The <c>from</c> of a <see cref="Layer"/> that is added as what its clips do away from where they start.</summary>
+    public const string LayerFromStart = "start";
+
+    /// <summary>The <c>from</c> of a <see cref="Layer"/> that is added as what it is away from the rest pose.</summary>
+    public const string LayerFromRest = "rest";
+
+    /// <summary>The <c>space</c> of a <see cref="Layer"/> whose joints are turned relative to what they hang from.</summary>
+    public const string LayerInJoints = "joint";
+
+    /// <summary>The <c>space</c> of a <see cref="Layer"/> whose joints are turned as they are in the character, whatever the joints under them do.</summary>
+    public const string LayerInCharacter = "character";
+
     /// <summary>A state machine: the graph inside the node holds its <see cref="State"/> nodes and the transitions between them.</summary>
     public const string Machine = "state.machine";
 
@@ -94,7 +112,7 @@ public static class AnimationGraphRegistry
             "Layer Blend",
             "Blending",
             [new("base", GraphPinDirection.In), new("layer", GraphPinDirection.In), new("out", GraphPinDirection.Out)],
-            new Dictionary<string, string> { ["param"] = "", ["weight"] = "1", ["mask"] = "" }),
+            new Dictionary<string, string> { ["param"] = "", ["weight"] = "1", ["mask"] = "", ["mode"] = LayerReplaces, ["from"] = LayerFromStart, ["space"] = LayerInJoints }),
         new(
             "state.machine",
             "State Machine",

@@ -35,6 +35,8 @@ public sealed class AnimationGraphInstance
     private SkinData? _skin;
     private SkeletonAsset? _skeleton;
     private bool _isBound;
+    private bool _atStart; // while the pose that a layer is added from is made: every clip is where it starts
+    private LayerBlender? _layers;
     private PoseMirror? _mirror;
     private IReadOnlyList<AnimationClipData>? _clips;
     private readonly AnimationLibrary? _library;
@@ -113,6 +115,11 @@ public sealed class AnimationGraphInstance
         public double Position;
         public string MaskName = "";
         public float[]? Mask;
+
+        /// <summary>How a layer is put over the pose under it (<see cref="CompiledAnimNode"/>).</summary>
+        public bool Adds;
+        public bool FromRest;
+        public bool InCharacter;
         public (float Threshold, int Node)[] Entries = [];
         public Machine? Machine;
     }
@@ -246,6 +253,9 @@ public sealed class AnimationGraphInstance
             Weight = node.Weight,
             Sync = node.Sync && node.Type != AnimationGraphRegistry.Layer,
             MaskName = node.Mask,
+            Adds = node.Adds,
+            FromRest = node.FromRest,
+            InCharacter = node.InCharacter,
             Entries = [.. node.InputNodeIndices.Zip(node.Thresholds, static (input, threshold) => (Threshold: threshold, Node: input)).Where(static entry => entry.Node >= 0).OrderBy(static entry => entry.Threshold)],
             Machine = node.Type == AnimationGraphRegistry.Machine ? new Machine(node) : null,
         };
@@ -471,6 +481,11 @@ public sealed class AnimationGraphInstance
                 machine.Fade = machine.Leaving < 0 ? null : machine.Fade;
             }
 
+            if ((node.Adds || node.InCharacter) && _layers?.IsFor(skin) != true)
+            {
+                _layers = new LayerBlender(skin);
+            }
+
             node.Mask = node.MaskName.Length > 0 ? MaskOf(skin, node.MaskName, ref unknown) : null;
         }
 
@@ -569,7 +584,7 @@ public sealed class AnimationGraphInstance
 
             case NodeKind.Layer:
                 Weigh(node);
-                Advance(node.A, dt, heard && (node.Mix < 1f || node.Mask is not null));
+                Advance(node.A, dt, heard && (node.Mix < 1f || node.Mask is not null || node.Adds));
                 Advance(node.B, dt, heard && node.Mix > 0f);
                 break;
 
@@ -974,7 +989,7 @@ public sealed class AnimationGraphInstance
                 {
                     Pose(node.A, pose);
                 }
-                else if (node.Mix >= 1f && node.Mask is null)
+                else if (node.Mix >= 1f && node.Mask is null && !node.Adds)
                 {
                     Pose(node.B, pose);
                 }
@@ -983,7 +998,19 @@ public sealed class AnimationGraphInstance
                     Pose(node.A, pose);
                     AnimationPose other = Spare();
                     Pose(node.B, other);
-                    PoseBlender.Blend(pose, other, node.Mix, pose, node.Mask, RootJointIndex);
+                    if (node.Adds)
+                    {
+                        Add(node, pose, other);
+                    }
+                    else if (node.InCharacter)
+                    {
+                        _layers!.BlendInCharacter(pose, other, node.Mix, node.Mask, RootJointIndex);
+                    }
+                    else
+                    {
+                        PoseBlender.Blend(pose, other, node.Mix, pose, node.Mask, RootJointIndex);
+                    }
+
                     _spareUsed--;
                 }
 
@@ -993,6 +1020,26 @@ public sealed class AnimationGraphInstance
                 pose.ResetToRestPose(_skin!);
                 break;
         }
+    }
+
+    // Adds what a layer does away from the rest pose, or from where its clips start: those are the same clips, mixed as they are now.
+    private void Add(Node node, AnimationPose pose, AnimationPose layer)
+    {
+        AnimationPose from = Spare();
+        if (node.FromRest)
+        {
+            from.ResetToRestPose(_skin!);
+        }
+        else
+        {
+            bool before = _atStart;
+            _atStart = true;
+            Pose(node.B, from);
+            _atStart = before;
+        }
+
+        _layers!.Add(pose, layer, from, node.Mix, node.Mask, RootJointIndex, node.InCharacter);
+        _spareUsed--;
     }
 
     private void Pose(Machine machine, AnimationPose pose)
@@ -1058,6 +1105,13 @@ public sealed class AnimationGraphInstance
         if (play.Clip is not { } clip)
         {
             pose.ResetToRestPose(skin);
+            return;
+        }
+
+        if (_atStart)
+        {
+            AnimationSampler.Sample(clip, skin, 0f, pose, loop: false);
+            pose.RootTravel = Vector3.Zero;
             return;
         }
 

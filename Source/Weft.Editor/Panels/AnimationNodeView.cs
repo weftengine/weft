@@ -137,6 +137,19 @@ internal static unsafe class AnimationNodeView
         if (isLayer)
         {
             DrawMask(ctx, model, node);
+            DrawWord(model, node, "mode", "Shows", "In place of the pose", "Added to the pose", AnimationGraphRegistry.LayerReplaces, AnimationGraphRegistry.LayerAdds, "Added, it leaves what is under it visible: a breath, a recoil, a head that looks aside");
+            if (Text(node, "mode") == AnimationGraphRegistry.LayerAdds)
+            {
+                DrawWord(model, node, "from", "Adds", "What its clips do", "What it is", AnimationGraphRegistry.LayerFromStart, AnimationGraphRegistry.LayerFromRest, "What its clips do away from their first frame, or how the pose differs from the rest pose");
+            }
+
+            bool keeps = Text(node, "space") == AnimationGraphRegistry.LayerInCharacter;
+            if (Gui.FieldCheckbox("Keeps direction", ref keeps))
+            {
+                Set(model, node, "space", keeps ? AnimationGraphRegistry.LayerInCharacter : AnimationGraphRegistry.LayerInJoints);
+            }
+
+            Gui.Tooltip("The part of the body points where the layer has it in the character, whatever the hips do under it: a weapon stays on its target");
         }
         else
         {
@@ -349,6 +362,18 @@ internal static unsafe class AnimationNodeView
         if (Gui.FieldCheckbox(label, ref value))
         {
             Set(model, node, property, value ? "true" : "false");
+        }
+
+        Gui.Tooltip(says);
+    }
+
+    // A property that is one of two words. A word that is neither is shown as the first, and is a problem of the graph.
+    private static void DrawWord(GraphEditorModel model, ContentGraphNode node, string property, string label, string usual, string other, string usualWord, string otherWord, string says)
+    {
+        int chosen = Text(node, property) == otherWord ? 1 : 0;
+        if (Ui.Combo(Gui.Field(label), ref chosen, usual, other))
+        {
+            Set(model, node, property, chosen == 1 ? otherWord : usualWord);
         }
 
         Gui.Tooltip(says);

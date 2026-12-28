@@ -324,6 +324,9 @@ public static class AnimationGraphCompiler
                     Parameter = Parameter(work, node, path),
                     Weight = Number(work, node, path, "weight", node.Type == AnimationGraphRegistry.Blend ? 0.5f : 1f),
                     Mask = Text(node, "mask").Trim(),
+                    Adds = Is(work, node, path, "mode", AnimationGraphRegistry.LayerReplaces, AnimationGraphRegistry.LayerAdds),
+                    FromRest = Is(work, node, path, "from", AnimationGraphRegistry.LayerFromStart, AnimationGraphRegistry.LayerFromRest),
+                    InCharacter = Is(work, node, path, "space", AnimationGraphRegistry.LayerInJoints, AnimationGraphRegistry.LayerInCharacter),
                     Sync = Flag(node, "sync"),
                 };
                 break;
@@ -354,6 +357,18 @@ public static class AnimationGraphCompiler
         }
 
         return work.Add(compiled, depth);
+    }
+
+    // Whether a property that is one of two words is the second. The first is what it is when the node does not say.
+    private static bool Is(Work work, GraphNode node, string path, string property, string usual, string other)
+    {
+        string value = Text(node, property);
+        if (value.Length > 0 && value != usual && value != other)
+        {
+            work.Problems.Add(new AnimationGraphProblem(path, $"The property '{property}' is '{value}': it is '{usual}' or '{other}'."));
+        }
+
+        return value == other;
     }
 
     // The clip of a Sample Clip node or of a state and how it plays.

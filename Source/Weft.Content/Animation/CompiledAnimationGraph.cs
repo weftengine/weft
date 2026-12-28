@@ -119,6 +119,15 @@ public sealed record CompiledAnimNode(string Id, string Type, int[] InputNodeInd
     /// <summary>The part of the body that a <c>blend.layer</c> node is for: a mask of the model's skeleton (<see cref="SkeletonAsset.Masks"/>), or a joint with those below it. Empty for the whole body.</summary>
     public string Mask { get; init; } = "";
 
+    /// <summary>Whether a <c>blend.layer</c> node is added to the pose under it, as what it does away from another pose, and not shown in its place.</summary>
+    public bool Adds { get; init; }
+
+    /// <summary>Whether that other pose is the rest pose, and not the start of the clips of the layer.</summary>
+    public bool FromRest { get; init; }
+
+    /// <summary>Whether the joints of a <c>blend.layer</c> node are turned as they are in the character, and not relative to what they hang from.</summary>
+    public bool InCharacter { get; init; }
+
     /// <summary>Where the parameter has each input of a <c>blend.1d</c> node.</summary>
     public IReadOnlyList<float> Thresholds { get; init; } = [];
 

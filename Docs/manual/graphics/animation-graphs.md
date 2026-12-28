@@ -70,6 +70,11 @@ When several could begin, the first one does. The arrows next to a transition's 
 
 ![The menu Add a node: a search field, Sample Clip under Clips, three kinds of blend under Blending, State Machine and Sub-graph under Flow, and a Comment frame here button](../../assets/screenshots/graphics/anim-add-node.png){ width="304" }
 
+A layer has two more choices:
+
+- **Shows: Added to the pose** leaves what is under it visible, and adds what the clips of the layer do away from their first frame: a breath, a recoil. **Adds: What it is** takes the difference to the rest pose instead, for poses that stand still.
+- **Keeps direction** has the part of the body point where the layer has it in the character, whatever the hips do under it: a weapon stays on its target while the character runs.
+
 - **In step**, in a blend, plays clips of different lengths in one rhythm, so that the feet of a walk and a run meet the ground together. Turn it off, or keep the idle in a state of its own, when one of the clips is a long idle: it would slow the others down.
 - **Speed**, **Starts at** (a share of the clip, 0.5 is half way) and **Mirrored** are there for each clip and state. *Mirrored* does with the right side what the clip does with the left. It finds the sides by the names of the joints, or by what they are in the [skeleton](animation.md#skeletons-that-models-share-wskl).
 
