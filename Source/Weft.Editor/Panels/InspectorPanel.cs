@@ -190,7 +190,7 @@ public sealed unsafe class InspectorPanel
             ImGuiTreeNodeFlags headerFlags = ImGuiTreeNodeFlags.Framed | ImGuiTreeNodeFlags.SpanFullWidth | ImGuiTreeNodeFlags.AllowOverlap | ImGuiTreeNodeFlags.NoTreePushOnOpen | (info.Name == nameof(WorldTransform) ? ImGuiTreeNodeFlags.None : ImGuiTreeNodeFlags.DefaultOpen);
             EditorTheme.PushPanelHeader();
             bool compBold = EditorFonts.PushBold();
-            bool open = IconUi.TreeNode(ctx.Icons, IconCatalog.ForComponent(info.Name), displayName + "##" + info.Name, headerFlags);
+            bool open = IconUi.TreeNode(ctx.Icons, info.IsBehaviour ? IconId.Script : IconCatalog.ForComponent(info.Name), displayName + "##" + info.Name, headerFlags);
             EditorFonts.Pop(compBold);
             EditorTheme.PopRow();
             if (compOverridden)
