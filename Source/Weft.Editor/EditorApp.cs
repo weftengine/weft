@@ -1016,6 +1016,8 @@ public static unsafe partial class EditorApp
                 ("edit.paste", Editing, () => project.Paste(ctx.Clipboard)),
                 ("edit.paste_child", Editing, () => project.Paste(ctx.Clipboard, project.Selected.Active)),
                 ("edit.duplicate", Editing, () => project.Duplicate(project.Selected.TopLevel())),
+                ("file.new", () => !_dialogFlow.Busy, () => NewScene(project)),
+                ("file.open", () => !_dialogFlow.Busy, () => _dialogFlow.OpenScene()),
                 ("file.save", () => true, () => _ = Save(project)),
                 ("file.save_as", () => !project.InPrefabMode, () => _dialogFlow.SaveSceneAs()),
                 ("play.toggle", () => true, () => TogglePlay(project)),
@@ -1046,6 +1048,15 @@ public static unsafe partial class EditorApp
                 }
             }
         }
+
+        /// <summary>Starts an empty scene, after the question about what is not saved.</summary>
+        private void NewScene(EditorProject project) => _leave.Ask("New scene", project.UnsavedInWorld(), () =>
+        {
+            if (!project.TryNewScene(out string? error))
+            {
+                Say(error!);
+            }
+        });
 
         /// <summary>Saves the active prefab stage when in prefab mode, or the scene otherwise.</summary>
         private bool Save(EditorProject project) => project.InPrefabMode ? SaveActiveStage(project) : SaveSceneOnly(project);
@@ -1152,18 +1163,12 @@ public static unsafe partial class EditorApp
             {
                 // The system's dialog may stay open while the editor runs on (it is not modal on every platform): the entries that would open another one are greyed meanwhile.
                 bool dialogFree = !_dialogFlow.Busy;
-                if (IconUi.MenuItem(_icons, IconId.NewFile, "New scene", null, dialogFree)) // a Save as that is answered after a New scene would write the empty scene
+                if (IconUi.MenuItem(_icons, IconId.NewFile, "New scene", ctx.Shortcut("file.new"), dialogFree)) // a Save as that is answered after a New scene would write the empty scene
                 {
-                    _leave.Ask("New scene", project.UnsavedInWorld(), () =>
-                    {
-                        if (!project.TryNewScene(out string? error))
-                        {
-                            Say(error!);
-                        }
-                    });
+                    NewScene(project);
                 }
 
-                if (IconUi.MenuItem(_icons, IconId.FolderOpen, "Open scene...", null, dialogFree))
+                if (IconUi.MenuItem(_icons, IconId.FolderOpen, "Open scene...", ctx.Shortcut("file.open"), dialogFree))
                 {
                     _dialogFlow.OpenScene();
                 }

@@ -227,6 +227,12 @@ public static unsafe partial class EditorApp
         {
             EditorProject project = ctx.Project;
             bool editing = !project.IsPlaying;
+            if (!_dialogFlow.Busy)
+            {
+                yield return Command("New scene", "File", IconId.NewFile, () => NewScene(project), "file.new");
+                yield return Command("Open scene...", "File", IconId.FolderOpen, () => _dialogFlow.OpenScene(), "file.open");
+            }
+
             yield return Command("Save", "File", IconId.Save, () => _ = Save(project), "file.save");
             yield return Command(editing ? "Play" : "Stop", "Toolbar", editing ? IconId.Play : IconId.Stop, () => TogglePlay(project), "play.toggle");
             if (editing)

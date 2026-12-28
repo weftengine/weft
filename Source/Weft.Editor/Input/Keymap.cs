@@ -91,6 +91,8 @@ public sealed class Keymap
     [
         new("edit.undo", "Undo", KeyContext.Global, [Chord("Ctrl+Z")]),
         new("edit.redo", "Redo", KeyContext.Global, [Chord("Ctrl+Y"), Chord("Ctrl+Shift+Z")]),
+        new("file.new", "New scene", KeyContext.Global, [Chord("Ctrl+N")]),
+        new("file.open", "Open scene", KeyContext.Global, [Chord("Ctrl+O")]),
         new("file.save", "Save", KeyContext.Global, [Chord("Ctrl+S")]),
         new("file.save_as", "Save as", KeyContext.Global, [Chord("Ctrl+Shift+S")]),
         new("play.toggle", "Play or stop", KeyContext.Global, [Chord("F5")], InGame: true),
