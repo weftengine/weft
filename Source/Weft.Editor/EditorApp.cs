@@ -831,12 +831,14 @@ public static unsafe partial class EditorApp
         {
             if (project is not null && _viewport.Wanted && ctx.Viewport is { } viewport && !held)
             {
-                if (ctx.Gizmo.ShowGrid)
+                // Through the camera of the game that plays, the game is seen as a player sees it: the grid, the outlines and the marks are for the editor's camera.
+                bool asPlayer = project.IsPlaying && viewport.UsedGameCamera;
+                if (ctx.Gizmo.ShowGrid && !asPlayer)
                 {
-                    EditorHelpers.DrawGrid(project.Session.DebugDraw, ctx.Camera.Target);
+                    EditorHelpers.DrawGrid(project.Session.DebugDraw, ctx.Camera.Target, ctx.Camera.Distance);
                 }
 
-                if (ctx.Gizmo.ShowHelpers)
+                if (ctx.Gizmo.ShowHelpers && !asPlayer)
                 {
                     EditorHelpers.Draw(project.World, project.Session.Models, project.Session.DebugDraw, project.Selected, project.Session.Effects, project.Session.Terrain);
                     foreach (Weft.Reflection.Entity selected in project.Selected.Items)

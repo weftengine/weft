@@ -67,6 +67,10 @@ public static unsafe partial class Gizmo
     [DllImport(LibraryName, EntryPoint = "agz_recompose_matrix", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void RecomposeMatrix(float* translation, float* rotation, float* scale, float* matrix);
 
+    /// <summary>Gives a part of the gizmos (an AgzColor) a color, as ImGui packs it (red in the lowest byte).</summary>
+    [DllImport(LibraryName, EntryPoint = "agz_set_color", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void SetColor(int part, uint color);
+
     /// <summary>Draws into `drawList` (an ImDrawList*), or with NULL into the current window's.</summary>
     [DllImport(LibraryName, EntryPoint = "agz_set_drawlist", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void SetDrawlist(void* drawList);
@@ -74,6 +78,10 @@ public static unsafe partial class Gizmo
     /// <summary>The size of the gizmo as a fraction of the clip space (0.1 by default).</summary>
     [DllImport(LibraryName, EntryPoint = "agz_set_gizmo_size_clip_space", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void SetGizmoSizeClipSpace(float size);
+
+    /// <summary>How thick the lines of the three gizmos are, in pixels, and how big the head of the arrows is.</summary>
+    [DllImport(LibraryName, EntryPoint = "agz_set_lines", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void SetLines(float translate, float rotate, float scale, float arrow);
 
     /// <summary>Whether the camera is orthographic (true) or perspective.</summary>
     [DllImport(LibraryName, EntryPoint = "agz_set_orthographic", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]

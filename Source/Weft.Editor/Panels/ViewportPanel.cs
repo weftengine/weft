@@ -590,6 +590,21 @@ public sealed unsafe class ViewportPanel
         return 0xFF000000 | (Channel(color.Z / most) << 16) | (Channel(color.Y / most) << 8) | Channel(color.X / most);
     }
 
+    // The library's own colours are dark and pure: these are the ones of the grid's axes, with the handle under the pointer in yellow.
+    private static void StyleGizmo()
+    {
+        ReadOnlySpan<uint> axes = [EditorHelpers.AxisX, EditorHelpers.AxisY, EditorHelpers.AxisZ];
+        for (int i = 0; i < axes.Length; i++)
+        {
+            Gizmo.SetColor((int)AgzColor.AxisX + i, axes[i]);
+            Gizmo.SetColor((int)AgzColor.PlaneX + i, (axes[i] & 0x00FFFFFF) | 0x80000000);
+        }
+
+        Gizmo.SetColor((int)AgzColor.Selection, 0xE63DC5FF);
+        Gizmo.SetColor((int)AgzColor.Inactive, 0x99A0A0A0);
+        Gizmo.SetLines(Gui.Scaled(3f), Gui.Scaled(3f), Gui.Scaled(3f), Gui.Scaled(7f));
+    }
+
     private bool DrawGizmo(EditorContext ctx, Vector2 min, Vector2 size)
     {
         EditorProject project = ctx.Project;
@@ -598,6 +613,7 @@ public sealed unsafe class ViewportPanel
 
         Gizmo.SetDrawlist(ImGui.GetWindowDrawList());
         Gizmo.SetRect(min.X, min.Y, size.X, size.Y);
+        StyleGizmo();
 
         bool busy = false;
         GizmoSettings g = ctx.Gizmo;
@@ -673,6 +689,11 @@ public sealed unsafe class ViewportPanel
         // While it is dragged or turning the cube keeps its own matrix: the camera snaps to what the cube asks (see EditorCamera.LookAlong), which must not feed back into the cube's turn.
         Matrix4x4 view = _cubeView ?? camera;
         Matrix4x4 before = view;
+        for (int i = 0; i < 3; i++)
+        {
+            Gizmo.SetColor((int)AgzColor.AxisX + i, 0xFF000000 | (0x50u << (8 * i)));     // the library makes the faces lighter than the colour it is given
+        }
+
         Gizmo.ViewManipulate((float*)&view, 8f, min.X + size.X - 96, min.Y + 6, 90, 90, 0x00000000);
         bool sound = MathF.Abs(view.GetDeterminant() - 1f) < 0.01f;    // dragged from straight above or below, its first matrix can be flat
         if (view != before && sound)

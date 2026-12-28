@@ -51,6 +51,19 @@ typedef enum AgzMode
     AGZ_WORLD = 1,
 } AgzMode;
 
+/** What agz_set_color gives a color to. */
+typedef enum AgzColor
+{
+    AGZ_COLOR_AXIS_X = 0,
+    AGZ_COLOR_AXIS_Y = 1,
+    AGZ_COLOR_AXIS_Z = 2,
+    AGZ_COLOR_PLANE_X = 3,
+    AGZ_COLOR_PLANE_Y = 4,
+    AGZ_COLOR_PLANE_Z = 5,
+    AGZ_COLOR_SELECTION = 6, /**< The handle under the pointer, or in use. */
+    AGZ_COLOR_INACTIVE = 7,  /**< Every handle of a disabled gizmo. */
+} AgzColor;
+
 /** Starts ImGuizmo's frame: call it after the ImGui frame has begun, before any other call. */
 WEFT_IMGUIZMO_API void agz_begin_frame(void);
 
@@ -72,6 +85,12 @@ WEFT_IMGUIZMO_API void agz_pop_id(void);
 
 /** The size of the gizmo as a fraction of the clip space (0.1 by default). */
 WEFT_IMGUIZMO_API void agz_set_gizmo_size_clip_space(float size);
+
+/** Gives a part of the gizmos (an AgzColor) a color, as ImGui packs it (red in the lowest byte). */
+WEFT_IMGUIZMO_API void agz_set_color(int32_t part, uint32_t color);
+
+/** How thick the lines of the three gizmos are, in pixels, and how big the head of the arrows is. */
+WEFT_IMGUIZMO_API void agz_set_lines(float translate, float rotate, float scale, float arrow);
 
 /** Whether an axis may flip to face the camera (true by default). */
 WEFT_IMGUIZMO_API void agz_allow_axis_flip(bool allow);

@@ -9,6 +9,8 @@
 static_assert((int)ImGuizmo::TRANSLATE == (int)AGZ_TRANSLATE && (int)ImGuizmo::ROTATE == (int)AGZ_ROTATE && (int)ImGuizmo::SCALE == (int)AGZ_SCALE
     && (int)ImGuizmo::SCALEU == (int)AGZ_SCALE_UNIFORM && (int)ImGuizmo::UNIVERSAL == (int)AGZ_UNIVERSAL && (int)ImGuizmo::BOUNDS == (int)AGZ_BOUNDS, "ImGuizmo::OPERATION");
 static_assert((int)ImGuizmo::LOCAL == (int)AGZ_LOCAL && (int)ImGuizmo::WORLD == (int)AGZ_WORLD, "ImGuizmo::MODE");
+static_assert((int)ImGuizmo::DIRECTION_X == (int)AGZ_COLOR_AXIS_X && (int)ImGuizmo::PLANE_X == (int)AGZ_COLOR_PLANE_X && (int)ImGuizmo::SELECTION == (int)AGZ_COLOR_SELECTION && (int)ImGuizmo::INACTIVE == (int)AGZ_COLOR_INACTIVE,
+    "ImGuizmo::COLOR");
 
 extern "C"
 {
@@ -27,6 +29,23 @@ extern "C"
     WEFT_IMGUIZMO_API void agz_pop_id(void) { ImGuizmo::PopID(); }
 
     WEFT_IMGUIZMO_API void agz_set_gizmo_size_clip_space(float size) { ImGuizmo::SetGizmoSizeClipSpace(size); }
+
+    WEFT_IMGUIZMO_API void agz_set_color(int32_t part, uint32_t color)
+    {
+        if (part >= 0 && part < (int32_t)ImGuizmo::COUNT)
+        {
+            ImGuizmo::GetStyle().Colors[part] = ImGui::ColorConvertU32ToFloat4(color);
+        }
+    }
+
+    WEFT_IMGUIZMO_API void agz_set_lines(float translate, float rotate, float scale, float arrow)
+    {
+        ImGuizmo::Style& style = ImGuizmo::GetStyle();
+        style.TranslationLineThickness = translate;
+        style.RotationLineThickness = rotate;
+        style.ScaleLineThickness = scale;
+        style.TranslationLineArrowSize = arrow;
+    }
 
     WEFT_IMGUIZMO_API void agz_allow_axis_flip(bool allow) { ImGuizmo::AllowAxisFlip(allow); }
 

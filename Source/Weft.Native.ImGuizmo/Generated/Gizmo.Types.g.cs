@@ -7,6 +7,19 @@ using Weft.Interop;
 
 namespace Weft.Native.ImGuizmo;
 
+/// <summary>What agz_set_color gives a color to.</summary>
+public enum AgzColor : uint
+{
+    AxisX = 0,
+    AxisY = 1,
+    AxisZ = 2,
+    PlaneX = 3,
+    PlaneY = 4,
+    PlaneZ = 5,
+    Selection = 6,
+    Inactive = 7,
+}
+
 /// <summary>Whether the gizmo's axes follow the object (local) or the world.</summary>
 public enum AgzMode : uint
 {

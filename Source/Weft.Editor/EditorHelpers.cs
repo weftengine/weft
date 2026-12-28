@@ -13,7 +13,16 @@ namespace Weft.Editor;
 /// <summary>What the editor draws into the viewport besides the scene, as debug lines: a ground grid (<see cref="DrawGrid"/>), the selection's bounds, and a mark for lights and cameras (which have no model to see).</summary>
 public static class EditorHelpers
 {
-    private static readonly uint GridColor = DebugColor.Rgba(90, 90, 100, 120);
+    /// <summary>The colours of the axes in the viewport, of the gizmo as of the grid. They are the same in every theme: what is behind them is the scene.</summary>
+    public static readonly uint AxisX = DebugColor.Rgba(229, 72, 77);
+    /// <inheritdoc cref="AxisX"/>
+    public static readonly uint AxisY = DebugColor.Rgba(104, 190, 70);
+    /// <inheritdoc cref="AxisX"/>
+    public static readonly uint AxisZ = DebugColor.Rgba(62, 130, 246);
+
+    // How far the grid goes from its middle, in cells, and the length of the pieces its lines are drawn in, each with its own share of the fading.
+    private const int GridHalf = 40;
+    private const int GridPiece = 5;
     private static readonly uint SelectionColor = DebugColor.Rgba(200, 120, 30);
     /// <summary>The colour of the outline of the mesh under a dragged material.</summary>
     public static readonly uint DropColor = DebugColor.Rgba(90, 200, 255);
@@ -117,20 +126,43 @@ public static class EditorHelpers
         }
     }
 
-    /// <summary>Draws the grid on the ground around <paramref name="around"/>, with the X axis in red and the Z axis in blue.</summary>
-    public static void DrawGrid(DebugDraw debug, Double3 around)
+    /// <summary>
+    /// Draws the grid on the ground around <paramref name="around"/>: a stronger line every ten cells, the X axis of the world in red and its Z axis in blue where the grid reaches them, all fading out towards the edge. A cell is a
+    /// metre; seen from farther away (<paramref name="distance"/>) the lines between the strong ones fade, and a cell is ten metres, then a hundred.
+    /// </summary>
+    public static void DrawGrid(DebugDraw debug, Double3 around, double distance)
     {
-        const int half = 20;
-        double cx = Math.Round(around.X);
-        double cz = Math.Round(around.Z);
-        for (int i = -half; i <= half; i++)
+        double level = Math.Clamp(Math.Log10(Math.Max(distance, 2.5) / 2.5), 0, 6);
+        double cell = Math.Pow(10, Math.Floor(level));
+        double toNext = level - Math.Floor(level);
+        double fine = 130 * (1 - (toNext * toNext * toNext));
+        double strong = 235 + ((130 - 235) * toNext);
+        long middleX = (long)Math.Round(around.X / cell);
+        long middleZ = (long)Math.Round(around.Z / cell);
+        for (int i = -GridHalf; i <= GridHalf; i++)
         {
-            uint colorX = i == 0 ? DebugColor.Blue : GridColor;
-            uint colorZ = i == 0 ? DebugColor.Red : GridColor;
-            debug.Line(new Double3(cx + i, 0, cz - half), new Double3(cx + i, 0, cz + half), colorX);
-            debug.Line(new Double3(cx - half, 0, cz + i), new Double3(cx + half, 0, cz + i), colorZ);
+            long x = middleX + i;
+            long z = middleZ + i;
+            for (int from = -GridHalf; from < GridHalf; from += GridPiece)
+            {
+                double middle = from + (GridPiece * 0.5);
+                double away = ((i * i) + (middle * middle)) / (GridHalf * GridHalf);
+                if (away >= 1)
+                {
+                    continue;
+                }
+
+                double shown = (1 - away) * (1 - away);
+                double z0 = (middleZ + from) * cell;
+                double x0 = (middleX + from) * cell;
+                debug.Line(new Double3(x * cell, 0, z0), new Double3(x * cell, 0, z0 + (GridPiece * cell)), LineColor(x, AxisZ, fine, strong, shown));
+                debug.Line(new Double3(x0, 0, z * cell), new Double3(x0 + (GridPiece * cell), 0, z * cell), LineColor(z, AxisX, fine, strong, shown));
+            }
         }
     }
+
+    private static uint LineColor(long index, uint axis, double fine, double strong, double shown) =>
+        index == 0 ? (axis & 0x00FFFFFF) | ((uint)(255 * Math.Sqrt(shown)) << 24) : DebugColor.Rgba(45, 45, 52, (byte)((index % 10 == 0 ? strong : fine) * shown));
 
     private static void DrawCameraMark(DebugDraw debug, Trs placement, uint color)
     {
