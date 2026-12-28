@@ -481,6 +481,11 @@ public sealed unsafe class HierarchyPanel
             chosen = () => project.CreateSun(parent);
         }
 
+        if (IconUi.MenuItem(icons, IconId.Sky, "Sky"))
+        {
+            chosen = () => project.CreateSky(parent);
+        }
+
         if (IconUi.MenuItem(icons, IconId.Camera, "Camera"))
         {
             chosen = () => project.CreateCamera(parent);

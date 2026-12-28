@@ -1534,18 +1534,14 @@ public sealed class EditorProject : IDisposable
         Create("Create Point Light", "Point Light", parent, at, e => World.Set(e, Light.Point(Vector3.One, 80f, 12f)));
 
     public Entity CreateSun(Entity parent = default) =>
-        Create("Create Sun", "Sun", parent, default, e =>
-        {
-            World.Set(e, new Transform(new Double3(0, 10, 0), Quaternion.CreateFromYawPitchRoll(0.6f, -0.9f, 0f), Vector3.One));
-            World.Set(e, Light.Sun(Vector3.One, 3f));
-        });
+        Create("Create Sun", "Sun", parent, default, e => ScenePresets.Sun(World, e));
+
+    /// <summary>A <see cref="SkyEnvironment"/>: the atmosphere, lit by the sun of the scene. Selected, as one step.</summary>
+    public Entity CreateSky(Entity parent = default) =>
+        Create("Create Sky", "Sky", parent, default, e => ScenePresets.Sky(World, e));
 
     public Entity CreateCamera(Entity parent = default, Double3 at = default) =>
-        Create("Create Camera", "Camera", parent, at == default ? new Double3(0, 2, 6) : at, e =>
-        {
-            World.Set(e, CameraComponent.Default);
-            World.Add<MainCamera>(e);
-        });
+        Create("Create Camera", "Camera", parent, at == default ? new Double3(0, 2, 6) : at, e => ScenePresets.Camera(World, e));
 
     /// <summary>
     /// An entity with the physics components of <paramref name="preset"/> (a <see cref="Weft.Physics.Collider"/>, and a <see cref="Weft.Physics.Rigidbody"/> for the ones that move), at <paramref name="at"/>, selected, as

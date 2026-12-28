@@ -103,7 +103,7 @@ internal sealed unsafe class NewProjectDialog(IFileDialogs dialogs, Action<strin
         }
         else
         {
-            EditorUi.Muted($"Makes {_model.Folder} with a scene, a sun, a camera and a package for scripts.");
+            EditorUi.Muted($"Makes {_model.Folder} with a scene in daylight, a camera and a package for scripts.");
         }
 
         ImGui.PopTextWrapPos();

@@ -32,7 +32,7 @@ public sealed class NewProjectTests
         EditorProject project = host.Current!;
         string scene = project.StartScenePath(null)!;
         Assert.True(project.TryOpenScene(scene, out error), error);
-        Assert.Equal(["Camera", "Sun"], project.World.UserEntities().Select(e => project.World.GetName(e)!).Order());
+        Assert.Equal(["Camera", "Sky", "Sun"], project.World.UserEntities().Select(e => project.World.GetName(e)!).Order());
         Assert.False(project.SceneDirty);
         Assert.Contains("tom_jerry_s_2nd_game", project.Browser.WritablePackages());
         Assert.True(project.Play(), project.PlayError);

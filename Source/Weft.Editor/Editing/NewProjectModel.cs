@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Numerics;
 using System.Security;
 using System.Text;
 using Weft.Content.Assets;
@@ -12,13 +11,12 @@ using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Editor.Assets;
 using Weft.Reflection;
-using Weft.Rendering;
 
 namespace Weft.Editor.Editing;
 
 /// <summary>
 /// <b>New project</b>: a name and a place for a game that does not exist yet, and the folder made from them (<see cref="TryCreate"/>), which has what a game starts with: its <c>game.wgam</c>, a package for its scripts
-/// and a scene with a sun and a camera, which the game opens with. No ImGui here.
+/// and a scene with a sun, a sky and a camera, which the game opens with. No ImGui here.
 /// </summary>
 public sealed class NewProjectModel
 {
@@ -134,17 +132,15 @@ public sealed class NewProjectModel
 
         """;
 
-    // The sun and the camera of the Create menu.
+    // The sun, the sky and the camera of the Create menu.
     private static string SceneText()
     {
         using var world = new World();
-        Entity sun = world.CreateEntity("Sun");
-        world.Set(sun, new Transform(new Double3(0, 10, 0), Quaternion.CreateFromYawPitchRoll(0.6f, -0.9f, 0f), Vector3.One));
-        world.Set(sun, Light.Sun(Vector3.One, 3f));
+        ScenePresets.Sun(world, world.CreateEntity("Sun"));
+        ScenePresets.Sky(world, world.CreateEntity("Sky"));
         Entity camera = world.CreateEntity("Camera");
         world.Set(camera, Transform.At(new Double3(0, 2, 6)));
-        world.Set(camera, CameraComponent.Default);
-        world.Add<MainCamera>(camera);
+        ScenePresets.Camera(world, camera);
         return world.SaveScene();
     }
 }
