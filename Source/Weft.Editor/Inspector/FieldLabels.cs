@@ -11,10 +11,13 @@ namespace Weft.Editor.Inspector;
 /// </summary>
 public static class FieldLabels
 {
+    // What names spell as words and people write in capitals.
+    private static readonly HashSet<string> s_abbreviations = new(StringComparer.Ordinal) { "ik", "gi", "gtao", "taa", "ev100", "iso", "gt7", "aces", "pbr", "uv", "hdr", "rgb", "rgba", "uid", "ui", "fov", "lod" };
+
     /// <summary>
     /// A name as words, first letter in uppercase. A leading underscore is dropped; a text with spaces is already a sentence (only its first letter is raised); <c>snake_case</c>,
     /// <c>PascalCase</c> and <c>camelCase</c> are split into words and lowercased, except acronyms (<c>UVScale</c> gives <c>UV scale</c>) and digits stay with their word (<c>Lod2Bias</c> gives <c>Lod2 bias</c>).
-    /// Abbreviations that names spell as words are written as abbreviations: <c>IkGoal</c> gives <c>IK goal</c>, <c>GiVolume</c> gives <c>GI volume</c>.
+    /// Abbreviations that names spell as words are written as abbreviations: <c>IkGoal</c> gives <c>IK goal</c>, <c>GiVolume</c> gives <c>GI volume</c>, <c>MinEv100</c> gives <c>Min EV100</c>.
     /// A text that does not start with a letter (<c>[3]</c>, <c>(none)</c>) is left alone. Text after a <c>##</c> (an ImGui id) is kept as it is.
     /// </summary>
     /// <param name="name">The name, as the code or the data spells it.</param>
@@ -78,7 +81,7 @@ public static class FieldLabels
         for (int i = 0; i < words.Count; i++)
         {
             string lower = words[i].ToLowerInvariant();
-            words[i] = lower is "ik" or "gi" ? words[i].ToUpperInvariant() : IsAcronym(words[i]) ? words[i] : lower;
+            words[i] = s_abbreviations.Contains(lower) ? words[i].ToUpperInvariant() : IsAcronym(words[i]) ? words[i] : lower;
         }
 
         return Raise(string.Join(' ', words));
