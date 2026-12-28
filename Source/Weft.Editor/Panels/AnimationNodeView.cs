@@ -68,6 +68,10 @@ internal static unsafe class AnimationNodeView
                 DrawSlot(ctx, model, node);
                 break;
 
+            case AnimationGraphRegistry.Release:
+                DrawRelease(ctx, model, node);
+                break;
+
             case AnimationGraphRegistry.Blend1D:
                 DrawBlendAlong(model, node);
                 break;
@@ -169,6 +173,36 @@ internal static unsafe class AnimationNodeView
         Gui.Tooltip("Actions that scripts play in the slot of this name show here, over the pose that comes in: animation:play_action(hero, \"Wave\", \"arms\")");
         DrawOver(ctx, model, node);
         TransitionView.Dim("Without an action the pose goes through as it is.");
+    }
+
+    // The goal that is let go while the pose shows: the ground, what the character looks at, or a joint, typed (the graph does not know the model it will play on) or picked from those of the skeletons there are.
+    private static void DrawRelease(EditorContext ctx, GraphEditorModel model, ContentGraphNode node)
+    {
+        string goal = Text(node, "goal");
+        int kind = goal switch { AnimationGraphRegistry.GoalFeet => 0, AnimationGraphRegistry.GoalLook => 1, _ => 2 };
+        if (Ui.Combo(Gui.Field("Lets go of"), ref kind, "The ground (Foot IK)", "What it looks at (Look at)", "A goal (IK goal)"))
+        {
+            goal = kind switch { 0 => AnimationGraphRegistry.GoalFeet, 1 => AnimationGraphRegistry.GoalLook, _ => "" };
+            Set(model, node, "goal", goal);
+        }
+
+        if (kind == 2)
+        {
+            if (Gui.InputText(Gui.Field("Joint"), ref goal, hint: "LeftHand"))
+            {
+                Set(model, node, "goal", goal.Trim(), merge: true);
+            }
+
+            Gui.Tooltip("The joint or the socket that the IK goal names");
+        }
+
+        DrawParameter(model, node, "Always the same", "Goes from 0, held, to 1, let go");
+        if (Text(node, "param").Length == 0)
+        {
+            DrawNumber(model, node, "weight", "Amount", 1f, 0.005f, 0f, 1f, "1 lets go wholly, 0 not at all");
+        }
+
+        TransitionView.Dim("While this pose shows, the character does not reach for the goal. It fades as the pose does.");
     }
 
     // How a layer or an action is put over the pose under it.

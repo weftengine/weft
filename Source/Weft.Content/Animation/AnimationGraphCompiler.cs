@@ -36,6 +36,9 @@ public static class AnimationGraphCompiler
         /// <summary>The graphs that were asked for: the path and the document of each, or what is wrong with it.</summary>
         public readonly Dictionary<string, (string Path, GraphDocument? Document, string Problem)> Opened = new(StringComparer.Ordinal);
 
+        /// <summary>The goals that nodes let go of.</summary>
+        public readonly HashSet<string> Goals = new(StringComparer.Ordinal);
+
         /// <summary>The files that the one being compiled is used by.</summary>
         public readonly List<string> Users = [];
 
@@ -341,6 +344,19 @@ public static class AnimationGraphCompiler
                     FromRest = Is(work, node, path, "from", AnimationGraphRegistry.LayerFromStart, AnimationGraphRegistry.LayerFromRest),
                     InCharacter = Is(work, node, path, "space", AnimationGraphRegistry.LayerInJoints, AnimationGraphRegistry.LayerInCharacter),
                 };
+                break;
+
+            case AnimationGraphRegistry.Release:
+                compiled = compiled with { Goal = Text(node, "goal").Trim(), Parameter = Parameter(work, node, path), Weight = Number(work, node, path, "weight", 1f) };
+                if (compiled.Goal.Length == 0)
+                {
+                    work.Problems.Add(new AnimationGraphProblem(path, $"The node names no goal: it is '{AnimationGraphRegistry.GoalFeet}', '{AnimationGraphRegistry.GoalLook}', or the joint that reaches."));
+                }
+                else if (work.Goals.Add(compiled.Goal) && work.Goals.Count == AnimationGraphRegistry.MaxGoals + 1)
+                {
+                    work.Problems.Add(new AnimationGraphProblem(path, $"The graph releases more than {AnimationGraphRegistry.MaxGoals} goals."));
+                }
+
                 break;
 
             case AnimationGraphRegistry.Blend1D:

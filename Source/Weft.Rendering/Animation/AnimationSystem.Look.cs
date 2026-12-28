@@ -99,7 +99,7 @@ public sealed partial class AnimationSystem
         Vector3 eye = head + Vector3.Transform(look.Point.Position, turned);
         (float Yaw, float Pitch) seen = target is { } point ? AnglesOf(Vector3.Transform(point - eye, inBody)) : default;
         Follow(look, target is null ? null : seen, deltaSeconds);
-        float weight = look.Weight * (1f - Math.Clamp(float.IsFinite(look.Settings.Release) ? look.Settings.Release : 0f, 0f, 1f));
+        float weight = look.Weight * Held(look.Settings.Release) * Held(state, AnimationGraphRegistry.GoalLook);
         if (weight < 1e-4f)
         {
             return;

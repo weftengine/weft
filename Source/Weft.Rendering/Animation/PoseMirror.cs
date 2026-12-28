@@ -73,6 +73,7 @@ internal sealed class PoseMirror
 
         output.RootTravel = pose.RootTravel with { X = -pose.RootTravel.X };
         output.RootTurn = -pose.RootTurn;
+        output.Releases = pose.Releases;
     }
 
     private Vector3 Mirrored(Vector3 movement, int joint, int pair)

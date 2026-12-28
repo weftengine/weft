@@ -127,6 +127,20 @@ world:set(hero, world:component("FootIk"), { Release = if jumping then 1 else 0 
 
 A character controller goes up a step in an instant. With `FootIk`, the body follows smoothly.
 
+## Let go in a graph
+
+A jump has no use for the ground, and a hand that reloads does not hold the rifle. In an [animation graph](animation-graphs.md), put a **Release Goal** node after the pose, and choose what it lets go of:
+
+- **The ground**: the feet of the `FootIk`.
+- **What it looks at**: the target of the `LookAt`.
+- **A goal**: an `IkGoal`, by the joint that it names, such as `LeftHand`.
+
+While the pose shows, the character does not reach for that goal. It fades as the pose does: a transition to the jump of 0.2 seconds takes 0.2 seconds to let go. The **Amount** can follow a parameter.
+
+Behind a [Layer Blend](animation-graphs.md#blending) for a part of the body, the node counts for the layer: a reload on the upper body frees the left hand, and the feet stay on the ground.
+
+A graph can release up to 8 goals.
+
 ## What comes first
 
 Each frame, a character is posed in this order: its clips and its graph, actions, [root motion](root-motion.md), the feet, looking, reaching, a [ragdoll](../physics/ragdolls.md), and last what is [attached](animation.md#things-in-hands-joints-and-sockets) to it. So a hand still finds its goal when the hips go down or the chest turns.

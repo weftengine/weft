@@ -158,4 +158,33 @@ public class AnimationGraphCompilerTests
         GraphNode machine = AnimationGraphRegistry.CreateNode("m", AnimationGraphRegistry.Machine, 0f, 0f);
         Assert.Equal(machine.FindProperty("default")!.Value, Assert.Single(machine.Inner!.Nodes).Id);
     }
+
+    [Fact]
+    public void ANodeSaysWhichGoalItLetsGo()
+    {
+        static AnimationGraphCompileResult Compiled(params string[] goals)
+        {
+            string[] ids = ["c", .. goals.Select(static (_, i) => $"r{i}"), "o"];
+            return AnimationGraphCompiler.Compile(new GraphDocument
+            {
+                Format = AssetFormats.AnimationGraph,
+                Parameters = [new GraphParameter("jump", GraphParameterType.Number)],
+                Nodes =
+                [
+                    AnimationGraphRegistry.CreateNode("c", AnimationGraphRegistry.Clip, 0f, 0f),
+                    .. goals.Select(static (goal, i) => AnimationGraphRegistry.CreateNode($"r{i}", AnimationGraphRegistry.Release, 0f, 0f) with { Properties = [GraphProperty.Text("goal", goal), GraphProperty.Text("param", "jump")] }),
+                    AnimationGraphRegistry.CreateNode("o", AnimationGraphRegistry.Output, 0f, 0f),
+                ],
+                Links = [.. ids.Zip(ids.Skip(1), static (from, to) => new GraphLink(from, "out", to, "in"))],
+            });
+        }
+
+        AnimationGraphCompileResult result = Compiled("feet", "LeftHand");
+        Assert.Empty(result.Problems);
+        CompiledAnimNode node = Assert.Single(result.Graph!.Nodes, static n => n.Goal == "LeftHand");
+        Assert.Equal((0, 1f), (node.Parameter, node.Weight));
+        Assert.Contains("names no goal", Assert.Single(Compiled("feet", " ").Problems).Message, System.StringComparison.Ordinal);
+        Assert.Empty(Compiled([.. Enumerable.Range(0, 8).Select(static i => $"j{i}"), "j0"]).Problems);
+        Assert.Contains("more than 8 goals", Assert.Single(Compiled([.. Enumerable.Range(0, 10).Select(static i => $"j{i}")]).Problems).Message, System.StringComparison.Ordinal);
+    }
 }

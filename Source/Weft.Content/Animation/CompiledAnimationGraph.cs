@@ -122,6 +122,9 @@ public sealed record CompiledAnimNode(string Id, string Type, int[] InputNodeInd
     /// <summary>The slot whose actions an <c>action.slot</c> node shows. Empty for the one that actions play in which name none.</summary>
     public string Slot { get; init; } = "";
 
+    /// <summary>The goal that a <c>goal.release</c> node lets go of: <see cref="AnimationGraphRegistry.GoalFeet"/>, <see cref="AnimationGraphRegistry.GoalLook"/>, or the joint or the socket that reaches for it.</summary>
+    public string Goal { get; init; } = "";
+
     /// <summary>The part of the body that a <c>blend.layer</c> node, or an <c>action.slot</c> node, is for: a mask of the model's skeleton (<see cref="SkeletonAsset.Masks"/>), or a joint with those below it. Empty for the whole body.</summary>
     public string Mask { get; init; } = "";
 

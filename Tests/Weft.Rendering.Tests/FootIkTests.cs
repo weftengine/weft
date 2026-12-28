@@ -2,7 +2,9 @@ using System;
 using System.IO;
 using System.Numerics;
 using Weft.Content;
+using Weft.Content.Animation;
 using Weft.Content.FileSystem;
+using Weft.Content.Graphs;
 using Weft.Content.Import;
 using Weft.Content.Tests;
 using Weft.Core.Numerics;
@@ -38,7 +40,7 @@ public sealed class FootIkTests : IDisposable, IFootGround
         _content = new ContentLoader(_files);
         _models = new ModelLibrary(_files, _content);
         _animation = new AnimationSystem(_world, _models) { FootGround = this };
-        RigGltf file = PersonRig.Make().Clip("Raise", 1f, new RigGltf.Channel("LeftFoot", new Vector3(0, -0.15f, -0.02f), new Vector3(0, -0.15f, -0.02f)));
+        RigGltf file = PersonRig.Make().Clip("Stand", 1f, new RigGltf.Channel("Hips", Vector3.UnitY, Vector3.UnitY)).Clip("Raise", 1f, new RigGltf.Channel("LeftFoot", new Vector3(0, -0.15f, -0.02f), new Vector3(0, -0.15f, -0.02f)));
         File.WriteAllBytes(Path.Combine(_folder, "hero.gltf"), file.ToBytes());
         Assert.Empty(new AssetImporter(_files).Run().Failed);
         _content.Refresh();
@@ -244,6 +246,67 @@ public sealed class FootIkTests : IDisposable, IFootGround
         Place(default, 100 * Degree);
         Frames(1);
         Near((Double3)Vector3.Transform(new Vector3(0.1f, 0.1f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitY, 100 * Degree)), At("LeftFoot"));
+    }
+
+    [Fact]
+    public void AGraphLetsGoOfGoalsWhileItsPosesShow()
+    {
+        // A pose that jumps lets go of the ground and of what is looked at. Over the other, a layer for the chest lets go of the left hand's goal.
+        GraphNode Release(string id, string goal) => TestGraphs.Node(id, AnimationGraphRegistry.Release, ("goal", goal));
+        GraphNode Stand(string id) => TestGraphs.Node(id, "clip.sample", ("clip", "Stand"));
+        GraphLink Link(string from, string to, string pin) => new(from, "out", to, pin);
+        File.WriteAllText(Path.Combine(_folder, "hero.wagh"), TestGraphs.Of(
+            [
+                Stand("c1"), Stand("c2"), Stand("c3"), Release("hand", "LeftHand"), Release("feet", "feet"), Release("look", "look"),
+                TestGraphs.Node("layer", AnimationGraphRegistry.Layer, ("param", "reload"), ("mask", "Chest")), TestGraphs.Node("blend", AnimationGraphRegistry.Blend, ("param", "jump")),
+            ],
+            [Link("c1", "layer", "base"), Link("c2", "hand", "in"), Link("hand", "layer", "layer"), Link("c3", "feet", "in"), Link("feet", "look", "in"), Link("layer", "blend", "a"), Link("look", "blend", "b"), Link("blend", "o", "in")],
+            "reload", "jump").ToXml());
+        Assert.True(_animation.SetGraph(_hero, "res://hero.wagh"));
+        _height = (x, z) => x > 0 ? 0.2 : -0.2;
+        Entity goal = _world.CreateEntity(parent: _hero);
+        _world.Set(goal, Transform.At(new Double3(0.3, 1.1, 0.3)));
+        _world.Set(goal, new IkGoal { Joint = _models.Joints.IdOf("LeftHand") });
+        Entity target = _world.CreateEntity();
+        _world.Set(target, Transform.At(new Double3(3, 1.5, 3)));
+        _world.Set(_hero, new LookAt { Target = target });
+        double Aside() => (At("LeftHand") - new Double3(0.3, 1.1, 0.3)).Length();
+        float Head() => Vector3.Transform(Vector3.UnitZ, _animation.JointPose(_hero, "Head").Rotation).X;
+
+        Frames(90);
+        Assert.Equal(0.8, At("Hips").Y, 0.01);
+        Assert.InRange(Aside(), 0, 1e-3);
+        Assert.InRange(Head(), 0.6f, 0.75f);
+
+        _animation.SetParam(_hero, "reload", 1f);
+        Frames(1);
+        double away = Aside();
+        Assert.True(away > 0.3);
+        Assert.Equal(0.8, At("Hips").Y, 0.01);
+        Assert.InRange(Head(), 0.6f, 0.75f);
+        _animation.SetParam(_hero, "reload", 0.5f);
+        Frames(1);
+        Assert.InRange(Aside(), 0.05, away - 0.05);
+
+        _animation.SetParam(_hero, "reload", 0f);
+        _animation.SetParam(_hero, "jump", 0.5f);
+        Frames(60);
+        Assert.Equal(0.9, At("Hips").Y, 0.01);
+        Assert.InRange(Head(), 0.2f, 0.55f);
+        _animation.SetParam(_hero, "reload", 1f);
+        _animation.SetParam(_hero, "jump", 1f);
+        Frames(1);
+        Assert.Equal(1, At("Hips").Y, 1e-3);
+        Assert.Equal(0, Head(), 1e-3);
+        Assert.InRange(Aside(), 0, 1e-3); // what lets go of the hand does not show
+        Frames(60);
+        _asked = 0;
+        Frames(5);
+        Assert.Equal(0, _asked);
+        _animation.ClearGraph(_hero);
+        _world.Set(goal, new IkGoal());
+        Frames(60);
+        Assert.Equal(0.8, At("Hips").Y, 0.01);
     }
 
     [Fact]

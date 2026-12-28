@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Runtime.Intrinsics;
 
 namespace Weft.Rendering.Animation;
 
@@ -51,6 +52,7 @@ public static class PoseBlender
         float moves = mask is null ? all : (uint)root < (uint)mask.Length ? all * mask[root] : 0f;
         output.RootTravel = Vector3.Lerp(a.RootTravel, b.RootTravel, moves);
         output.RootTurn = a.RootTurn + ((b.RootTurn - a.RootTurn) * moves);
+        output.Releases = mask is null ? a.Releases + ((b.Releases - a.Releases) * all) : Released(a, b, all);
         int morphCount = Math.Min(output.MorphWeightCount, Math.Min(a.MorphWeightCount, b.MorphWeightCount));
         for (int i = 0; i < morphCount; i++)
         {
@@ -59,4 +61,7 @@ public static class PoseBlender
             output.MorphWeights[i] = mask is null ? ma + ((mb - ma) * all) : ma;
         }
     }
+
+    /// <summary>The goals that are let go with a layer over a pose: what the pose lets go stays so, and the layer lets go of its own. A hand leaves the rifle for a layer that reloads, and one that aims does not put the feet of a jump on the ground.</summary>
+    internal static Vector256<float> Released(AnimationPose pose, AnimationPose layer, float weight) => Vector256.Max(pose.Releases, layer.Releases * weight);
 }

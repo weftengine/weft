@@ -67,6 +67,7 @@ When several could begin, the first one does. The arrows next to a transition's 
 | **Blend 2D** | Mixes poses over two parameters, such as how fast a character goes ahead and aside: each pose has a point where it plays alone, and between three points all three are mixed. |
 | **Layer Blend** | Puts a pose over another, for the whole body or a **Part of the body**: the upper body waves while the legs walk. The part is a [mask](animation.md#skeletons-that-models-share-wskl) of the model's skeleton (`UpperBody`), as much as the mask has of each joint, or a joint with those below it. |
 | **Action Slot** | Lets the pose through, and shows the [actions](animation-actions.md#in-a-graph) that scripts play in its slot over it: an attack, a wave. |
+| **Release Goal** | Lets the pose through, and while it shows, a [goal](ik.md#let-go-in-a-graph) is let go: the feet leave the ground in a jump, a hand leaves the rifle to reload. |
 | **State Machine** | Plays one of its states. |
 | **Sub-graph** | Plays another `.wagh`, to use one in several graphs. Its parameters join by name: one of the same name is the same. |
 

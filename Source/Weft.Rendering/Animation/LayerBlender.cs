@@ -83,6 +83,7 @@ internal sealed class LayerBlender
         float moves = mask is null ? weight : (uint)root < (uint)mask.Length ? weight * mask[root] : 0f;
         pose.RootTravel += layer.RootTravel * moves;
         pose.RootTurn += layer.RootTurn * moves;
+        pose.Releases = PoseBlender.Released(pose, layer, weight);
         for (int i = 0; i < pose.MorphWeightCount && i < layer.MorphWeightCount && i < from.MorphWeightCount && mask is null; i++)
         {
             pose.MorphWeights[i] += weight * (layer.MorphWeights[i] - from.MorphWeights[i]);

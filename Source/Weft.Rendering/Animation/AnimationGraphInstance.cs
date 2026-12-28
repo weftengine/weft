@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.Intrinsics;
 using Weft.Content.Animation;
 using Weft.Content.FileSystem;
 using Weft.Content.Graphs;
@@ -29,6 +30,7 @@ public sealed class AnimationGraphInstance
     private readonly int _source;
     private readonly int _nearest;
     private readonly string[] _slots;
+    private readonly string[] _goals;
     private readonly List<AnimationPose> _spare = [];
     private int _spareUsed;
     private uint _frame;
@@ -54,6 +56,7 @@ public sealed class AnimationGraphInstance
         Blend2D,
         Layer,
         Slot,
+        Release,
         StateMachine,
     }
 
@@ -124,6 +127,7 @@ public sealed class AnimationGraphInstance
         public bool Sync;
         public double Position;
         public string Slot = "";
+        public int Goal = -1;
         public string MaskName = "";
         public float[]? Mask;
 
@@ -171,6 +175,12 @@ public sealed class AnimationGraphInstance
         _nodes = [.. graph.Nodes.Select(Make)];
         _source = graph.Nodes[graph.OutputNodeIndex].InputNodeIndices[0];
         _slots = [.. graph.Nodes.Where(static node => node.Type == AnimationGraphRegistry.Slot).Select(static node => node.Slot)];
+        _goals = [.. graph.Nodes.Where(static node => node.Type == AnimationGraphRegistry.Release).Select(static node => node.Goal).Distinct().Take(AnimationGraphRegistry.MaxGoals)];
+        for (int i = 0; i < _nodes.Length; i++)
+        {
+            _nodes[i].Goal = graph.Nodes[i].Type == AnimationGraphRegistry.Release ? Array.IndexOf(_goals, graph.Nodes[i].Goal) : -1;
+        }
+
         _nearest = NearestMachine(graph, _source, new bool[graph.Nodes.Count]);
         if (library is not null)
         {
@@ -260,6 +270,7 @@ public sealed class AnimationGraphInstance
                 AnimationGraphRegistry.Blend2D => NodeKind.Blend2D,
                 AnimationGraphRegistry.Layer => NodeKind.Layer,
                 AnimationGraphRegistry.Slot => NodeKind.Slot,
+                AnimationGraphRegistry.Release => NodeKind.Release,
                 AnimationGraphRegistry.Machine => NodeKind.StateMachine,
                 _ => NodeKind.Other,
             },
@@ -305,6 +316,9 @@ public sealed class AnimationGraphInstance
     /// <see cref="Evaluate"/>.
     /// </summary>
     public ActionPlayer? Actions { get; set; }
+
+    /// <summary>The goals that nodes of the graph let go of, in the order of <see cref="AnimationPose.Releases"/>.</summary>
+    internal ReadOnlySpan<string> Goals => _goals;
 
     /// <summary>Whether the graph has a node for the actions of <paramref name="slot"/>.</summary>
     public bool HasSlot(string slot) => Array.IndexOf(_slots, slot) >= 0;
@@ -607,7 +621,7 @@ public sealed class AnimationGraphInstance
                 Advance(node.B, dt, heard && node.Mix > 0f);
                 break;
 
-            case NodeKind.Slot:
+            case NodeKind.Slot or NodeKind.Release:
                 Advance(node.InputA, dt, heard);
                 break;
 
@@ -670,7 +684,7 @@ public sealed class AnimationGraphInstance
             return node.Play!.Length;
         }
 
-        if (node.Kind == NodeKind.Slot)
+        if (node.Kind is NodeKind.Slot or NodeKind.Release)
         {
             return Length(node.InputA);
         }
@@ -976,7 +990,7 @@ public sealed class AnimationGraphInstance
             NodeKind.StateMachine => node.Machine is { Active: >= 0 } machine ? Progress(machine.States[machine.Active]) : 0,
             NodeKind.Lerp or NodeKind.Blend1D or NodeKind.Blend2D when node.Sync && Length(index) > 0f => node.Position,
             NodeKind.Lerp or NodeKind.Blend1D or NodeKind.Blend2D => Progress(node.Loudest),
-            NodeKind.Slot => Progress(node.InputA),
+            NodeKind.Slot or NodeKind.Release => Progress(node.InputA),
             _ => Progress(node.A),
         };
     }
@@ -1024,6 +1038,16 @@ public sealed class AnimationGraphInstance
                 if (!_atStart) // what a layer does away from its start has the action in it
                 {
                     Actions?.Show(node.Slot, pose, new ActionPlace(node.Mask, node.Adds, node.FromRest, node.InCharacter), RootJointIndex, _path);
+                }
+
+                break;
+
+            case NodeKind.Release:
+                Pose(node.InputA, pose);
+                if (node.Goal >= 0)
+                {
+                    float amount = node.Parameter >= 0 ? _values[node.Parameter] : node.Weight;
+                    pose.Releases = pose.Releases.WithElement(node.Goal, Math.Max(pose.Releases[node.Goal], float.IsFinite(amount) ? Math.Clamp(amount, 0f, 1f) : 0f));
                 }
 
                 break;
@@ -1170,6 +1194,7 @@ public sealed class AnimationGraphInstance
             return;
         }
 
+        pose.Releases = default;
         if (_atStart)
         {
             AnimationSampler.Sample(clip, skin, 0f, pose, loop: false);

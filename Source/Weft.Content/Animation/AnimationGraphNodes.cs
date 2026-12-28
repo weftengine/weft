@@ -66,6 +66,18 @@ public static class AnimationGraphRegistry
     /// <summary>Where the actions of a slot, which scripts play, show over the pose that comes in: as a <see cref="Layer"/> does, with its <c>mask</c>, <c>mode</c>, <c>from</c> and <c>space</c>.</summary>
     public const string Slot = "action.slot";
 
+    /// <summary>Has a goal let go while the pose that goes through it shows: the feet leave the ground in a jump, a hand leaves the rifle to reload. Its <c>goal</c> is <see cref="GoalFeet"/>, <see cref="GoalLook"/>, or the joint that a goal is for.</summary>
+    public const string Release = "goal.release";
+
+    /// <summary>The <c>goal</c> of a <see cref="Release"/> node that is the ground under the feet.</summary>
+    public const string GoalFeet = "feet";
+
+    /// <summary>The <c>goal</c> of a <see cref="Release"/> node that is what the character looks at.</summary>
+    public const string GoalLook = "look";
+
+    /// <summary>How many goals the <see cref="Release"/> nodes of one graph can name, those of its sub-graphs included.</summary>
+    public const int MaxGoals = 8;
+
     /// <summary>A state machine: the graph inside the node holds its <see cref="State"/> nodes and the transitions between them.</summary>
     public const string Machine = "state.machine";
 
@@ -133,6 +145,12 @@ public static class AnimationGraphRegistry
             "Blending",
             [new("in", GraphPinDirection.In), new("out", GraphPinDirection.Out)],
             new Dictionary<string, string> { ["slot"] = "", ["mask"] = "", ["mode"] = LayerReplaces, ["from"] = LayerFromStart, ["space"] = LayerInJoints }),
+        new(
+            Release,
+            "Release Goal",
+            "Blending",
+            [new("in", GraphPinDirection.In), new("out", GraphPinDirection.Out)],
+            new Dictionary<string, string> { ["goal"] = GoalFeet, ["param"] = "", ["weight"] = "1" }),
         new(
             "state.machine",
             "State Machine",

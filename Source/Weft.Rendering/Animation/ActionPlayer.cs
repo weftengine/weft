@@ -402,6 +402,7 @@ public sealed partial class ActionPlayer
         SkinData skin = _skin!;
         AnimationPose layer = _pose ??= AnimationPose.FromRestPose(skin);
         AnimationSampler.Sample(clip, skin, action.Time, layer, loop: false);
+        layer.Releases = default;
         path?.Take(clip, layer, clip.Duration > 0f ? action.Previous / clip.Duration : 0, clip.Duration > 0f ? action.Time / clip.Duration : 0, loops: false);
 
         float[]? mask = action.Mask ?? place.Mask;

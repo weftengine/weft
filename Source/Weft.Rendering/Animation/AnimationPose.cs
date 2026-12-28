@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Runtime.Intrinsics;
 using Weft.Content.Animation;
 
 namespace Weft.Rendering.Animation;
@@ -49,6 +50,9 @@ public sealed class AnimationPose
     /// <summary>How far it turned to the left meanwhile, about the up axis of the model, in radians.</summary>
     internal float RootTurn { get; set; }
 
+    /// <summary>How far the goals are let go in this pose, by their place in the graph that made it (<see cref="AnimationGraphInstance.Goals"/>): 0 not at all, 1 wholly.</summary>
+    internal Vector256<float> Releases { get; set; }
+
     /// <summary>Number of joints in this pose.</summary>
     public int JointCount => Translations.Length;
 
@@ -80,6 +84,7 @@ public sealed class AnimationPose
         Array.Clear(MorphWeights);
         RootTravel = Vector3.Zero;
         RootTurn = 0f;
+        Releases = default;
     }
 
     /// <summary>
@@ -129,6 +134,7 @@ public sealed class AnimationPose
         Array.Copy(other.MorphWeights, MorphWeights, Math.Min(MorphWeights.Length, other.MorphWeights.Length));
         RootTravel = other.RootTravel;
         RootTurn = other.RootTurn;
+        Releases = other.Releases;
     }
 
     /// <summary>

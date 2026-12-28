@@ -99,8 +99,8 @@ public sealed partial class AnimationSystem
             return;
         }
 
-        float release = float.IsFinite(feet.Settings.Release) ? Math.Clamp(feet.Settings.Release, 0f, 1f) : 0f;
-        bool stands = release < 1f && ground.IsOnGround(state.Entity);
+        float shown = Held(feet.Settings.Release) * Held(state, AnimationGraphRegistry.GoalFeet);
+        bool stands = shown > 0f && ground.IsOnGround(state.Entity);
         if (!stands && feet.Weight < 1e-3f)
         {
             (feet.HasBegun, feet.Weight) = (false, 0f); // in the air: nothing is asked of the physics
@@ -153,7 +153,7 @@ public sealed partial class AnimationSystem
         feet.HipsOffset = feet.HasBegun ? Ease(feet.HipsOffset, lowest, deltaSeconds, HipsSeconds) : lowest;
         Stand(feet, at);
         feet.HasBegun = true;
-        float weight = feet.Weight * (1f - release);
+        float weight = feet.Weight * shown;
         if (weight < 1e-3f)
         {
             return;

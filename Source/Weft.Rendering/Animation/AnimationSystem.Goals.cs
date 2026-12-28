@@ -171,7 +171,12 @@ public sealed partial class AnimationSystem
             pose.ComputeWorldMatrices(skin, state.WorldScratch); // for what hangs from a joint: the goals before this one have moved some
             Trs place = PlaceFor(state.Entity, !goal.Target.IsNull && _world.IsAlive(goal.Target) ? goal.Target : reach.Entity);
             var at = (Vector3)place.Position;
-            float weight = 1f - Math.Clamp(float.IsFinite(goal.Release) ? goal.Release : 0f, 0f, 1f);
+            float weight = Held(goal.Release) * Held(state, _models.Joints.NameOf(goal.Joint));
+            if (weight <= 0f)
+            {
+                continue;
+            }
+
             Vector3? pole = !goal.Pole.IsNull && _world.IsAlive(goal.Pole) ? (Vector3)PlaceFor(state.Entity, goal.Pole).Position : null;
             int tip = limb.Chain[^1];
             Quaternion turned = AnimationPose.NormalizeSafe(place.Rotation * Quaternion.Conjugate(limb.Point.Rotation));
@@ -196,6 +201,19 @@ public sealed partial class AnimationSystem
         }
 
         state.Goals = 0;
+    }
+
+    // How much of a goal is left by what lets go of it: its component, and the graph for as long as a pose shows.
+    private static float Held(float release) => 1f - Math.Clamp(float.IsFinite(release) ? release : 0f, 0f, 1f);
+
+    private static float Held(EntityAnimState state, string? goal)
+    {
+        if (goal is not null && state.GraphInstance is { Goals.IsEmpty: false } graph && graph.Goals.IndexOf(goal) is >= 0 and var at)
+        {
+            return Held(state.CurrentPose.Releases[at]);
+        }
+
+        return 1f;
     }
 
     private static void Reach(AnimationPose pose, SkinData skin, int[] chain, ReadOnlySpan<Matrix4x4> joints, Vector3 to, Vector3? pole, float weight, AnimationPose into)
