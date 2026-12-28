@@ -308,7 +308,10 @@ public sealed class ClipPreviewTests : IDisposable
             """, "hero.wagh", AssetFormats.AnimationGraph);
         _rig.Write("game/hero.wagh", document.ToXml());
         var trial = new GraphTrial();
+        trial.Use(null, null);
+        Assert.Contains("a mistake", trial.Problem, StringComparison.Ordinal);                                              // and not that no model has its clips
         trial.Use(AnimationGraphCompiler.Compile(document).Graph, null);
+        Assert.Null(trial.Problem);
         Assert.Equal(["Walk", "Jump", "Swim"], trial.Clips);
         _preview.Player = trial.Play;
         _preview.Wanted = trial.Clips;

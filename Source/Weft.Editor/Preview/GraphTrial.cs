@@ -18,6 +18,9 @@ public sealed class GraphTrial
     /// <summary>What plays, or null before there was a graph that compiles.</summary>
     public AnimationGraphInstance? Playing { get; private set; }
 
+    /// <summary>Why nothing plays, whatever the model: the graph has not been right since it is tried. Null when it plays.</summary>
+    public string? Problem => Playing is null ? "The graph has a mistake: it plays once that is put right." : null;
+
     /// <summary>The clips the graph names (<see cref="ClipPreview.Wanted"/>), each once.</summary>
     public IReadOnlyList<string> Clips { get; private set; } = [];
 

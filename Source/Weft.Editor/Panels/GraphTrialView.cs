@@ -49,7 +49,7 @@ internal static unsafe class GraphTrialView
 
         Gui.Tooltip("How fast the preview goes");
         ClipPreviewView.DrawBody(ctx, ui, preview);
-        if (preview.Problem is { } problem)
+        if ((trial.Problem ?? preview.Problem) is { } problem)
         {
             ui.ErrorText(problem);
         }
