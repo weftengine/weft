@@ -885,15 +885,10 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
         }
 
         ContentGraphPin? anchorPin = _anchor is { } a ? model.Document.FindNode(a.Node)?.FindPin(a.Pin, a.Direction) : null;
-        if (ImGui.IsWindowAppearing())
-        {
-            ImGui.SetKeyboardFocusHere(0);
-        }
-
         Ui.Text(anchorPin is null ? "Add a node" : $"Add a node for {anchorPin.Name}");
         string before = _search;
         ImGui.SetNextItemWidth(Gui.Scaled(280f));
-        Gui.InputText("##node_search", ref _search);
+        Gui.SearchField("##node_search", ref _search);
         if (before != _search)
         {
             _highlight = 0;

@@ -256,14 +256,9 @@ public sealed unsafe class MaterialGraphPanel() : GraphPanelBase("Visual shader"
         }
 
         AssetPicker picker = ctx.Project.Catalog.PickerFor(picking.Property.AssetType!);
-        if (ImGui.IsWindowAppearing())
-        {
-            ImGui.SetKeyboardFocusHere(0);
-        }
-
         ImGui.SetNextItemWidth(Gui.Scaled(260f));
         string filter = picker.Filter;
-        if (Gui.InputText("##asset_filter", ref filter))
+        if (Gui.SearchField("##asset_filter", ref filter))
         {
             picker.Filter = filter;
         }

@@ -321,6 +321,23 @@ public static unsafe class Gui
         }
     }
 
+    /// <summary>The field that a popup is searched with: it is typed in as soon as the popup is there, and Escape closes the popup, where in a field alone it would only leave the field.</summary>
+    public static bool SearchField(string id, ref string text)
+    {
+        if (ImGui.IsWindowAppearing())
+        {
+            ImGui.SetKeyboardFocusHere(0);
+        }
+
+        bool changed = InputText(id, ref text);
+        if (KeyPressed(ImGuiKey.ImGuiKeyEscape) && ImGui.IsWindowFocused(ImGuiFocusedFlags.ChildWindows))
+        {
+            ClosePopup();
+        }
+
+        return changed;
+    }
+
     /// <summary>The popup that a right click on the last item (or, with <paramref name="id"/> null, the window's empty space) opens.</summary>
     public static bool BeginContextMenu(string? id = null, bool onItem = true)
     {

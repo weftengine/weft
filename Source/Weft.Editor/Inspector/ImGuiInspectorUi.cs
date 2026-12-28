@@ -275,13 +275,8 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
 
         string? picked = null;
         Ui.Text(title);
-        if (ImGui.IsWindowAppearing())
-        {
-            ImGui.SetKeyboardFocusHere(0);
-        }
-
         ImGui.SetNextItemWidth(Gui.Scaled(320));
-        Gui.InputText("##filter", ref _nameFilter);
+        Gui.SearchField("##filter", ref _nameFilter);
         if (Gui.BeginChild("##list", Gui.Scaled(320, 320)))
         {
             bool any = false;
@@ -394,14 +389,9 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
 
         string? picked = null;
         Ui.Text($"Pick {Plural.A(picker.Label.ToLowerInvariant())}");
-        if (ImGui.IsWindowAppearing())
-        {
-            ImGui.SetKeyboardFocusHere(0);
-        }
-
         ImGui.SetNextItemWidth(Gui.Scaled(420));
         string filter = picker.Filter;
-        if (Gui.InputText("##filter", ref filter))
+        if (Gui.SearchField("##filter", ref filter))
         {
             picker.Filter = filter;
         }
