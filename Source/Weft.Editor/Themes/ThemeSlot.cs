@@ -44,8 +44,6 @@ internal enum ThemeSlot
     TableRowBgAlt,
     PlotLines,
     PlotLinesHovered,
-    PlotHistogram,
-    PlotHistogramHovered,
     NavWindowingHighlight,
     NavWindowingDimBg,
     ModalWindowDimBg,

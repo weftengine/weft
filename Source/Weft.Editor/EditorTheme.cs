@@ -387,8 +387,8 @@ public static unsafe class EditorTheme
 
         Set(ref colors, ImGuiCol.PlotLines, p, ThemeSlot.PlotLines);
         Set(ref colors, ImGuiCol.PlotLinesHovered, p, ThemeSlot.PlotLinesHovered);
-        Set(ref colors, ImGuiCol.PlotHistogram, p, ThemeSlot.PlotHistogram);
-        Set(ref colors, ImGuiCol.PlotHistogramHovered, p, ThemeSlot.PlotHistogramHovered);
+        Set(ref colors, ImGuiCol.PlotHistogram, p, ThemeSlot.Accent);
+        Set(ref colors, ImGuiCol.PlotHistogramHovered, p, ThemeSlot.AccentHovered);
 
         Set(ref colors, ImGuiCol.TableHeaderBg, p, ThemeSlot.TableHeaderBg);
         Set(ref colors, ImGuiCol.TableBorderStrong, p, ThemeSlot.TableBorderStrong);

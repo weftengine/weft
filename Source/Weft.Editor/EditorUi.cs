@@ -84,6 +84,15 @@ public static unsafe class EditorUi
             ImGui.PushItemFlag(ImGuiItemFlags.MixedValue, true);
         }
 
+        // The letters of the axes are for a row in which no number reaches them: the colours say it too.
+        bool letters = count > 1 && width >= Gui.Scaled(64f);
+        for (int i = 0; letters && i < count; i++)
+        {
+            int decimals = Decimals(ShortFormat(values[i], format));
+            string number = values[i].ToString("F" + decimals.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+            letters = (width - IconUi.TextWidth(number)) * 0.5f >= Gui.Scaled(16f);
+        }
+
         for (int i = 0; i < count; i++)
         {
             if (i > 0)
@@ -93,7 +102,7 @@ public static unsafe class EditorUi
 
             // The last one takes what is left of the row, so the fields of a form end at the same place.
             float own = i == count - 1 && !slider ? total - ((width + gap) * i) : width;
-            changed |= Number(i, ref values[i], own, speed, min, max, format, count > 1);
+            changed |= Number(i, ref values[i], own, speed, min, max, format, count > 1, letters);
             anyActive |= ImGui.IsItemActive();
             anyDeactivated |= ImGui.IsItemDeactivatedAfterEdit();
         }
@@ -115,7 +124,7 @@ public static unsafe class EditorUi
         return changed;
     }
 
-    private static bool Number(int index, ref double value, float width, double speed, double min, double max, string format, bool axis)
+    private static bool Number(int index, ref double value, float width, double speed, double min, double max, string format, bool axis, bool letters)
     {
         Vector2 at = Gui.CursorScreen;
         float height = ImGui.GetFrameHeight();
@@ -142,7 +151,7 @@ public static unsafe class EditorUi
             ImDrawList* draw = ImGui.GetWindowDrawList();
             float mark = MathF.Max(2f, MathF.Round(Gui.Scaled(3f)));
             ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), new ImVec2 { X = at.X + mark, Y = at.Y + height }, color, ImGui.GetStyle()->FrameRounding, ImDrawFlags.RoundLeft);
-            if (width >= Gui.Scaled(64f))
+            if (letters)
             {
                 fixed (byte* letter = Utf8.ToZeroTerminated(s_axisLabels[index]))
                 {
