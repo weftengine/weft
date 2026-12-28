@@ -427,6 +427,9 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     /// </summary>
     public static byte[] DefaultFontData() => ReadResource($"Weft.UI.Fonts.{s_defaultFonts[0]}.ttf") ?? throw new InvalidDataException("The default font is missing from the assembly.");
 
+    /// <summary>The bytes of Inter Bold, embedded alongside <see cref="DefaultFontData"/> for headings and emphasis in tools.</summary>
+    public static byte[] DefaultBoldFontData() => ReadResource($"Weft.UI.Fonts.{s_defaultFonts[1]}.ttf") ?? throw new InvalidDataException("The default bold font is missing from the assembly.");
+
     private static string? s_baseStyle;
 
     /// <summary>The engine's base stylesheet (<c>ui_base.rcss</c>), which every document is given under its own rules.</summary>

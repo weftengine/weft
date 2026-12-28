@@ -64,6 +64,19 @@ public sealed unsafe class ImGuiHost : IDisposable
     /// <exception cref="ArgumentException">The bytes are not a font ImGui can load.</exception>
     public void UseFont(ReadOnlySpan<byte> font, float size)
     {
+        ImFont* added = AddFont(font, size);
+        IO->FontDefault = added;
+        ImGui.GetStyle()->FontSizeBase = size;
+    }
+
+    /// <summary>
+    /// Loads an additional TrueType or OpenType font into the atlas (for example a bold or heading weight) without changing the default font. Returns the handle to pass to <c>ImGui.PushFont</c>.
+    /// </summary>
+    /// <param name="font">The bytes of the font file; they are copied.</param>
+    /// <param name="size">The height of a line of text in points.</param>
+    /// <exception cref="ArgumentException">The bytes are not a font ImGui can load.</exception>
+    public ImFont* AddFont(ReadOnlySpan<byte> font, float size)
+    {
         if (font.Length < 12)
         {
             throw new ArgumentException("These bytes are not a font.", nameof(font));
@@ -79,8 +92,7 @@ public sealed unsafe class ImGuiHost : IDisposable
             throw new ArgumentException("These bytes are not a font ImGui can load.", nameof(font));
         }
 
-        IO->FontDefault = added;
-        ImGui.GetStyle()->FontSizeBase = size;
+        return added;
     }
 
     /// <summary>Sends this window's input to ImGui and sizes the display from it.</summary>
