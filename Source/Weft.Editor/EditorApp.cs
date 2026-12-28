@@ -464,6 +464,7 @@ public static unsafe class EditorApp
             _window.Title = WindowTitle(folder);
             CrashHandler.SetContext("Edited game", folder);
             Log.Info("Editor", $"Opened the project {folder}");
+            project.ImportOutdated();
         }
 
         /// <summary>

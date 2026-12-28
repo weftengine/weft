@@ -394,6 +394,18 @@ public sealed class EditorProject : IDisposable
     private AutoImporter? _autoImport;
 
     /// <summary>
+    /// Imports again, in the background, what was imported and is out of date: by another version of the engine, or files that changed while the editor was closed. For when the project opens. A project that was never imported
+    /// stays so.
+    /// </summary>
+    public void ImportOutdated()
+    {
+        if (Session.Files is { } files)
+        {
+            AutoImport.Note(AssetImporter.LoadIndexBySource(files).Keys.Select(static source => "res://" + source));
+        }
+    }
+
+    /// <summary>
     /// Says that the editor wrote or changed these files (a document made from the New menu, a graph that was saved): the ones an importer takes are imported at once, in the background, and the lists look at the
     /// files again. The hot reloader would find them too, a moment later; this does not wait for it.
     /// </summary>

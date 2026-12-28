@@ -348,6 +348,30 @@ public sealed class AutoImporterTests
     }
 
     [Fact]
+    public void AProjectThatOpensHasWhatIsOutOfDateImportedAgain()
+    {
+        NativeRequirements.Require(typeof(Stbi).Assembly, "stb_image");
+        NativeRequirements.Require(typeof(KtxApi).Assembly, "ktx");
+        using var rig = new ProjectRig();
+        File.WriteAllBytes(Path.Combine(Game(rig), "a.png"), TestAssets.Png(10));
+        File.WriteAllBytes(Path.Combine(Game(rig), "b.png"), TestAssets.Png(20));
+        EditorProject project = rig.Project;
+        project.ImportOutdated();
+        Assert.False(project.AutoImport.HasPending); // it was never imported
+
+        var importer = new AssetImporter(project.Session.Files!, project.Importers);
+        Assert.Empty(importer.Run().Failed);
+        File.WriteAllBytes(Path.Combine(Game(rig), "b.png"), TestAssets.Png(30));
+        var heard = new List<string>();
+        project.Session.Reloader!.AssetsChanged += heard.AddRange;
+        project.ImportOutdated();
+        Settle(project);
+        Assert.Contains("res://b.png", heard);
+        Assert.DoesNotContain("res://a.png", heard);
+        Assert.Equal(AssetStatus.UpToDate, importer.StatusOf("b.png"));
+    }
+
+    [Fact]
     public void AModelIsImportedAgainWhenOnlyItsBufferChanged()
     {
         using var rig = new ProjectRig();

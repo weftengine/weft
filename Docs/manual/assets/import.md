@@ -11,7 +11,7 @@ Weft imports source assets (`.glb`, `.gltf`, `.png`, `.jpg`, `.ktx2`, `.wav`, `.
 Bin/publish/runtime/Weft.Runtime --import <game folder>
 ```
 
-Only assets whose source hash, `.wimp` settings, or importer version changed are re-imported.
+Only assets whose source hash, `.wimp` settings, or importer version changed are re-imported. The editor does it by itself for files that change while it runs and, when you open a project, for those that changed since or were imported by another version of the engine.
 
 ## Sidecars (`.wimp`)
 
