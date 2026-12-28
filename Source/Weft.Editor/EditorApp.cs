@@ -1308,7 +1308,7 @@ public static unsafe partial class EditorApp
                 }
 
                 bool rml = project.IsPlaying && project.Session.Ui.Debugger;
-                if (IconUi.MenuItem(_icons, IconId.Debugger, "RmlUi debugger", enabled: project.IsPlaying, selected: rml))
+                if (IconUi.MenuItem(_icons, IconId.Layout, "RmlUi debugger", enabled: project.IsPlaying, selected: rml))
                 {
                     project.Session.Ui.Debugger = !rml;
                 }
@@ -1318,7 +1318,7 @@ public static unsafe partial class EditorApp
                     _engineObjects.Toggle();
                 }
 
-                if (Gui.MenuItem("Profiling with Tracy..."))
+                if (IconUi.MenuItem(_icons, IconId.Speed, "Profiling with Tracy..."))
                 {
                     _openTracyHelp = true;
                 }
@@ -1342,7 +1342,7 @@ public static unsafe partial class EditorApp
         private void DrawLuauDebuggerMenu(EditorProject project)
         {
             LuauDebugging debugging = project.Debugging;
-            if (!Gui.BeginMenu("Luau debugger"))
+            if (!IconUi.BeginMenu(_icons, IconId.Debugger, "Luau debugger"))
             {
                 return;
             }
@@ -1402,7 +1402,7 @@ public static unsafe partial class EditorApp
         {
             NavigationBaker baker = project.NavigationBaker;
             string? why = baker.WhyNotAll();
-            if (IconUi.MenuItem(_icons, IconId.Forward, baker.IsBusy ? "Bake all volumes (baking...)" : "Bake all volumes", null, why is null && !baker.IsBusy))
+            if (IconUi.MenuItem(_icons, IconId.Navigation, baker.IsBusy ? "Bake all volumes (baking...)" : "Bake all volumes", null, why is null && !baker.IsBusy))
             {
                 _ = baker.StartAll();
             }
@@ -1434,12 +1434,12 @@ public static unsafe partial class EditorApp
         {
             EffectPreview preview = project.EffectPreview;
             bool editing = !project.IsPlaying;
-            if (IconUi.MenuItem(_icons, IconId.Forward, "Restart every effect", null, editing))
+            if (IconUi.MenuItem(_icons, IconId.Refresh, "Restart every effect", null, editing))
             {
                 preview.Restart(project.World.UserEntities().Where(e => project.World.Has<Weft.Rendering.ParticleEmitter>(e)).ToList());
             }
 
-            if (IconUi.MenuItem(_icons, IconId.Forward, preview.Paused ? "Resume the preview" : "Pause the preview", null, editing, preview.Paused))
+            if (IconUi.MenuItem(_icons, preview.Paused ? IconId.Play : IconId.Pause, preview.Paused ? "Resume the preview" : "Pause the preview", null, editing, preview.Paused))
             {
                 preview.TogglePause();
             }

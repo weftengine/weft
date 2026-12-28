@@ -673,11 +673,11 @@ public sealed unsafe class InspectorPanel
         }
 
         // The navigation components.
-        if (_filter.Length == 0 && IconUi.BeginMenu(icons, IconId.Forward, "Navigation"))
+        if (_filter.Length == 0 && IconUi.BeginMenu(icons, IconId.Navigation, "Navigation"))
         {
             foreach (InspectorEditor.NavigationEntry entry in editor.NavigationMenu(targets))
             {
-                if (IconUi.MenuItem(icons, IconId.Forward, entry.Label, null, entry.Enabled))
+                if (IconUi.MenuItem(icons, IconId.Navigation, entry.Label, null, entry.Enabled))
                 {
                     _ = entry.Add();
                     Gui.ClosePopup();

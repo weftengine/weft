@@ -508,19 +508,19 @@ public sealed unsafe class HierarchyPanel
             Gui.EndMenu();
         }
 
-        if (IconUi.BeginMenu(icons, IconId.Forward, "Navigation"))
+        if (IconUi.BeginMenu(icons, IconId.Navigation, "Navigation"))
         {
-            if (IconUi.MenuItem(icons, IconId.Forward, "Navigation volume"))
+            if (IconUi.MenuItem(icons, IconId.Navigation, "Navigation volume"))
             {
                 chosen = () => project.CreateNavigationVolume(parent);
             }
 
-            if (IconUi.MenuItem(icons, IconId.Forward, "Navigation area"))
+            if (IconUi.MenuItem(icons, IconId.Navigation, "Navigation area"))
             {
                 chosen = () => project.CreateNavigationArea(parent);
             }
 
-            if (IconUi.MenuItem(icons, IconId.Forward, "Navigation obstacle"))
+            if (IconUi.MenuItem(icons, IconId.Navigation, "Navigation obstacle"))
             {
                 chosen = () => project.CreateNavigationObstacle(parent);
             }
@@ -528,7 +528,7 @@ public sealed unsafe class HierarchyPanel
             Gui.EndMenu();
         }
 
-        if (IconUi.MenuItem(icons, IconId.Body, "Terrain"))
+        if (IconUi.MenuItem(icons, IconId.Terrain, "Terrain"))
         {
             chosen = () => project.CreateTerrain(parent);
         }
