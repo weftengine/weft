@@ -1,6 +1,8 @@
 using System;
 using System.Diagnostics;
+using System.Linq;
 using Weft.DevTools;
+using Weft.Editor.Icons;
 using Weft.Editor.Inspector;
 using Weft.Editor.Settings;
 using Weft.Native.CImGui;
@@ -16,8 +18,8 @@ namespace Weft.Editor.Panels;
 public sealed unsafe class ProjectSettingsWindow
 {
     private const double CheckEverySeconds = 1.0;
-    private const float DefaultWidth = 640f;
-    private const float DefaultHeight = 640f;
+    private const float DefaultWidth = 700f;
+    private const float DefaultHeight = 480f;
     private const float MinWidth = 420f;
     private const float MinHeight = 260f;
     private const string BodyId = "##project_settings_body";
@@ -26,7 +28,7 @@ public sealed unsafe class ProjectSettingsWindow
     /// <summary>The most the window may measure in a viewport of this size (points): 90% of its width and 80% of its height.</summary>
     public static (float Width, float Height) Limits(float viewportWidth, float viewportHeight) => (viewportWidth * 0.9f, viewportHeight * 0.8f);
 
-    /// <summary>The size the window opens at in a viewport of this size (points): 640 by 640, or what <see cref="Limits"/> allows when that is less.</summary>
+    /// <summary>The size the window opens at in a viewport of this size (points): 700 by 480, or what <see cref="Limits"/> allows when that is less.</summary>
     public static (float Width, float Height) DefaultSize(float viewportWidth, float viewportHeight)
     {
         var (maxWidth, maxHeight) = Limits(viewportWidth, viewportHeight);
@@ -37,6 +39,7 @@ public sealed unsafe class ProjectSettingsWindow
     private readonly GameSettingsView _view = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private double _checkedAt = double.NegativeInfinity;
+    private GameSettingsPage _page = GameSettingsView.Pages[0];
     private bool _open;
     private bool _opening;
 
@@ -57,6 +60,7 @@ public sealed unsafe class ProjectSettingsWindow
         if (form.TakeOfferNotice())
         {
             _open = true;
+            _page = GameSettingsView.PageOf(form.Field(form.OfferedMoves[0].FieldId).Section);     // where the field is that a move changed
         }
 
         if (_opening && _open)
@@ -70,7 +74,7 @@ public sealed unsafe class ProjectSettingsWindow
             return;
         }
 
-        // A size of its own that fits the editor's window: 640 by 640 points at most 90% of its width and 80% of its height (a saved layout that is larger is brought down to this too). The window keeps its size while
+        // A size of its own that fits the editor's window: 700 by 480 points at most 90% of its width and 80% of its height (a saved layout that is larger is brought down to this too). The window keeps its size while
         // its fields change; what does not fit scrolls inside it, and the buttons stay at the bottom.
         ImGuiViewport* main = ImGui.GetMainViewport();
         var (maxWidth, maxHeight) = Limits(main->Size.X, main->Size.Y);
@@ -90,10 +94,26 @@ public sealed unsafe class ProjectSettingsWindow
             _ui.Icons = ctx.Icons;
             bool footer = GameSettingsView.HasFooter(form);
             float footerHeight = footer ? ImGui.GetFrameHeightWithSpacing() + (ImGui.GetTextLineHeightWithSpacing() * GameSettingsView.FooterTextLines) + ImGui.GetStyle()->ItemSpacing.Y : 0f;
-            ImGui.PushTextWrapPos(0f);   // the explanations and the paths wrap at the window's edge
-            if (Gui.BeginChild(BodyId, new System.Numerics.Vector2(0f, -footerHeight)))
+            if (footer)
             {
-                _view.DrawBody(_ui, form, ctx.Project.Catalog, ctx.Project.AssetsVersion);
+                EditorUi.BeginPageList("##project_settings_pages", Gui.Available.Y - footerHeight);
+                foreach (GameSettingsPage page in GameSettingsView.Pages)
+                {
+                    // A page with a problem says so in the list: it may be what holds back Apply while another page is shown.
+                    bool wrong = form.Fields.Any(f => f.Problem is not null && page.Sections.Contains(f.Section));
+                    if (EditorUi.PageRow(ctx.Icons, wrong ? IconId.Error : page.Icon, page.Name, page == _page))
+                    {
+                        _page = page;
+                    }
+                }
+
+                EditorUi.EndPageList();
+            }
+
+            ImGui.PushTextWrapPos(0f);   // the explanations and the paths wrap at the window's edge
+            if (Gui.BeginChild(BodyId, new System.Numerics.Vector2(0f, -footerHeight), ImGuiChildFlags.AlwaysUseWindowPadding, ImGuiWindowFlags.None))
+            {
+                _view.DrawBody(_ui, form, ctx.Project.Catalog, ctx.Project.AssetsVersion, _page);
             }
 
             ImGui.EndChild();

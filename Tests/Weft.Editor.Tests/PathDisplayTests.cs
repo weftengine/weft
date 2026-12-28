@@ -125,11 +125,11 @@ public sealed class PathDisplayTests
             var (width, height) = ProjectSettingsWindow.DefaultSize(w, h);
             Assert.True(maxHeight <= h * 0.8f + 0.01f && maxWidth <= w * 0.9f + 0.01f);
             Assert.True(height <= maxHeight && width <= maxWidth);
-            Assert.True(height <= 640f && width <= 640f);
+            Assert.True(height <= 480f && width <= 700f);
         }
 
-        // On a 900-pixel window it opens whole, at 640; on a small one it is what fits.
-        Assert.Equal((640f, 640f), ProjectSettingsWindow.DefaultSize(1600f, 900f));
-        Assert.Equal(576f, ProjectSettingsWindow.DefaultSize(1280f, 720f).Height, 0.01f);
+        // On a 900-pixel window it opens whole, at 700 by 480; on a small one it is what fits.
+        Assert.Equal((700f, 480f), ProjectSettingsWindow.DefaultSize(1600f, 900f));
+        Assert.Equal(400f, ProjectSettingsWindow.DefaultSize(800f, 500f).Height, 0.01f);
     }
 }

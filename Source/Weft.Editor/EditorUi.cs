@@ -328,6 +328,40 @@ public static unsafe class EditorUi
         return shown;
     }
 
+    // ---- Windows with pages ---------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Begins the list of the pages of a window, at its left: a <see cref="PageRow"/> for each, then <see cref="EndPageList"/>, after which the page is drawn beside it.
+    /// </summary>
+    /// <param name="id">The ID.</param>
+    /// <param name="height">Its height in pixels, which the page has too.</param>
+    public static void BeginPageList(string id, float height)
+    {
+        ImGui.PushStyleColorVec4(ImGuiCol.ChildBg, EditorTheme.ToolbarBg);
+        _ = Gui.BeginChild(id, new Vector2(Gui.Scaled(175f), height), ImGuiChildFlags.AlwaysUseWindowPadding, ImGuiWindowFlags.None);
+    }
+
+    /// <summary>A row of the list of pages. True when it was clicked.</summary>
+    /// <param name="icons">The icons, or null.</param>
+    /// <param name="icon">What the page is about; <see cref="IconId.Error"/> for one that has a problem to look at.</param>
+    /// <param name="label">Its name.</param>
+    /// <param name="active">It is the page that is shown.</param>
+    public static bool PageRow(EditorIcons? icons, IconId icon, string label, bool active)
+    {
+        EditorTheme.PushRow(active);
+        bool clicked = IconUi.Selectable(icons, icon, "", label, active, ImGuiSelectableFlags.None);
+        EditorTheme.PopRow();
+        return clicked;
+    }
+
+    /// <summary>Ends the list of pages and puts the page beside it.</summary>
+    public static void EndPageList()
+    {
+        Gui.EndChild();
+        ImGui.PopStyleColor(1);
+        Gui.SameLine(Gui.Scaled(10f));
+    }
+
     // ---- Dialogs ------------------------------------------------------------------------------------------------------------------
 
     /// <summary>Puts the window that begins next in the middle of the editor's the first time it is opened, <paramref name="width"/> by <paramref name="height"/> points at a scale of 1 and never larger than the editor's window; 0 by 0 for one that goes by what is in it.</summary>

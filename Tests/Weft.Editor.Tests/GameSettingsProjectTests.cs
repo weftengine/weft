@@ -258,6 +258,25 @@ public sealed class GameSettingsProjectTests
     }
 
     [Fact]
+    public void EveryFieldIsOnOnePageAndAPageDrawsOnlyItsOwn()
+    {
+        using ProjectRig rig = Rig();
+        GameSettingsForm form = rig.Project.GameSettings;
+        Assert.All(form.Fields, field => Assert.Single(GameSettingsView.Pages, page => page.Sections.Contains(field.Section)));
+
+        var ui = new FakeInspectorUi();
+        rig.Project.Catalog.Refresh();
+        new GameSettingsView().DrawBody(ui, form, rig.Project.Catalog, rig.Project.AssetsVersion, GameSettingsView.PageOf("Window"));
+        Assert.Equal(["Start and icon", "Window"], ui.Headings);
+        Assert.Equal("1920", ui.Single("text", "Width").Text);
+        Assert.DoesNotContain(ui.Drawn, c => c.Label == "Version");
+
+        ui.NextFrame();
+        new GameSettingsView().DrawBody(ui, form, rig.Project.Catalog, rig.Project.AssetsVersion, GameSettingsView.PageOf("Import defaults"));
+        Assert.Empty(ui.Headings);                                                  // the list of pages has its name
+    }
+
+    [Fact]
     public void TypingIntoTheViewChangesTheFormAndAProblemShowsUnderItsFieldAndDisablesApply()
     {
         using ProjectRig rig = Rig();

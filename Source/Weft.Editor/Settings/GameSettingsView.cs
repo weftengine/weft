@@ -20,6 +20,18 @@ public sealed class GameSettingsView
     private readonly Dictionary<string, string> _notices = new(StringComparer.Ordinal);
     private int _seenAssets = -1;
 
+    /// <summary>The pages the fields are on in a window, with the sections each has: what the game is, how it starts, what an export of it is called, and how its files are imported.</summary>
+    public static IReadOnlyList<GameSettingsPage> Pages { get; } =
+    [
+        new("Game", IconId.Settings, ["Game", "Engine"]),
+        new("Start and window", IconId.Play, ["Start and icon", "Window"]),
+        new("Export", IconId.Export, ["Names of an export", "Steam"]),
+        new("Import", IconId.Import, ["Import defaults"]),
+    ];
+
+    /// <summary>The page that has the section <paramref name="section"/>.</summary>
+    public static GameSettingsPage PageOf(string section) => Pages.First(page => page.Sections.Contains(section));
+
     /// <summary>The lines of text under the buttons that the window reserves, so that a message appearing there does not move the fields: <see cref="DrawFooter"/> draws the buttons with what they did beside them, and at most this many.</summary>
     public const int FooterTextLines = 1;
 
@@ -49,7 +61,8 @@ public sealed class GameSettingsView
     /// <param name="form">The form to draw and change.</param>
     /// <param name="catalog">The game's assets, for the pickers of the entry scene and the icon.</param>
     /// <param name="assetsVersion">Counts the times the game's files changed: the files the manifest names are looked at again when it differs from the last frame.</param>
-    public void DrawBody(IInspectorUi ui, GameSettingsForm form, AssetCatalog catalog, int assetsVersion)
+    /// <param name="page">The one page of <see cref="Pages"/> to draw the fields of, or null for all.</param>
+    public void DrawBody(IInspectorUi ui, GameSettingsForm form, AssetCatalog catalog, int assetsVersion, GameSettingsPage? page = null)
     {
         ArgumentNullException.ThrowIfNull(ui);
         ArgumentNullException.ThrowIfNull(form);
@@ -63,8 +76,8 @@ public sealed class GameSettingsView
         DrawBanners(ui, form);
         if (HasFooter(form))
         {
-            string section = "";
-            foreach (GameField field in form.Fields)
+            string section = page is { Sections: [var only] } ? only : "";     // a page of one section has the name of the page alone
+            foreach (GameField field in form.Fields.Where(f => page is null || page.Sections.Contains(f.Section)))
             {
                 if (field.Section != section)
                 {
@@ -105,9 +118,6 @@ public sealed class GameSettingsView
                     ui.ErrorText(problem);
                 }
 
-                break;
-            default:
-                ui.Text($"Changes are made in the text of {file}: its comments, layout and the order of its attributes stay. The player's folder and the window apply the next time the game starts.");
                 break;
         }
 
@@ -286,6 +296,12 @@ public sealed class GameSettingsView
         }
     }
 }
+
+/// <summary>A page of the settings: what it is called in the list of pages, its icon, and the sections of the form it shows (see <see cref="GameField.Section"/>).</summary>
+/// <param name="Name">Its name.</param>
+/// <param name="Icon">Its icon.</param>
+/// <param name="Sections">The sections, in the order of the form.</param>
+public sealed record GameSettingsPage(string Name, IconId Icon, IReadOnlyList<string> Sections);
 
 /// <summary>The words of the settings window that several places say.</summary>
 internal static class GameSettingsText

@@ -54,25 +54,17 @@ public sealed unsafe partial class PreferencesWindow(EditorPreferences preferenc
         {
             float footerH = ImGui.GetFrameHeightWithSpacing() + Gui.Scaled(10f);
             float bodyH = MathF.Max(Gui.Scaled(120f), Gui.Available.Y - footerH);
-            float sidebarW = Gui.Scaled(175f);
-
-            ImGui.PushStyleColorVec4(ImGuiCol.ChildBg, EditorTheme.ToolbarBg);
-            if (Gui.BeginChild("##prefs_nav", new Vector2(sidebarW, bodyH), ImGuiChildFlags.AlwaysUseWindowPadding, ImGuiWindowFlags.None))
-            {
-                DrawNavItem(IconId.Preferences, "Interface", 0);
-                DrawNavItem(IconId.Camera, "Viewport", 1);
-                DrawNavItem(IconId.Keys, "Shortcuts", 2);
-            }
-
-            Gui.EndChild();
-            ImGui.PopStyleColor(1);
+            EditorUi.BeginPageList("##prefs_nav", bodyH);
+            DrawNavItem(IconId.Preferences, "Interface", 0);
+            DrawNavItem(IconId.Camera, "Viewport", 1);
+            DrawNavItem(IconId.Keys, "Shortcuts", 2);
+            EditorUi.EndPageList();
 
             if (_section != 2 && Capturing)
             {
                 _editor.Cancel();
             }
 
-            Gui.SameLine(Gui.Scaled(10f));
             if (Gui.BeginChild("##prefs_body", new Vector2(0f, bodyH), ImGuiChildFlags.AlwaysUseWindowPadding, ImGuiWindowFlags.None))
             {
                 switch (_section)
@@ -119,14 +111,10 @@ public sealed unsafe partial class PreferencesWindow(EditorPreferences preferenc
 
     private void DrawNavItem(IconId icon, string label, int index)
     {
-        bool active = _section == index;
-        EditorTheme.PushRow(active);
-        if (IconUi.Selectable(Icons, icon, "", label + "##prefs_nav_" + index, active, ImGuiSelectableFlags.None))
+        if (EditorUi.PageRow(Icons, icon, label, _section == index))
         {
             _section = index;
         }
-
-        EditorTheme.PopRow();
     }
 
     private void DrawAppearanceSection()
