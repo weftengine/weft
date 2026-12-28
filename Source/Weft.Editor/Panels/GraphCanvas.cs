@@ -264,7 +264,7 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
         HandleOpeningMenus(model);
         DrawAddPopup(ctx, model);
         DrawNodeMenu(ctx, model);
-        DrawFrameMenu(model);
+        DrawFrameMenu(ctx, model);
         DrawTransitionMenu(ctx, model);
         DrawPinTooltip(model);
 
@@ -977,8 +977,9 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
         {
             Ui.Text(anchorPin is null ? "No matching nodes." : "No node has a pin that fits.");
         }
-        else if (Gui.BeginChild("##node_list", new Vector2(Gui.Scaled(280f), listHeight)))
+        else
         {
+            _ = Gui.BeginChild("##node_list", new Vector2(Gui.Scaled(280f), listHeight));
             string? lastCategory = null;
             for (int i = 0; i < entries.Count; i++)
             {
@@ -995,7 +996,7 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
                     ImGui.PopStyleColor(1);
                 }
 
-                if (IconUi.Selectable(ctx.Icons, IconId.Next, "  ", entry.Title + "##" + entry.Type, i == _highlight, ImGuiSelectableFlags.None) || (i == _highlight && Gui.KeyPressed(ImGuiKey.ImGuiKeyEnter)))
+                if (Gui.Selectable($"      {entry.Title}##{entry.Type}", i == _highlight, ImGuiSelectableFlags.None) || (i == _highlight && Gui.KeyPressed(ImGuiKey.ImGuiKeyEnter)))
                 {
                     picked = entry;
                 }
@@ -1022,7 +1023,7 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
             if (_selected.Count > 0)
             {
                 Gui.SameLine();
-                if (Gui.SmallButton("Frame the selection"))
+                if (Gui.SmallButton("Frame the selected nodes"))
                 {
                     FrameSelection(model);
                     Gui.ClosePopup();
@@ -1071,12 +1072,23 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
                 DrawStateItems(ctx, model, node);
             }
 
-            if (kind.Find(node.Type) is not { Unique: true } && Gui.MenuItem("Duplicate"))
+            if (kind.Find(node.Type) is not { Unique: true } && IconUi.MenuItem(ctx.Icons, IconId.Duplicate, "Duplicate", ctx.Shortcut("graph.duplicate"), !model.ReadOnly))
             {
                 Duplicate(model, _selected.Contains(nodeId) ? _selected : [nodeId]);
             }
 
-            if (Gui.MenuItem("Delete"))
+            if (IconUi.MenuItem(ctx.Icons, IconId.Layers, "Put in a frame", enabled: !model.ReadOnly))
+            {
+                if (!_selected.Contains(nodeId))
+                {
+                    _selected.Clear();
+                    _selected.Add(nodeId);
+                }
+
+                FrameSelection(model);
+            }
+
+            if (IconUi.MenuItem(ctx.Icons, IconId.Delete, "Delete", ctx.Shortcut("graph.delete"), !model.ReadOnly))
             {
                 _ = model.Remove(_selected.Contains(nodeId) ? [.. _selected] : [nodeId], []);
             }
@@ -1085,7 +1097,7 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
         ImGui.EndPopup();
     }
 
-    private void DrawFrameMenu(GraphEditorModel model)
+    private void DrawFrameMenu(EditorContext ctx, GraphEditorModel model)
     {
         if (_openFrameMenu)
         {
@@ -1113,7 +1125,7 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
                 _ = model.SetGroup(_contextFrame, group with { Title = _frameTitle.Length > GraphDocument.MaxTitleLength ? _frameTitle[..GraphDocument.MaxTitleLength] : _frameTitle });
             }
 
-            if (Gui.MenuItem("Delete frame"))
+            if (IconUi.MenuItem(ctx.Icons, IconId.Delete, "Delete the frame", enabled: !model.ReadOnly))
             {
                 _ = model.RemoveGroup(_contextFrame);
             }
