@@ -20,7 +20,8 @@ renderer.Render(frame, scene, camera, target, settings, overlay: imguiRenderer);
 ```
 
 - Check `imgui.WantsMouse` / `imgui.WantsKeyboard` before forwarding input to gameplay.
-- **Docking:** Uses Dear ImGui `v1.93.0-docking` (`ThirdParty/README.md`), disabled by default so the dev overlay floats. Call `imgui.EnableDocking()` once and `ImGui.DockSpaceOverViewport(0, ImGui.GetMainViewport(), ImGuiDockNodeFlags.PassthruCentralNode, null)` per frame. Multi-viewport OS windows remain disabled (single swapchain).
+- **Docking:** Uses Dear ImGui `v1.93.0-docking` (`ThirdParty/README.md`), disabled by default so the dev overlay floats. Call `imgui.EnableDocking()` once and `ImGui.DockSpaceOverViewport(0, ImGui.GetMainViewport(), ImGuiDockNodeFlags.PassthruCentralNode, null)` per frame. ImGui's own multi-viewport stays off: it places OS windows itself, which Wayland allows no program.
+- **More OS windows:** Each has a host of its own that shares the fonts of the first (`new ImGuiHost(first)`), a swapchain (`device.CreateSwapchain(window, vsync: false)`), a frame loop, and an `ImGuiGeometry` for `ImGuiRenderer.AddPasses(graph, output, frame, geometry)`. One renderer draws them all. `BeginFrame` makes a host current; `MakeCurrent()` does it between frames. The editor works this way (`Source/Weft.Editor/Windows`): it draws every interface first, then the scene in a headless frame loop, then presents each window.
 
 ## Backends and text
 

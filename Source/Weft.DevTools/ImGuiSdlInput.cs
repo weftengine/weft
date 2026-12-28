@@ -15,6 +15,7 @@ namespace Weft.DevTools;
 internal sealed unsafe class ImGuiSdlInput : IDisposable
 {
     private static byte* s_clipboard;
+    private static uint s_underPointer;   // the window the pointer was last seen in: the shape of the pointer is that window's to choose
 
     private readonly ImGuiIO* _io;
     private readonly uint _windowId;
@@ -34,6 +35,11 @@ internal sealed unsafe class ImGuiSdlInput : IDisposable
     private void OnEvent(in Sdl.Event e)
     {
         var type = (Sdl.EventType)e.Type;
+        if (type is Sdl.EventType.MouseMotion)
+        {
+            s_underPointer = e.Motion.WindowID;
+        }
+
         switch (type)
         {
             case Sdl.EventType.MouseMotion when Mine(e.Motion.WindowID):
@@ -93,7 +99,7 @@ internal sealed unsafe class ImGuiSdlInput : IDisposable
     /// <summary>Sets the OS cursor to the one ImGui wants over its widgets (arrow, text beam, resize arrows) and starts or stops text input.</summary>
     public void UpdateWindowState(Window? window)
     {
-        if ((_io->ConfigFlags & ImGuiConfigFlags.NoMouseCursorChange) == 0)
+        if ((_io->ConfigFlags & ImGuiConfigFlags.NoMouseCursorChange) == 0 && (_windowId == 0 || s_underPointer == 0 || s_underPointer == _windowId))
         {
             ImGuiMouseCursor wanted = ImGui.GetMouseCursor();
             if (wanted == ImGuiMouseCursor.None)

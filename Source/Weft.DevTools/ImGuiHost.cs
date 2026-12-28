@@ -19,9 +19,27 @@ public sealed unsafe class ImGuiHost : IDisposable
     private Window? _window;
 
     public ImGuiHost()
+        : this(null)
     {
-        _context = ImGui.CreateContext(null);
+    }
+
+    /// <summary>
+    /// A context for another window of the same program: its own widgets, input, layout and style, with the fonts of <paramref name="fonts"/>, whose glyphs and textures both then use. That one has to outlive this one, and to have
+    /// begun a frame before this one begins its first. One <see cref="ImGuiRenderer"/> draws both, with an <see cref="ImGuiGeometry"/> for each.
+    /// </summary>
+    /// <param name="fonts">The host whose fonts are shared, or null for a host with fonts of its own.</param>
+    public ImGuiHost(ImGuiHost? fonts)
+    {
+        _context = ImGui.CreateContext(fonts is null ? null : fonts.IO->Fonts);
         ImGui.SetCurrentContext(_context);
+        if (fonts is not null)
+        {
+            IO->FontDefault = fonts.IO->FontDefault;
+            ImGui.SetCurrentContext(fonts.Context);
+            float size = ImGui.GetStyle()->FontSizeBase;
+            ImGui.SetCurrentContext(_context);
+            ImGui.GetStyle()->FontSizeBase = size;
+        }
 
         ImGuiIO* io = IO;
         io->IniFilename = null;                       // no imgui.ini next to the program
@@ -51,7 +69,8 @@ public sealed unsafe class ImGuiHost : IDisposable
 
     /// <summary>
     /// Lets windows dock into each other and into a dockspace (<see cref="ImGui.DockSpaceOverViewport"/>). It is off by default: the dev overlay's windows float.
-    /// Windows stay inside the one OS window; ImGui's multi-viewport is not enabled.
+    /// Windows stay inside the one OS window: ImGui's multi-viewport is not enabled, as it places OS windows itself and follows the pointer between them, which Wayland allows no program. What goes to another OS window has a host
+    /// of its own there (<see cref="ImGuiHost(ImGuiHost?)"/>).
     /// </summary>
     public void EnableDocking() => IO->ConfigFlags |= ImGuiConfigFlags.DockingEnable;
 
@@ -111,6 +130,14 @@ public sealed unsafe class ImGuiHost : IDisposable
         _input = new ImGuiSdlInput(IO, ImGui.GetPlatformIOContextPtr(Context), 0);
     }
 
+    /// <summary>Makes this the context that ImGui and its helpers draw with and are asked about. <see cref="BeginFrame(float)"/> does it too; call it to come back to one after the frame of another.</summary>
+    public void MakeCurrent()
+    {
+        ImGui.SetCurrentContext(Context);
+        Plot.SetCurrentContext(_plot);
+        Nodes.SetCurrentContext(_nodes);
+    }
+
     /// <summary>Starts a frame sized to the attached window.</summary>
     public void BeginFrame(float deltaSeconds)
     {
@@ -123,9 +150,7 @@ public sealed unsafe class ImGuiHost : IDisposable
     /// <summary>Starts a frame with an explicit display size in points and the pixels-per-point scale (headless use, tests).</summary>
     public void BeginFrame(float width, float height, float scale, float deltaSeconds)
     {
-        ImGui.SetCurrentContext(Context);
-        Plot.SetCurrentContext(_plot);
-        Nodes.SetCurrentContext(_nodes);
+        MakeCurrent();
         ImGuiIO* io = IO;
         io->DisplaySize = new ImVec2 { X = width, Y = height };
         io->DisplayFramebufferScale = new ImVec2 { X = scale, Y = scale };

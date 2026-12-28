@@ -66,16 +66,14 @@ public sealed unsafe class ImGuiRenderer : IRenderOverlay, IDisposable
     private readonly Dictionary<int, TextureEntry> _textures = [];
     private readonly GpuSampler _sampler;
     private readonly uint _samplerIndex;
-    private readonly GpuBuffer?[] _vertexBuffers;
-    private readonly GpuBuffer?[] _indexBuffers;
+    private readonly ImGuiGeometry _geometry;
     private readonly int _framesInFlight;
 
     public ImGuiRenderer(GraphicsDevice device, ShaderLibrary? shaders = null, string? cacheDirectory = null, int framesInFlight = 2)
     {
         _device = device;
         _framesInFlight = framesInFlight;
-        _vertexBuffers = new GpuBuffer?[framesInFlight];
-        _indexBuffers = new GpuBuffer?[framesInFlight];
+        _geometry = new ImGuiGeometry(framesInFlight);
 
         _shaders = shaders ??= ShaderLibrary.Standard(cacheDirectory);
         _pipelines = new ReloadablePipelines<FormatPipelines>(shaders, "ImGui pipelines", ["shaders://imgui.slang"], scope =>
@@ -112,7 +110,13 @@ public sealed unsafe class ImGuiRenderer : IRenderOverlay, IDisposable
     /// <summary>Waits for the rebuild in progress (tests); the next frame then uses it.</summary>
     internal void WaitForShaderRebuilds() => _pipelines.WaitForPending();
 
-    public void AddPasses(RenderGraph graph, ImageHandle output, Frame frame)
+    public void AddPasses(RenderGraph graph, ImageHandle output, Frame frame) => AddPasses(graph, output, frame, _geometry);
+
+    /// <summary>
+    /// Draws the current context's draw data (<see cref="ImGuiHost.MakeCurrent"/>) in a frame of another frame loop than the renderer's first one: the window of a second <see cref="ImGuiHost"/>, whose vertices and indices go
+    /// through <paramref name="geometry"/>. Submit the frames in the order they are recorded, on the one queue: a texture that ImGui replaces is freed after the frame that recorded it, which the frames before it are done by.
+    /// </summary>
+    public void AddPasses(RenderGraph graph, ImageHandle output, Frame frame, ImGuiGeometry geometry)
     {
         _pipelines.Apply(frame); // pipelines rebuilt since the last frame replace the old ones here
 
@@ -129,8 +133,8 @@ public sealed unsafe class ImGuiRenderer : IRenderOverlay, IDisposable
         }
 
         int slot = frame.SlotIndex;
-        GpuBuffer vertices = Ensure(ref _vertexBuffers[slot], (ulong)data->TotalVtxCount * (ulong)sizeof(ImDrawVert), BufferUsage.Storage, frame);
-        GpuBuffer indices = Ensure(ref _indexBuffers[slot], (ulong)data->TotalIdxCount * sizeof(ushort), BufferUsage.Index, frame);
+        GpuBuffer vertices = ImGuiGeometry.Ensure(_device, ref geometry.Vertices[slot], (ulong)data->TotalVtxCount * (ulong)sizeof(ImDrawVert), BufferUsage.Storage, frame);
+        GpuBuffer indices = ImGuiGeometry.Ensure(_device, ref geometry.Indices[slot], (ulong)data->TotalIdxCount * sizeof(ushort), BufferUsage.Index, frame);
 
         // One buffer for every draw list: copy them in, and note where each command's vertices and indices ended up.
         var commands = new List<DrawCommand>();
@@ -220,21 +224,6 @@ public sealed unsafe class ImGuiRenderer : IRenderOverlay, IDisposable
         return _pipelines.Current.For(format);
     }
 
-    private GpuBuffer Ensure(ref GpuBuffer? buffer, ulong needed, BufferUsage usage, Frame frame)
-    {
-        if (buffer is null || buffer.Size < needed)
-        {
-            if (buffer is not null)
-            {
-                frame.Defer(buffer);
-            }
-
-            buffer = _device.CreateBuffer(Math.Max(needed + needed / 2, 64 * 1024), usage, MemoryKind.Upload, "ImGui geometry");
-        }
-
-        return buffer;
-    }
-
     /// <summary>The texture protocol of Dear ImGui 1.92+: it says which textures to create, update and destroy, and the backend answers with an id per texture.</summary>
     private void ProcessTextures(ImDrawData* data, Frame frame)
     {
@@ -318,15 +307,7 @@ public sealed unsafe class ImGuiRenderer : IRenderOverlay, IDisposable
         _textures.Clear();
         _pipelines.Dispose();
 
-        foreach (GpuBuffer? buffer in _vertexBuffers)
-        {
-            buffer?.Dispose();
-        }
-
-        foreach (GpuBuffer? buffer in _indexBuffers)
-        {
-            buffer?.Dispose();
-        }
+        _geometry.Dispose();
 
         _device.Bindless.RemoveSampler(_samplerIndex);
         _sampler.Dispose();

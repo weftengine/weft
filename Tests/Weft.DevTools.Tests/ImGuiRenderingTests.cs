@@ -57,6 +57,49 @@ public sealed class ImGuiRenderingTests : IDisposable
         Assert.True(pixels.Distinct().Count() > 8, "the window and its text were drawn");
     }
 
+    [Fact]
+    public void ASecondWindowDrawsWithTheFontsOfTheFirst()
+    {
+        static void Text(string text, float size)
+        {
+            Ui.SetNextWindow(new Vector2(10, 10), new Vector2(300, 160), ImGuiCond.Always);
+            Ui.Begin("window");
+            unsafe
+            {
+                ImGui.PushFont(null, size);
+            }
+
+            Ui.Text(text);
+            ImGui.PopFont();
+            Ui.End();
+        }
+
+        using var first = new Rig(Device);
+        _ = first.Frame(() => Text("Weft 123", 24f));   // a window has its resize grip from its second frame on
+        byte[] alone = first.Frame(() => Text("Weft 123", 24f));
+        byte[] again;
+        using (var second = new Rig(Device, first: first))
+        {
+            _ = second.Frame(() => Text("Weft 123", 24f));
+
+            // Both interfaces are drawn before either window is, as the editor does: the glyphs that the second one adds go into the texture that both draw with.
+            first.Interface(() => Text("Weft 123", 24f));
+            second.Interface(() => Text("Weft 123", 24f));
+            Assert.Equal(alone, first.Draw());
+            Assert.Equal(alone, second.Draw());
+
+            byte[] large = second.Frame(() => Text("Quartz?", 60f));
+            Assert.True(NonBackground(large, 0, 0, (int)Width, (int)Height) > 0);
+            Assert.NotEqual(alone, large);
+            again = first.Frame(() => Text("Weft 123", 24f));
+        }
+
+        // The second window has gone; the first one draws on, with textures that are still there.
+        Assert.Equal(alone, again);
+        Assert.Equal(alone, first.Frame(() => Text("Weft 123", 24f)));
+        Assert.Empty(Device.TakeValidationErrors());
+    }
+
     /// <summary>An ImGui host and renderer drawing onto an offscreen RGBA8 image, one frame at a time.</summary>
     private sealed class Rig : IDisposable
     {
@@ -65,11 +108,19 @@ public sealed class ImGuiRenderingTests : IDisposable
         private readonly FrameLoop _loop;
         private readonly TransientPool _pool;
 
-        public Rig(GraphicsDevice device, Weft.Rendering.Shaders.ShaderLibrary? shaders = null)
+        private readonly Rig? _first;
+        private readonly ImGuiGeometry? _geometry;
+
+        /// <param name="device">What draws it.</param>
+        /// <param name="shaders">The shaders, or null for the engine's.</param>
+        /// <param name="first">Makes this a second window: it has the fonts and the renderer of that one, and geometry of its own.</param>
+        public Rig(GraphicsDevice device, Weft.Rendering.Shaders.ShaderLibrary? shaders = null, Rig? first = null)
         {
             _device = device;
-            Host = new ImGuiHost();
-            Renderer = new ImGuiRenderer(device, shaders, cacheDirectory: GpuFixture.ShaderCacheFolder);
+            _first = first;
+            _geometry = first is null ? null : new ImGuiGeometry();
+            Host = new ImGuiHost(first?.Host);
+            Renderer = first?.Renderer ?? new ImGuiRenderer(device, shaders, cacheDirectory: GpuFixture.ShaderCacheFolder);
             _target = device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, Width, Height, ImageUsage.ColorAttachment), "overlay target");
             _loop = device.CreateFrameLoop();
             _pool = new TransientPool(device);
@@ -82,15 +133,33 @@ public sealed class ImGuiRenderingTests : IDisposable
         /// <summary>Runs one ImGui frame with <paramref name="widgets"/>, draws it over a mid-gray clear, and returns the pixels.</summary>
         public byte[] Frame(Action widgets)
         {
+            Interface(widgets);
+            return Draw();
+        }
+
+        public void Interface(Action widgets)
+        {
             Host.BeginFrame(Width, Height, 1f, 1f / 60f);
             widgets();
             Host.EndFrame();
+        }
 
+        public byte[] Draw()
+        {
+            Host.MakeCurrent();
             Frame frame = _loop.BeginFrame()!;
             var graph = new RenderGraph(_device, _pool);
             ImageHandle output = graph.ImportImage("Output", _target, ImageState.Undefined, ImageState.TransferSource, output: true);
             graph.AddPass("Clear", PassType.Graphics, pass => pass.WriteColor(output, new Vector4(0.5f, 0.5f, 0.5f, 1f)));
-            Renderer.AddPasses(graph, output, frame);
+            if (_geometry is null)
+            {
+                Renderer.AddPasses(graph, output, frame);
+            }
+            else
+            {
+                Renderer.AddPasses(graph, output, frame, _geometry);
+            }
+
             graph.Execute(frame);
             _loop.EndFrame(frame);
             _loop.WaitIdle();
@@ -102,7 +171,12 @@ public sealed class ImGuiRenderingTests : IDisposable
             _loop.Dispose();
             _pool.Dispose();
             _target.Dispose();
-            Renderer.Dispose();
+            _geometry?.Dispose();
+            if (_first is null)
+            {
+                Renderer.Dispose();
+            }
+
             Host.Dispose();
         }
     }
