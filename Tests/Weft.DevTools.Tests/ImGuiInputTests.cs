@@ -165,6 +165,83 @@ public sealed unsafe class ImGuiInputTests : IDisposable
         Assert.False(ImGui.IsKeyDownNil(ImGuiKey.ImGuiKeyA));
     }
 
+    private static void Key(Sdl.Scancode scancode, bool down, int modifiers)
+    {
+        var key = default(Sdl.Event);
+        key.Type = (uint)(down ? Sdl.EventType.KeyDown : Sdl.EventType.KeyUp);
+        key.Key.Scancode = scancode;
+        key.Key.Mod = (ushort)modifiers;
+        key.Key.Down = down;
+        Push(key);
+    }
+
+    [Fact]
+    public void TheModifiersAreHeldWithTheKeysThatGiveThem()
+    {
+        (Sdl.Scancode Scancode, int Modifier, ImGuiKey Expected)[] keys =
+        [
+            (Sdl.Scancode.Lctrl, Sdl.SDL.KmodLctrl_, ImGuiKey.ImGuiModCtrl), (Sdl.Scancode.Rctrl, Sdl.SDL.KmodRctrl_, ImGuiKey.ImGuiModCtrl),
+            (Sdl.Scancode.Lshift, Sdl.SDL.KmodLshift_, ImGuiKey.ImGuiModShift), (Sdl.Scancode.Rshift, Sdl.SDL.KmodRshift_, ImGuiKey.ImGuiModShift),
+            (Sdl.Scancode.Lalt, Sdl.SDL.KmodLalt_, ImGuiKey.ImGuiModAlt), (Sdl.Scancode.Ralt, Sdl.SDL.KmodRalt_, ImGuiKey.ImGuiModAlt),
+            (Sdl.Scancode.Lgui, Sdl.SDL.KmodLgui_, ImGuiKey.ImGuiModSuper), (Sdl.Scancode.Rgui, Sdl.SDL.KmodRgui_, ImGuiKey.ImGuiModSuper),
+        ];
+        _host.IO->ConfigMacOSXBehaviors = false; // there, ImGui itself takes Command for Ctrl
+        foreach ((Sdl.Scancode scancode, int modifier, ImGuiKey expected) in keys)
+        {
+            Key(scancode, down: true, modifier);
+            Frame();
+            Assert.Equal((int)expected, _host.IO->KeyMods);
+
+            Key(scancode, down: false, Sdl.SDL.KmodNone_);
+            Frame();
+            Assert.Equal(0, _host.IO->KeyMods);
+        }
+    }
+
+    [Fact]
+    public void CtrlASelectsTheWholeTextOfAField()
+    {
+        _host.IO->ConfigMacOSXBehaviors = false;
+        byte* text = stackalloc byte[32];
+        "old"u8.CopyTo(new Span<byte>(text, 32));
+
+        void Field()
+        {
+            PlatformHost.PumpEvents();
+            _host.BeginFrame(640, 360, 1f, 1f / 60f);
+            fixed (byte* window = "w\0"u8, label = "field\0"u8)
+            {
+                ImGui.Begin(window, null, 0);
+                ImGui.SetKeyboardFocusHere(0);
+                ImGui.InputText(label, text, 32, 0, null, null);
+                ImGui.End();
+            }
+
+            _host.EndFrame();
+        }
+
+        for (int i = 0; i < 3; i++)
+        {
+            Field(); // the focus arrives, which selects the text
+        }
+
+        Key(Sdl.Scancode.End, down: true, Sdl.SDL.KmodNone_); // and this ends the selection
+        Field();
+        Key(Sdl.Scancode.End, down: false, Sdl.SDL.KmodNone_);
+        Key(Sdl.Scancode.Lctrl, down: true, Sdl.SDL.KmodLctrl_);
+        Field();
+        Key(Sdl.Scancode.A, down: true, Sdl.SDL.KmodLctrl_);
+        Field();
+        Key(Sdl.Scancode.A, down: false, Sdl.SDL.KmodLctrl_);
+        Key(Sdl.Scancode.Lctrl, down: false, Sdl.SDL.KmodNone_);
+        Field();
+        Key(Sdl.Scancode.Backspace, down: true, Sdl.SDL.KmodNone_);
+        Field();
+        Field();
+
+        Assert.Equal(0, text[0]);
+    }
+
     [Fact]
     public void TypedTextReachesTheInputQueue()
     {

@@ -52,6 +52,7 @@ internal sealed unsafe class ImGuiSdlInput : IDisposable
                 ImGui.ImGuiIOAddMouseWheelEvent(_io, e.Wheel.X, e.Wheel.Y);
                 break;
             case Sdl.EventType.KeyDown or Sdl.EventType.KeyUp when Mine(e.Key.WindowID):
+                AddModifiers(e.Key.Mod); // before the key, which they are held with
                 ImGuiKey key = MapKey(e.Key.Scancode);
                 if (key != ImGuiKey.ImGuiKeyNone)
                 {
@@ -72,6 +73,15 @@ internal sealed unsafe class ImGuiSdlInput : IDisposable
                 ImGui.ImGuiIOAddMousePosEvent(_io, float.MinValue, float.MinValue);
                 break;
         }
+    }
+
+    /// <summary>ImGui has the modifiers as keys of their own beside the left and the right ones: its shortcuts (Ctrl+A in a field, Shift with the arrows) are told by these alone.</summary>
+    private void AddModifiers(ushort held)
+    {
+        ImGui.ImGuiIOAddKeyEvent(_io, ImGuiKey.ImGuiModCtrl, (held & Sdl.SDL.KmodCtrl_) != 0);
+        ImGui.ImGuiIOAddKeyEvent(_io, ImGuiKey.ImGuiModShift, (held & Sdl.SDL.KmodShift_) != 0);
+        ImGui.ImGuiIOAddKeyEvent(_io, ImGuiKey.ImGuiModAlt, (held & Sdl.SDL.KmodAlt_) != 0);
+        ImGui.ImGuiIOAddKeyEvent(_io, ImGuiKey.ImGuiModSuper, (held & Sdl.SDL.KmodGui_) != 0);
     }
 
     /// <summary>A window id of 0 means "any window" (headless use); otherwise only this host's window counts.</summary>
