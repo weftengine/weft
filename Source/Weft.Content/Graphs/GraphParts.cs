@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Weft.Content.Animation;
 using Weft.Core.Assets;
 
 namespace Weft.Content.Graphs;
@@ -79,6 +80,15 @@ public sealed record GraphNode(string Id, string Type, float X, float Y, IReadOn
     {
     }
 
+    /// <summary>
+    /// The graph inside the node, or null: the states of a state machine, or what a state plays when that is not one clip. Its <see cref="GraphDocument.Uid"/>, <see cref="GraphDocument.Version"/> and
+    /// <see cref="GraphDocument.Parameters"/> mean nothing: those are of the document it is in. Only an animation graph has nodes with one.
+    /// </summary>
+    public GraphDocument? Inner { get; init; }
+
+    /// <summary>What scripts are told while the node plays, in file order. Only an animation graph has them.</summary>
+    public IReadOnlyList<GraphEvent> Events { get; init; } = [];
+
     /// <summary>The pin called <paramref name="name"/> that goes <paramref name="direction"/>, or null.</summary>
     public GraphPin? FindPin(string name, GraphPinDirection direction)
     {
@@ -130,3 +140,116 @@ public sealed record GraphComment(float X, float Y, float Width, float Height, s
 /// <param name="Width">The width, above 0.</param>
 /// <param name="Height">The height, above 0.</param>
 public sealed record GraphGroup(string Title, float X, float Y, float Width, float Height);
+
+#pragma warning disable CA1720 // names follow the format and what they hold (Integer)
+/// <summary>What a <see cref="GraphParameter"/> holds.</summary>
+public enum GraphParameterType : byte
+{
+    /// <summary>A number.</summary>
+    Number,
+
+    /// <summary>A whole number.</summary>
+    Integer,
+
+    /// <summary>Yes or no.</summary>
+    Boolean,
+
+    /// <summary>A yes that is taken back by the transition that uses it: a jump, a hit.</summary>
+    Trigger,
+}
+#pragma warning restore CA1720
+
+/// <summary>A value that scripts set and an animation graph reads.</summary>
+/// <param name="Name">The name scripts use, at most <see cref="GraphDocument.MaxNameLength"/> characters. Used once in a graph.</param>
+/// <param name="Type">What it holds.</param>
+/// <param name="Value">What it is until a script sets it: a number, <c>true</c> or <c>false</c>; empty for 0 or no.</param>
+public sealed record GraphParameter(string Name, GraphParameterType Type, string Value = "");
+
+/// <summary>One condition of a <see cref="GraphTransition"/>.</summary>
+/// <param name="Parameter">The name of the parameter it looks at.</param>
+/// <param name="Compare">How the parameter compares to <paramref name="Value"/>.</param>
+/// <param name="Value">A number, <c>true</c> or <c>false</c>.</param>
+public sealed record GraphCondition(string Parameter, TransitionCompare Compare = TransitionCompare.Equal, string Value = GraphCondition.True)
+{
+    /// <summary>What a condition compares to when it does not say: a yes/no parameter that is yes, a trigger that is set.</summary>
+    public const string True = "true";
+}
+
+/// <summary>How a transition goes from one pose to the other.</summary>
+public enum TransitionCurve : byte
+{
+    /// <summary>At one speed.</summary>
+    Linear,
+
+    /// <summary>Slow at both ends.</summary>
+    Smooth,
+
+    /// <summary>Slow at first.</summary>
+    EaseIn,
+
+    /// <summary>Slow at the end.</summary>
+    EaseOut,
+}
+
+/// <summary>Which transitions may begin while another goes on. Those of any state may, unless none may.</summary>
+[Flags]
+public enum TransitionInterrupt : byte
+{
+    /// <summary>None: it is always finished.</summary>
+    None = 0,
+
+    /// <summary>Those of the state it goes to.</summary>
+    Target = 1,
+
+    /// <summary>Those of the state it leaves.</summary>
+    Source = 2,
+
+    /// <summary>Those of both; the state it goes to is looked at first.</summary>
+    Both = Target | Source,
+}
+
+/// <summary>A way from one state of a state machine to another. When several could begin, the first in the file does.</summary>
+/// <param name="From">The id of the state it leaves, or of the node for any state.</param>
+/// <param name="To">The id of the state it goes to.</param>
+public sealed record GraphTransition(string From, string To)
+{
+    /// <summary>The seconds a transition takes when it does not say.</summary>
+    public const float DefaultDuration = 0.2f;
+
+    /// <summary>What has to hold for it to begin: all of them.</summary>
+    public IReadOnlyList<GraphCondition> Conditions { get; init; } = [];
+
+    /// <summary>How long one pose takes to become the other, in seconds.</summary>
+    public float Duration { get; init; } = DefaultDuration;
+
+    /// <summary>How it goes from one pose to the other.</summary>
+    public TransitionCurve Curve { get; init; }
+
+    /// <summary>How much of the state has to have played: 1 is its whole length, 0.5 half of it, 2 two loops. Null when it does not wait.</summary>
+    public float? Exit { get; init; }
+
+    /// <summary>Which transitions may begin while this one goes on.</summary>
+    public TransitionInterrupt Interrupt { get; init; } = TransitionInterrupt.Target;
+
+    /// <summary>Whether the state it goes to begins where the one it leaves is, as a share of their lengths: a walk that becomes a run goes on with the same foot.</summary>
+    public bool Sync { get; init; }
+}
+
+/// <summary>When a <see cref="GraphEvent"/> happens.</summary>
+public enum GraphEventMoment : byte
+{
+    /// <summary>When the clip comes past <see cref="GraphEvent.Time"/>.</summary>
+    Time,
+
+    /// <summary>When the state is entered.</summary>
+    Enter,
+
+    /// <summary>When the state is left.</summary>
+    Leave,
+}
+
+/// <summary>Something that scripts are told while a node plays.</summary>
+/// <param name="Name">What scripts get.</param>
+/// <param name="Moment">When.</param>
+/// <param name="Time">For <see cref="GraphEventMoment.Time"/>, the time of the clip in seconds.</param>
+public sealed record GraphEvent(string Name, GraphEventMoment Moment, float Time = 0f);

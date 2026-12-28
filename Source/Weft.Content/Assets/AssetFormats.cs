@@ -117,7 +117,7 @@ public static class AssetFormats
     public static readonly AssetFormat VisualShader = Register(new(".vshd", AssetFormKind.Authored, "Visual shader", "VisualShader", 1, "Graphs/graph.xsd", AssetType: "visualshader", Cook: CookRule.Xml));
 
     /// <summary>An animation graph (<c>.wagh</c>): a node graph of animation nodes (<see cref="Weft.Content.Animation.AnimationGraphRegistry"/>) that blends clips into a pose. Its layout is the one of every node graph (<see cref="Weft.Content.Graphs.GraphDocument"/>).</summary>
-    public static readonly AssetFormat AnimationGraph = Register(new(".wagh", AssetFormKind.Authored, "Animation graph", "AnimationGraph", 1, "Graphs/graph.xsd", AssetType: "animationgraph", Cook: CookRule.Xml));
+    public static readonly AssetFormat AnimationGraph = Register(new(".wagh", AssetFormKind.Authored, "Animation graph", "AnimationGraph", 2, "Graphs/graph.xsd", AssetType: "animationgraph", Cook: CookRule.Xml));
 
     /// <summary>A skeleton (<c>.wskl</c>) that several models share: its joints with their reference pose, what each is in a person, sockets and masks (<see cref="Weft.Content.Animation.SkeletonAsset"/>).</summary>
     public static readonly AssetFormat Skeleton = Register(new(".wskl", AssetFormKind.Authored, "Skeleton", "Skeleton", 1, "Animation/skeleton.xsd", AssetType: "skeleton", Cook: CookRule.Xml));

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A node graph: a .vshd visual shader (root VisualShader) or a .wagh animation graph (root AnimationGraph). Both have this layout: nodes with pins and properties, links between pins, comments and frames. Version 1. The order of the elements is free, but the engine writes nodes, links, comments and frames, and in a node the pins first. What a node type is and how pins are typed is the business of whatever reads the graph (its format). -->
+<!-- A node graph: a .vshd visual shader (root VisualShader) or a .wagh animation graph (root AnimationGraph). Both have this layout: nodes with pins and properties, links between pins, comments and frames. A visual shader is version 1. An animation graph is version 2: it also has parameters, and a node of it may hold a graph of its own (the states of a state machine, the blend tree of a state) and events; version 1 is still read. The order of the elements is free, but the engine writes parameters, nodes, links, transitions, comments and frames, and in a node the pins first. What a node type is and how pins are typed is the business of whatever reads the graph (its format). -->
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
   <xs:simpleType name="AssetUid">
     <xs:restriction base="xs:string">
@@ -68,98 +68,161 @@
       <xs:maxLength value="256"/>
     </xs:restriction>
   </xs:simpleType>
+  <xs:simpleType name="ParameterName">
+    <xs:annotation><xs:documentation>The name of a parameter, as scripts write it: 1 to 64 characters.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="64"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="ParameterType">
+    <xs:annotation><xs:documentation>number; integer, a whole number; boolean, yes or no; trigger, a yes that the transition that uses it takes back.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="number"/>
+      <xs:enumeration value="integer"/>
+      <xs:enumeration value="boolean"/>
+      <xs:enumeration value="trigger"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="ParameterValue">
+    <xs:annotation><xs:documentation>A number, true or false.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="64"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Comparison">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="greater"/>
+      <xs:enumeration value="greaterOrEqual"/>
+      <xs:enumeration value="less"/>
+      <xs:enumeration value="lessOrEqual"/>
+      <xs:enumeration value="equal"/>
+      <xs:enumeration value="notEqual"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="TransitionCurve">
+    <xs:annotation><xs:documentation>How a transition goes from one pose to the other: linear, at one speed; smooth, slow at both ends; easeIn, slow at first; easeOut, slow at the end.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="linear"/>
+      <xs:enumeration value="smooth"/>
+      <xs:enumeration value="easeIn"/>
+      <xs:enumeration value="easeOut"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Interruption">
+    <xs:annotation><xs:documentation>Which transitions may begin while this one goes on: target, those of the state it goes to; source, those of the state it leaves; both; none. All but none let those of any state begin too.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="target"/>
+      <xs:enumeration value="source"/>
+      <xs:enumeration value="both"/>
+      <xs:enumeration value="none"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Seconds">
+    <xs:restriction base="xs:float">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="3600"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="EventMoment">
+    <xs:annotation><xs:documentation>enter or leave, for a state; or a time of the clip in seconds.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="enter|leave|[0-9]{1,6}(\.[0-9]{1,12})?"/>
+    </xs:restriction>
+  </xs:simpleType>
   <xs:element name="VisualShader" type="NodeGraph">
     <xs:annotation><xs:documentation>The root of a .vshd visual shader: a graph of material nodes that compiles to a shader.</xs:documentation></xs:annotation>
   </xs:element>
-  <xs:element name="AnimationGraph" type="NodeGraph">
+  <xs:element name="AnimationGraph" type="AnimationNodeGraph">
     <xs:annotation><xs:documentation>The root of a .wagh animation graph: a graph of animation nodes that blends clips into a pose.</xs:documentation></xs:annotation>
   </xs:element>
+  <xs:complexType name="Pin">
+    <xs:attribute name="name" type="Identifier" use="required"/>
+    <xs:attribute name="direction" type="Direction" use="required">
+      <xs:annotation><xs:documentation>in (links end here) or out (links start here).</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="type" type="Identifier">
+      <xs:annotation><xs:documentation>What the pin carries, as the graph's format defines it. Left out, the pin is untyped.</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="links" type="LinkLimit">
+      <xs:annotation><xs:documentation>For an input pin: how many links may end here, when that is not the inputLinks of the graph. Not for an output pin, which accepts any number.</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="TextProperty">
+    <xs:attribute name="name" type="Identifier" use="required"/>
+    <xs:attribute name="value" type="PropertyValue" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="AssetProperty">
+    <xs:attribute name="name" type="Identifier" use="required"/>
+    <xs:attribute name="ref" type="AssetRef" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="Link">
+    <xs:attribute name="from" type="NodeId" use="required">
+      <xs:annotation><xs:documentation>The id of the node the link starts at.</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="fromPin" type="Identifier" use="required">
+      <xs:annotation><xs:documentation>An output pin of that node.</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="to" type="NodeId" use="required">
+      <xs:annotation><xs:documentation>The id of the node the link ends at.</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="toPin" type="Identifier" use="required">
+      <xs:annotation><xs:documentation>An input pin of that node.</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="Comment">
+    <xs:attribute name="x" type="Coordinate" use="required"/>
+    <xs:attribute name="y" type="Coordinate" use="required"/>
+    <xs:attribute name="width" type="Extent" use="required"/>
+    <xs:attribute name="height" type="Extent" use="required"/>
+    <xs:attribute name="text" type="Note" use="required">
+      <xs:annotation><xs:documentation>The note, at most 4096 characters. A line break is written as &amp;#10;.</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="Frame">
+    <xs:attribute name="title" type="Title" use="required"/>
+    <xs:attribute name="x" type="Coordinate" use="required"/>
+    <xs:attribute name="y" type="Coordinate" use="required"/>
+    <xs:attribute name="width" type="Extent" use="required"/>
+    <xs:attribute name="height" type="Extent" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="Node">
+    <xs:sequence>
+      <xs:element name="Pin" minOccurs="0" maxOccurs="64" type="Pin">
+        <xs:annotation><xs:documentation>A pin of the node. A name is used by one input pin and one output pin at most.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="Property" minOccurs="0" maxOccurs="256" type="TextProperty">
+        <xs:annotation><xs:documentation>A property of the node as text, which the node's type interprets. A name is used once among the Property and Ref elements of a node (256 of them in all).</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="Ref" minOccurs="0" maxOccurs="256" type="AssetProperty">
+        <xs:annotation><xs:documentation>A property of the node that names an asset (a texture, a curve, another graph) as an asset reference. Moving the asset rewrites the reference.</xs:documentation></xs:annotation>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="id" type="NodeId" use="required"/>
+    <xs:attribute name="type" type="Identifier" use="required">
+      <xs:annotation><xs:documentation>What the node is, as the graph's format defines it.</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="x" type="Coordinate">
+      <xs:annotation><xs:documentation>Where the editor draws the node. 0 when left out.</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="y" type="Coordinate">
+      <xs:annotation><xs:documentation>Where the editor draws the node. 0 when left out.</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
   <xs:complexType name="NodeGraph">
     <xs:sequence>
-      <xs:element name="Node" minOccurs="0" maxOccurs="4096">
+      <xs:element name="Node" minOccurs="0" maxOccurs="4096" type="Node">
         <xs:annotation><xs:documentation>A node. Its id is unique in the graph.</xs:documentation></xs:annotation>
-        <xs:complexType>
-          <xs:sequence>
-            <xs:element name="Pin" minOccurs="0" maxOccurs="64">
-              <xs:annotation><xs:documentation>A pin of the node. A name is used by one input pin and one output pin at most.</xs:documentation></xs:annotation>
-              <xs:complexType>
-                <xs:attribute name="name" type="Identifier" use="required"/>
-                <xs:attribute name="direction" type="Direction" use="required">
-                  <xs:annotation><xs:documentation>in (links end here) or out (links start here).</xs:documentation></xs:annotation>
-                </xs:attribute>
-                <xs:attribute name="type" type="Identifier">
-                  <xs:annotation><xs:documentation>What the pin carries, as the graph's format defines it. Left out, the pin is untyped.</xs:documentation></xs:annotation>
-                </xs:attribute>
-                <xs:attribute name="links" type="LinkLimit">
-                  <xs:annotation><xs:documentation>For an input pin: how many links may end here, when that is not the inputLinks of the graph. Not for an output pin, which accepts any number.</xs:documentation></xs:annotation>
-                </xs:attribute>
-              </xs:complexType>
-            </xs:element>
-            <xs:element name="Property" minOccurs="0" maxOccurs="256">
-              <xs:annotation><xs:documentation>A property of the node as text, which the node's type interprets. A name is used once among the Property and Ref elements of a node (256 of them in all).</xs:documentation></xs:annotation>
-              <xs:complexType>
-                <xs:attribute name="name" type="Identifier" use="required"/>
-                <xs:attribute name="value" type="PropertyValue" use="required"/>
-              </xs:complexType>
-            </xs:element>
-            <xs:element name="Ref" minOccurs="0" maxOccurs="256">
-              <xs:annotation><xs:documentation>A property of the node that names an asset (a texture, a curve, another graph) as an asset reference. Moving the asset rewrites the reference.</xs:documentation></xs:annotation>
-              <xs:complexType>
-                <xs:attribute name="name" type="Identifier" use="required"/>
-                <xs:attribute name="ref" type="AssetRef" use="required"/>
-              </xs:complexType>
-            </xs:element>
-          </xs:sequence>
-          <xs:attribute name="id" type="NodeId" use="required"/>
-          <xs:attribute name="type" type="Identifier" use="required">
-            <xs:annotation><xs:documentation>What the node is, as the graph's format defines it.</xs:documentation></xs:annotation>
-          </xs:attribute>
-          <xs:attribute name="x" type="Coordinate">
-            <xs:annotation><xs:documentation>Where the editor draws the node. 0 when left out.</xs:documentation></xs:annotation>
-          </xs:attribute>
-          <xs:attribute name="y" type="Coordinate">
-            <xs:annotation><xs:documentation>Where the editor draws the node. 0 when left out.</xs:documentation></xs:annotation>
-          </xs:attribute>
-        </xs:complexType>
       </xs:element>
-      <xs:element name="Link" minOccurs="0" maxOccurs="16384">
+      <xs:element name="Link" minOccurs="0" maxOccurs="16384" type="Link">
         <xs:annotation><xs:documentation>A link from an output pin to an input pin. A link is written once; an input pin accepts as many as its limit.</xs:documentation></xs:annotation>
-        <xs:complexType>
-          <xs:attribute name="from" type="NodeId" use="required">
-            <xs:annotation><xs:documentation>The id of the node the link starts at.</xs:documentation></xs:annotation>
-          </xs:attribute>
-          <xs:attribute name="fromPin" type="Identifier" use="required">
-            <xs:annotation><xs:documentation>An output pin of that node.</xs:documentation></xs:annotation>
-          </xs:attribute>
-          <xs:attribute name="to" type="NodeId" use="required">
-            <xs:annotation><xs:documentation>The id of the node the link ends at.</xs:documentation></xs:annotation>
-          </xs:attribute>
-          <xs:attribute name="toPin" type="Identifier" use="required">
-            <xs:annotation><xs:documentation>An input pin of that node.</xs:documentation></xs:annotation>
-          </xs:attribute>
-        </xs:complexType>
       </xs:element>
-      <xs:element name="Comment" minOccurs="0" maxOccurs="1024">
+      <xs:element name="Comment" minOccurs="0" maxOccurs="1024" type="Comment">
         <xs:annotation><xs:documentation>A free-floating note on a rectangle. It belongs to no node.</xs:documentation></xs:annotation>
-        <xs:complexType>
-          <xs:attribute name="x" type="Coordinate" use="required"/>
-          <xs:attribute name="y" type="Coordinate" use="required"/>
-          <xs:attribute name="width" type="Extent" use="required"/>
-          <xs:attribute name="height" type="Extent" use="required"/>
-          <xs:attribute name="text" type="Note" use="required">
-            <xs:annotation><xs:documentation>The note, at most 4096 characters. A line break is written as &amp;#10;.</xs:documentation></xs:annotation>
-          </xs:attribute>
-        </xs:complexType>
       </xs:element>
-      <xs:element name="Group" minOccurs="0" maxOccurs="256">
+      <xs:element name="Group" minOccurs="0" maxOccurs="256" type="Frame">
         <xs:annotation><xs:documentation>A titled frame drawn behind the nodes inside it. It holds no node: it is for the eye only.</xs:documentation></xs:annotation>
-        <xs:complexType>
-          <xs:attribute name="title" type="Title" use="required"/>
-          <xs:attribute name="x" type="Coordinate" use="required"/>
-          <xs:attribute name="y" type="Coordinate" use="required"/>
-          <xs:attribute name="width" type="Extent" use="required"/>
-          <xs:attribute name="height" type="Extent" use="required"/>
-        </xs:complexType>
       </xs:element>
     </xs:sequence>
     <xs:attribute name="version" type="xs:positiveInteger">
@@ -171,5 +234,108 @@
     <xs:attribute name="inputLinks" type="LinkLimit">
       <xs:annotation><xs:documentation>How many links an input pin accepts when the pin does not say. 1 when left out.</xs:documentation></xs:annotation>
     </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="Parameter">
+    <xs:attribute name="name" type="ParameterName" use="required"/>
+    <xs:attribute name="type" type="ParameterType" use="required"/>
+    <xs:attribute name="value" type="ParameterValue">
+      <xs:annotation><xs:documentation>What it is until a script sets it. 0, or false, when left out; not for a trigger.</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="Condition">
+    <xs:attribute name="parameter" type="ParameterName" use="required"/>
+    <xs:attribute name="is" type="Comparison">
+      <xs:annotation><xs:documentation>How the parameter compares to the value. equal when left out.</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="value" type="ParameterValue">
+      <xs:annotation><xs:documentation>true when left out: a yes/no parameter that is yes, or a trigger that is set.</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="Transition">
+    <xs:sequence>
+      <xs:element name="Condition" minOccurs="0" maxOccurs="32" type="Condition">
+        <xs:annotation><xs:documentation>All the conditions of a transition have to hold. For one or the other, write two transitions.</xs:documentation></xs:annotation>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="from" type="NodeId" use="required">
+      <xs:annotation><xs:documentation>The state it leaves, or the node for any state.</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="to" type="NodeId" use="required">
+      <xs:annotation><xs:documentation>The state it goes to.</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="duration" type="Seconds">
+      <xs:annotation><xs:documentation>How long one pose takes to become the other, in seconds. 0.2 when left out.</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="curve" type="TransitionCurve">
+      <xs:annotation><xs:documentation>linear when left out.</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="exit" type="Seconds">
+      <xs:annotation><xs:documentation>How much of the state has to have played: 1 is its whole length, 0.5 half of it, 2 two loops. Left out, the transition does not wait.</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="interrupt" type="Interruption">
+      <xs:annotation><xs:documentation>target when left out.</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="sync" type="xs:boolean">
+      <xs:annotation><xs:documentation>Whether the state it goes to begins where the one it leaves is, as a share of their lengths: a walk that becomes a run goes on with the same foot. false when left out.</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="Event">
+    <xs:attribute name="at" type="EventMoment" use="required"/>
+    <xs:attribute name="name" type="Title" use="required">
+      <xs:annotation><xs:documentation>What scripts get.</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="AnimationNode">
+    <xs:complexContent>
+      <xs:extension base="Node">
+        <xs:sequence>
+          <xs:element name="Event" minOccurs="0" maxOccurs="256" type="Event">
+            <xs:annotation><xs:documentation>Something that scripts are told, at a time of the clip or when the state is entered or left.</xs:documentation></xs:annotation>
+          </xs:element>
+          <xs:element name="Graph" minOccurs="0" maxOccurs="1" type="AnimationGraphBody">
+            <xs:annotation><xs:documentation>The graph inside the node: the states of a state machine, or what a state plays when that is not one clip.</xs:documentation></xs:annotation>
+          </xs:element>
+        </xs:sequence>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="AnimationGraphBody">
+    <xs:sequence>
+      <xs:element name="Node" minOccurs="0" maxOccurs="4096" type="AnimationNode">
+        <xs:annotation><xs:documentation>A node. Its id is unique in the graph it is in.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="Link" minOccurs="0" maxOccurs="16384" type="Link">
+        <xs:annotation><xs:documentation>A link from an output pin to an input pin. A link is written once; an input pin accepts as many as its limit.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="Transition" minOccurs="0" maxOccurs="4096" type="Transition">
+        <xs:annotation><xs:documentation>A way from one state to another. When several could begin, the first in the file does.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="Comment" minOccurs="0" maxOccurs="1024" type="Comment">
+        <xs:annotation><xs:documentation>A free-floating note on a rectangle. It belongs to no node.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="Group" minOccurs="0" maxOccurs="256" type="Frame">
+        <xs:annotation><xs:documentation>A titled frame drawn behind the nodes inside it. It holds no node: it is for the eye only.</xs:documentation></xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="AnimationNodeGraph">
+    <xs:complexContent>
+      <xs:extension base="AnimationGraphBody">
+        <xs:sequence>
+          <xs:element name="Parameter" minOccurs="0" maxOccurs="256" type="Parameter">
+            <xs:annotation><xs:documentation>A value that scripts set and the graph reads. A name is used once.</xs:documentation></xs:annotation>
+          </xs:element>
+        </xs:sequence>
+        <xs:attribute name="version" type="xs:positiveInteger">
+          <xs:annotation><xs:documentation>The version of this format. 2; 1 is still read.</xs:documentation></xs:annotation>
+        </xs:attribute>
+        <xs:attribute name="uid" type="AssetUid">
+          <xs:annotation><xs:documentation>The graph's identity: the engine writes it, and it stays when the file moves.</xs:documentation></xs:annotation>
+        </xs:attribute>
+        <xs:attribute name="inputLinks" type="LinkLimit">
+          <xs:annotation><xs:documentation>How many links an input pin accepts when the pin does not say. 1 when left out.</xs:documentation></xs:annotation>
+        </xs:attribute>
+      </xs:extension>
+    </xs:complexContent>
   </xs:complexType>
 </xs:schema>

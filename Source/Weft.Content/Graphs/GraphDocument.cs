@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using Weft.Content.Animation;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Xml;
@@ -24,8 +25,12 @@ namespace Weft.Content.Graphs;
 /// <see cref="ToXml"/> writes the document the same way every time (the nodes, links, notes and frames in the order of the lists, a node's pins before its properties), so a document that is read and written back
 /// gives the same text and an editor that saves does not churn the file.
 /// </para>
+/// <para>
+/// An animation graph has more: <see cref="Parameters"/>, nodes with a graph of their own (<see cref="GraphNode.Inner"/>) and events, and <see cref="Transitions"/> between the nodes of a graph that is the inside of a state
+/// machine. A graph inside a node is a document too, so what edits or draws one level does so at every level; the limits count all the levels together.
+/// </para>
 /// </summary>
-public sealed class GraphDocument
+public sealed record GraphDocument
 {
     /// <summary>The largest document read, in bytes. A big graph of a thousand nodes is a few hundred KB; a bigger file is refused rather than parsed.</summary>
     public const int MaxBytes = 8 * 1024 * 1024;
@@ -63,6 +68,24 @@ public sealed class GraphDocument
     /// <summary>The largest distance of a position from the origin, in graph units, in either direction; also the largest width or height.</summary>
     public const float MaxCoordinate = 1_000_000f;
 
+    /// <summary>The most parameters a graph may have.</summary>
+    public const int MaxParameters = 256;
+
+    /// <summary>The most transitions a graph may hold.</summary>
+    public const int MaxTransitions = 4096;
+
+    /// <summary>The most conditions a transition may have.</summary>
+    public const int MaxConditions = 32;
+
+    /// <summary>The most events a node may have.</summary>
+    public const int MaxEventsPerNode = 256;
+
+    /// <summary>How deep graphs may be inside nodes.</summary>
+    public const int MaxDepth = 16;
+
+    /// <summary>The longest duration of a transition and time of an event, in seconds, and the most loops a transition may wait for.</summary>
+    public const float MaxSeconds = 3600f;
+
     /// <summary>The most links an input pin may be allowed to have.</summary>
     public const int MaxInputLinks = 1024;
 
@@ -88,7 +111,7 @@ public sealed class GraphDocument
     /// </summary>
     public required AssetFormat Format { get; init; }
 
-    /// <summary>The version of the format the document is written in, 1 when it does not say. This engine reads 1.</summary>
+    /// <summary>The version of the format the document is written in; 1 for one made without saying. <see cref="AssetFormat.Version"/> is what this engine writes.</summary>
     public int Version { get; init; } = 1;
 
     /// <summary>How many links an input pin accepts when the pin does not say, 1 to <see cref="MaxInputLinks"/>; <see cref="DefaultInputLinks"/> (one) by default. An output pin accepts any number.</summary>
@@ -100,11 +123,31 @@ public sealed class GraphDocument
     /// <summary>The links, in file order.</summary>
     public IReadOnlyList<GraphLink> Links { get; init; } = [];
 
+    /// <summary>The values that scripts set, in file order (only an animation graph has them).</summary>
+    public IReadOnlyList<GraphParameter> Parameters { get; init; } = [];
+
+    /// <summary>The ways from one node to another, in file order, which is the order they are tried in (only the inside of a state machine has them).</summary>
+    public IReadOnlyList<GraphTransition> Transitions { get; init; } = [];
+
     /// <summary>The notes, in file order.</summary>
     public IReadOnlyList<GraphComment> Comments { get; init; } = [];
 
     /// <summary>The frames, in file order.</summary>
     public IReadOnlyList<GraphGroup> Groups { get; init; } = [];
+
+    /// <summary>The parameter called <paramref name="name"/>, or null.</summary>
+    public GraphParameter? FindParameter(string name)
+    {
+        foreach (GraphParameter parameter in Parameters)
+        {
+            if (parameter.Name == name)
+            {
+                return parameter;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>The node with the id <paramref name="id"/>, or null.</summary>
     public GraphNode? FindNode(string id)
@@ -231,23 +274,49 @@ public sealed class GraphDocument
         }
 
         XmlNode root = document.Root;
-        var nodes = new List<GraphNode>(root.Children.Count);
-        var nodeLines = new List<int>();
+        var lines = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
+        GraphDocument graph = ReadBody(root, format, root.HasAttribute("inputLinks") ? int.Parse(root.Attribute("inputLinks")!.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture) : DefaultInputLinks, origin, lines, 0) with
+        {
+            Uid = document.Uid,
+            Version = document.Version == 0 ? format.Version : document.Version,
+        };
+        graph.Check(origin, lines);
+        return graph;
+    }
+
+    // The nodes, links and the rest of the document or of the graph in a node. The lines are kept beside, for the errors of Check.
+    private static GraphDocument ReadBody(XmlNode body, AssetFormat format, int inputLinks, string origin, Dictionary<object, int> lines, int depth)
+    {
+        if (depth > MaxDepth)
+        {
+            throw new ContentException($"{origin} (line {body.Line}): graphs are inside nodes more than {MaxDepth} deep.");
+        }
+
+        var nodes = new List<GraphNode>(body.Children.Count);
         var links = new List<GraphLink>();
-        var linkLines = new List<int>();
+        var parameters = new List<GraphParameter>();
+        var transitions = new List<GraphTransition>();
         var comments = new List<GraphComment>();
         var groups = new List<GraphGroup>();
-        foreach (XmlNode child in root.Children)
+        foreach (XmlNode child in body.Children)
         {
             switch (child.Name)
             {
                 case "Node":
-                    nodes.Add(ReadNode(child, origin));
-                    nodeLines.Add(child.Line);
+                    nodes.Add(ReadNode(child, format, inputLinks, origin, lines, depth));
+                    lines[nodes[^1]] = child.Line;
                     break;
                 case "Link":
                     links.Add(new GraphLink(child.Attribute("from")!, child.Attribute("fromPin")!, child.Attribute("to")!, child.Attribute("toPin")!));
-                    linkLines.Add(child.Line);
+                    lines[links[^1]] = child.Line;
+                    break;
+                case "Parameter":
+                    parameters.Add(new GraphParameter(child.Attribute("name")!, Enum.Parse<GraphParameterType>(child.Attribute("type")!.Trim(), ignoreCase: true), child.Attribute("value") ?? ""));
+                    lines[parameters[^1]] = child.Line;
+                    break;
+                case "Transition":
+                    transitions.Add(ReadTransition(child, origin));
+                    lines[transitions[^1]] = child.Line;
                     break;
                 case "Comment":
                     comments.Add(new GraphComment(Number(child, "x", origin), Number(child, "y", origin), Number(child, "width", origin), Number(child, "height", origin), child.Attribute("text")!));
@@ -258,27 +327,49 @@ public sealed class GraphDocument
             }
         }
 
-        var graph = new GraphDocument
+        return new GraphDocument
         {
-            Uid = document.Uid,
             Format = format,
-            Version = document.Version == 0 ? format.Version : document.Version,
-            InputLinks = root.HasAttribute("inputLinks") ? int.Parse(root.Attribute("inputLinks")!.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture) : DefaultInputLinks,
+            InputLinks = inputLinks,
             Nodes = nodes,
             Links = links,
+            Parameters = parameters,
+            Transitions = transitions,
             Comments = comments,
             Groups = groups,
         };
-        graph.Check(origin, nodeLines, linkLines);
-        return graph;
+    }
+
+    private static GraphTransition ReadTransition(XmlNode node, string origin)
+    {
+        var conditions = new List<GraphCondition>(node.Children.Count);
+        foreach (XmlNode child in node.Children)
+        {
+            conditions.Add(new GraphCondition(
+                child.Attribute("parameter")!,
+                child.HasAttribute("is") ? Enum.Parse<TransitionCompare>(child.Attribute("is")!.Trim(), ignoreCase: true) : TransitionCompare.Equal,
+                child.Attribute("value") ?? GraphCondition.True));
+        }
+
+        return new GraphTransition(node.Attribute("from")!, node.Attribute("to")!)
+        {
+            Conditions = conditions,
+            Duration = node.HasAttribute("duration") ? Number(node, "duration", origin) : GraphTransition.DefaultDuration,
+            Curve = node.HasAttribute("curve") ? Enum.Parse<TransitionCurve>(node.Attribute("curve")!.Trim(), ignoreCase: true) : TransitionCurve.Linear,
+            Exit = node.HasAttribute("exit") ? Number(node, "exit", origin) : null,
+            Interrupt = node.HasAttribute("interrupt") ? Enum.Parse<TransitionInterrupt>(node.Attribute("interrupt")!.Trim(), ignoreCase: true) : TransitionInterrupt.Target,
+            Sync = node.Attribute("sync")?.Trim() is "true" or "1",
+        };
     }
 
     private static ContentException TooBig(string origin) => new($"{origin}: the node graph is larger than the {MaxBytes / (1024 * 1024)} MB allowed.");
 
-    private static GraphNode ReadNode(XmlNode node, string origin)
+    private static GraphNode ReadNode(XmlNode node, AssetFormat format, int inputLinks, string origin, Dictionary<object, int> lines, int depth)
     {
         var pins = new List<GraphPin>();
         var properties = new List<GraphProperty>();
+        var events = new List<GraphEvent>();
+        GraphDocument? inner = null;
         foreach (XmlNode child in node.Children)
         {
             switch (child.Name)
@@ -293,6 +384,17 @@ public sealed class GraphDocument
                 case "Property":
                     properties.Add(GraphProperty.Text(child.Attribute("name")!, child.Attribute("value")!));
                     break;
+                case "Event":
+                    events.Add(child.Attribute("at")!.Trim() switch
+                    {
+                        "enter" => new GraphEvent(child.Attribute("name")!, GraphEventMoment.Enter),
+                        "leave" => new GraphEvent(child.Attribute("name")!, GraphEventMoment.Leave),
+                        _ => new GraphEvent(child.Attribute("name")!, GraphEventMoment.Time, Number(child, "at", origin)),
+                    });
+                    break;
+                case "Graph":
+                    inner = ReadBody(child, format, inputLinks, origin, lines, depth + 1);
+                    break;
                 default:
                     string text = child.Attribute("ref")!;
                     if (!AssetRef.TryParse(text, out AssetRef reference) || reference.IsEmpty)
@@ -305,7 +407,7 @@ public sealed class GraphDocument
             }
         }
 
-        return new GraphNode(node.Attribute("id")!, node.Attribute("type")!, node.HasAttribute("x") ? Number(node, "x", origin) : 0f, node.HasAttribute("y") ? Number(node, "y", origin) : 0f, pins, properties);
+        return new GraphNode(node.Attribute("id")!, node.Attribute("type")!, node.HasAttribute("x") ? Number(node, "x", origin) : 0f, node.HasAttribute("y") ? Number(node, "y", origin) : 0f, pins, properties) { Inner = inner, Events = events };
     }
 
     // The schema checked the text is a number in range; this only makes the value a float.
@@ -324,14 +426,20 @@ public sealed class GraphDocument
     /// Writing (<see cref="ToXml"/>) checks nothing, so that an editor can save a graph that is not finished; a graph that fails here does not load again.
     /// </summary>
     /// <exception cref="ContentException">The graph breaks a rule; the message says which node, pin or link.</exception>
-    public void Validate() => Check("the graph", null, null);
+    public void Validate() => Check("the graph", null);
 
-    private void Check(string origin, List<int>? nodeLines, List<int>? linkLines)
+    // How much there is in all the levels of a document.
+    private sealed class Totals
     {
-        string At(int line) => line > 0 ? $"{origin} (line {line}): " : $"{origin}: ";
-        int NodeLine(int index) => nodeLines is not null && index < nodeLines.Count ? nodeLines[index] : 0;
-        int LinkLine(int index) => linkLines is not null && index < linkLines.Count ? linkLines[index] : 0;
+        public int Nodes;
+        public int Links;
+        public int Transitions;
+        public int Comments;
+        public int Groups;
+    }
 
+    private void Check(string origin, Dictionary<object, int>? lines)
+    {
         if (!IsGraphFormat(Format))
         {
             throw new ContentException($"{origin}: {Format.Label} is not a node graph format.");
@@ -342,16 +450,49 @@ public sealed class GraphDocument
             throw new ContentException($"{origin}: inputLinks is {InputLinks}, which is not between 1 and {MaxInputLinks}.");
         }
 
-        Limit(origin, Nodes.Count, MaxNodes, "nodes");
-        Limit(origin, Links.Count, MaxLinks, "links");
-        Limit(origin, Comments.Count, MaxComments, "comments");
-        Limit(origin, Groups.Count, MaxGroups, "groups");
+        Limit(origin, Parameters.Count, MaxParameters, "parameters");
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (GraphParameter parameter in Parameters)
+        {
+            string where = lines is not null && lines.TryGetValue(parameter, out int line) ? $"{origin} (line {line}): " : $"{origin}: ";
+            if (parameter.Name.Length is 0 or > MaxNameLength || Xml.XmlNode.FirstInvalidChar(parameter.Name) is not null)
+            {
+                throw new ContentException($"{where}the name of a parameter has 1 to {MaxNameLength} characters, and '{parameter.Name}' does not.");
+            }
+
+            if (!names.Add(parameter.Name))
+            {
+                throw new ContentException($"{where}the parameter '{parameter.Name}' is there twice.");
+            }
+        }
+
+        CheckBody(origin, lines, InputLinks, new Totals(), 0);
+    }
+
+    private void CheckBody(string origin, Dictionary<object, int>? lines, int inputLinks, Totals totals, int depth)
+    {
+        string At(object part) => lines is not null && lines.TryGetValue(part, out int line) && line > 0 ? $"{origin} (line {line}): " : $"{origin}: ";
+
+        if (depth > MaxDepth)
+        {
+            throw new ContentException($"{origin}: graphs are inside nodes more than {MaxDepth} deep.");
+        }
+
+        Limit(origin, totals.Nodes += Nodes.Count, MaxNodes, "nodes");
+        Limit(origin, totals.Links += Links.Count, MaxLinks, "links");
+        Limit(origin, totals.Transitions += Transitions.Count, MaxTransitions, "transitions");
+        Limit(origin, totals.Comments += Comments.Count, MaxComments, "comments");
+        Limit(origin, totals.Groups += Groups.Count, MaxGroups, "groups");
+        if (Format != AssetFormats.AnimationGraph && (Parameters.Count > 0 || Transitions.Count > 0))
+        {
+            throw new ContentException($"{origin}: only an animation graph has parameters and transitions.");
+        }
 
         var byId = new Dictionary<string, GraphNode>(Nodes.Count, StringComparer.Ordinal);
         for (int i = 0; i < Nodes.Count; i++)
         {
             GraphNode node = Nodes[i];
-            string where = At(NodeLine(i));
+            string where = At(node);
             if (!IsNodeId(node.Id))
             {
                 throw new ContentException($"{where}the node id '{node.Id}' is not valid (letters, digits, _ . and -, at most {MaxNameLength} characters).");
@@ -436,6 +577,46 @@ public sealed class GraphDocument
 
                 CheckText(property.Value, $"{where}the property '{property.Name}' of the node '{node.Id}'");
             }
+
+            if (Format != AssetFormats.AnimationGraph && (node.Inner is not null || node.Events.Count > 0))
+            {
+                throw new ContentException($"{where}the node '{node.Id}' has a graph or events, which only a node of an animation graph has.");
+            }
+
+            if (node.Events.Count > MaxEventsPerNode)
+            {
+                throw new ContentException($"{where}the node '{node.Id}' has {node.Events.Count} events, more than the {MaxEventsPerNode} allowed.");
+            }
+
+            foreach (GraphEvent item in node.Events)
+            {
+                if (item.Name.Length > MaxTitleLength)
+                {
+                    throw new ContentException($"{where}the name of an event of the node '{node.Id}' is {item.Name.Length} characters long, more than the {MaxTitleLength} allowed.");
+                }
+
+                if (!(item.Time is >= 0f and <= MaxSeconds))
+                {
+                    throw new ContentException($"{where}the event '{item.Name}' of the node '{node.Id}' is at {item.Time} seconds, which is not between 0 and {MaxSeconds:0}.");
+                }
+
+                CheckText(item.Name, $"an event of the node '{node.Id}'");
+            }
+
+            if (node.Inner is { } inner)
+            {
+                if (inner.Format != Format)
+                {
+                    throw new ContentException($"{where}the graph in the node '{node.Id}' is not {Format.Label.ToLowerInvariant()}.");
+                }
+
+                if (inner.Parameters.Count > 0)
+                {
+                    throw new ContentException($"{where}the graph in the node '{node.Id}' has parameters, which are the document's.");
+                }
+
+                inner.CheckBody(origin, lines, inputLinks, totals, depth + 1);
+            }
         }
 
         var seen = new HashSet<GraphLink>();
@@ -443,7 +624,7 @@ public sealed class GraphDocument
         for (int i = 0; i < Links.Count; i++)
         {
             GraphLink link = Links[i];
-            string where = At(LinkLine(i));
+            string where = At(link);
             string name = $"{link.FromNode}.{link.FromPin} -> {link.ToNode}.{link.ToPin}";
             if (!byId.TryGetValue(link.FromNode, out GraphNode? from))
             {
@@ -475,10 +656,41 @@ public sealed class GraphDocument
 
             int count = counts.GetValueOrDefault((link.ToNode, link.ToPin)) + 1;
             counts[(link.ToNode, link.ToPin)] = count;
-            int accepted = target.MaxLinks ?? InputLinks;
+            int accepted = target.MaxLinks ?? inputLinks;
             if (count > accepted)
             {
                 throw new ContentException($"{where}the input pin '{link.ToPin}' of the node '{link.ToNode}' accepts {accepted} link{(accepted == 1 ? "" : "s")}, and the link {name} is another.");
+            }
+        }
+
+        foreach (GraphTransition transition in Transitions)
+        {
+            string where = At(transition);
+            string name = $"{transition.From} -> {transition.To}";
+            if (!byId.ContainsKey(transition.From) || !byId.ContainsKey(transition.To))
+            {
+                throw new ContentException($"{where}the transition {name} is with the node '{(byId.ContainsKey(transition.From) ? transition.To : transition.From)}', which does not exist.");
+            }
+
+            if (!(transition.Duration is >= 0f and <= MaxSeconds) || transition.Exit is { } exit && !(exit is >= 0f and <= MaxSeconds))
+            {
+                throw new ContentException($"{where}the transition {name} has a duration or an exit that is not between 0 and {MaxSeconds:0}.");
+            }
+
+            if (transition.Conditions.Count > MaxConditions)
+            {
+                throw new ContentException($"{where}the transition {name} has {transition.Conditions.Count} conditions, more than the {MaxConditions} allowed.");
+            }
+
+            foreach (GraphCondition condition in transition.Conditions)
+            {
+                if (condition.Parameter.Length is 0 or > MaxNameLength || condition.Value.Length is 0 or > MaxNameLength)
+                {
+                    throw new ContentException($"{where}a condition of the transition {name} has a parameter or a value that is not 1 to {MaxNameLength} characters long.");
+                }
+
+                CheckText(condition.Parameter, $"a condition of the transition {name}");
+                CheckText(condition.Value, $"a condition of the transition {name}");
             }
         }
 
@@ -615,6 +827,25 @@ public sealed class GraphDocument
             root.SetAttribute("inputLinks", InputLinks.ToString(CultureInfo.InvariantCulture));
         }
 
+        foreach (GraphParameter parameter in Parameters)
+        {
+            var element = new XmlNode("Parameter");
+            element.SetAttribute("name", parameter.Name);
+            element.SetAttribute("type", Name(parameter.Type.ToString()));
+            if (parameter.Value.Length > 0)
+            {
+                element.SetAttribute("value", parameter.Value);
+            }
+
+            root.Children.Add(element);
+        }
+
+        WriteBody(root);
+        return root;
+    }
+
+    private void WriteBody(XmlNode root)
+    {
         foreach (GraphNode node in Nodes)
         {
             var element = new XmlNode("Node");
@@ -648,6 +879,21 @@ public sealed class GraphDocument
                 element.Children.Add(propertyElement);
             }
 
+            foreach (GraphEvent item in node.Events)
+            {
+                var eventElement = new XmlNode("Event");
+                eventElement.SetAttribute("at", item.Moment switch { GraphEventMoment.Enter => "enter", GraphEventMoment.Leave => "leave", _ => item.Time.ToString("0.############", CultureInfo.InvariantCulture) });
+                eventElement.SetAttribute("name", item.Name);
+                element.Children.Add(eventElement);
+            }
+
+            if (node.Inner is { } inner)
+            {
+                var innerElement = new XmlNode("Graph");
+                inner.WriteBody(innerElement);
+                element.Children.Add(innerElement);
+            }
+
             root.Children.Add(element);
         }
 
@@ -658,6 +904,52 @@ public sealed class GraphDocument
             element.SetAttribute("fromPin", link.FromPin);
             element.SetAttribute("to", link.ToNode);
             element.SetAttribute("toPin", link.ToPin);
+            root.Children.Add(element);
+        }
+
+        foreach (GraphTransition transition in Transitions)
+        {
+            var element = new XmlNode("Transition");
+            element.SetAttribute("from", transition.From);
+            element.SetAttribute("to", transition.To);
+            element.SetAttribute("duration", Text(transition.Duration));
+            if (transition.Curve != TransitionCurve.Linear)
+            {
+                element.SetAttribute("curve", Name(transition.Curve.ToString()));
+            }
+
+            if (transition.Exit is { } exit)
+            {
+                element.SetAttribute("exit", Text(exit));
+            }
+
+            if (transition.Interrupt != TransitionInterrupt.Target)
+            {
+                element.SetAttribute("interrupt", Name(transition.Interrupt.ToString()));
+            }
+
+            if (transition.Sync)
+            {
+                element.SetAttribute("sync", "true");
+            }
+
+            foreach (GraphCondition condition in transition.Conditions)
+            {
+                var conditionElement = new XmlNode("Condition");
+                conditionElement.SetAttribute("parameter", condition.Parameter);
+                if (condition.Compare != TransitionCompare.Equal)
+                {
+                    conditionElement.SetAttribute("is", Name(condition.Compare.ToString()));
+                }
+
+                if (condition.Value != GraphCondition.True)
+                {
+                    conditionElement.SetAttribute("value", condition.Value);
+                }
+
+                element.Children.Add(conditionElement);
+            }
+
             root.Children.Add(element);
         }
 
@@ -682,8 +974,6 @@ public sealed class GraphDocument
             element.SetAttribute("height", Text(group.Height));
             root.Children.Add(element);
         }
-
-        return root;
     }
 
     /// <summary>
@@ -691,6 +981,9 @@ public sealed class GraphDocument
     /// change a file that did not change.
     /// </summary>
     public string ToXml() => ToNode().ToXml();
+
+    // A name of an enumeration as the files write it: greaterOrEqual.
+    private static string Name(string value) => char.ToLowerInvariant(value[0]) + value[1..];
 
     private static string Text(float value) => value.ToString("R", CultureInfo.InvariantCulture);
 }
