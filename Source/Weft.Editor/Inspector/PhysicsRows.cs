@@ -55,6 +55,8 @@ internal static class PhysicsRows
         table.RegisterField(ColliderName, nameof(Collider.Layer), DrawLayer);
         table.RegisterField(ColliderName, nameof(Collider.Mask), DrawMask);
         table.RegisterMerge(ColliderName, nameof(Collider.Mask), MergeMask);
+        table.RegisterField(nameof(FootIk), nameof(FootIk.Layers), DrawMask);
+        table.RegisterMerge(nameof(FootIk), nameof(FootIk.Layers), MergeMask);
         table.RegisterField(ColliderName, nameof(Collider.Material), DrawMaterial);
 
         foreach (string field in DynamicOnly)
@@ -257,7 +259,7 @@ internal static class PhysicsRows
                 uint next = ToggledMask(mask, layer, on, out bool refused);
                 if (refused)
                 {
-                    edit.Ui.Tooltip("A collider has to collide with at least one layer.");
+                    edit.Ui.Tooltip(edit.Component.Name == ColliderName ? "A collider has to collide with at least one layer." : "At least one layer has to be ground.");
                     continue;
                 }
 

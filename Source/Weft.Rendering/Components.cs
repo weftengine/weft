@@ -235,6 +235,37 @@ public struct LookAt
 }
 
 /// <summary>
+/// The feet of a person stand on the ground: on stairs each on its step, on a slope turned as it is, and the hips go down as far as the lower one needs. A foot stays where it is while the clip has it stand. It goes on top of what the
+/// animation does, which is made for flat ground at the height of the entity. The ground is what the physics has; in the air, the feet are left to the animation.
+/// </summary>
+[Component(Local = true)]
+public struct FootIk
+{
+    /// <summary>How steep the ground may be for the feet to turn with it when <see cref="SlopeDegrees"/> is 0.</summary>
+    public const float DefaultSlopeDegrees = 45f;
+
+    /// <summary>The physics layers that are ground, a bit for each: 0 for all of them.</summary>
+    [Property]
+    public uint Layers;
+
+    /// <summary>How far above and below the entity a foot finds the ground, in metres; 0 for half the length of a leg.</summary>
+    [Property(Min = 0, Max = 10, Step = 0.01)]
+    public float Reach;
+
+    /// <summary>How far a foot turns with the ground, in degrees; 0 for <see cref="DefaultSlopeDegrees"/>.</summary>
+    [Property(Min = 0, Max = 89)]
+    public float SlopeDegrees;
+
+    /// <summary>Feet are not held in place while they stand: they slide when the character turns, or moves at another speed than its clip.</summary>
+    [Property]
+    public bool FreeFeet;
+
+    /// <summary>How far the feet are let go: 0 puts them on the ground, 1 leaves them to the animation.</summary>
+    [Property(Min = 0, Max = 1, Step = 0.01)]
+    public float Release;
+}
+
+/// <summary>
 /// Plays skeletal animations on an entity that also has a <see cref="ModelRenderer"/>.
 /// <see cref="AnimationSystem"/> advances <see cref="Time"/> each frame, evaluates the active clip, and uploads skinning matrices to the GPU.
 /// </summary>

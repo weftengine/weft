@@ -216,6 +216,20 @@ public sealed class AttachmentEditorTests : IDisposable
     }
 
     [Fact]
+    public void TheGroundOfFeetIsAListOfLayers()
+    {
+        _rig.World.Set(_hero, new FootIk());
+        _rig.Select([_hero]);
+        _rig.Ui.NextFrame();
+        _rig.DrawKeeping(_hero, info: TypeRegistry.GetComponent<FootIk>(), id: _rig.World.Component<FootIk>());
+        Assert.Equal("Layers: all layers", _rig.Ui.Single("node", "Layers").Text);
+        _rig.Ui.NextFrame();
+        _rig.Ui.ToggleTo["Layer 3"] = false;
+        _rig.Draw(_hero, info: TypeRegistry.GetComponent<FootIk>(), id: _rig.World.Component<FootIk>());
+        Assert.Equal(((1u << 14) - 1) & ~(1u << 3), _rig.World.Get<FootIk>(_hero).Layers);
+    }
+
+    [Fact]
     public void ALookNamesAJointOfItsOwnModelAndShowsItsTarget()
     {
         ModelLibrary models = _rig.Project.Session.Models;

@@ -175,7 +175,7 @@ For a character that walks, runs and jumps, let a graph play the clips: states w
 
 ## Reaching and looking
 
-A hand holds the grip of a rifle, a foot is on a pedal, the head turns to whoever comes in: the components `IkGoal` and `LookAt` do it on top of the clips, without a script. See [Reaching and looking](ik.md).
+A hand holds the grip of a rifle, a foot is on a pedal, the head turns to whoever comes in, the feet stand on the steps of a staircase: the components `IkGoal`, `LookAt` and `FootIk` do it on top of the clips, without a script. See [Reaching and looking](ik.md).
 
 ## Actions
 

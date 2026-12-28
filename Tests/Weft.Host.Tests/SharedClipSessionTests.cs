@@ -222,6 +222,61 @@ public sealed class SharedClipSessionTests : IDisposable
         Assert.InRange(at.Rotation.Y, MathF.Sin(0.5f) - 0.001f, MathF.Sin(0.5f) + 0.001f);
     }
 
+    [Fact]
+    public void FeetStandOnWhatThePhysicsHasUnderThem()
+    {
+        Write("person.gltf", PersonRig.Make().ToBytes());
+        Write("packages/core/main.luau", """
+            local Transform, Collider, Rigidbody = world:component("Transform"), world:component("Collider"), world:component("Rigidbody")
+            local function box(position, size, layer, parent)
+                local e = world:create_entity(nil, parent)
+                world:set(e, Transform, { Position = position, Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+                world:set(e, Collider, { Size = size, Layer = layer or 0 })
+                return e
+            end
+            box(Vector3(0, -1, 0), Vector3(60, 2, 60))
+            box(Vector3(5, 0, 0), Vector3(10, 0.4, 60))              -- all that is at +X is a step of 0.2 m
+            box(Vector3(5, 0.3, 0), Vector3(10, 0.02, 60), 3)        -- and grass over it, in a layer of its own
+            local function person(name, z, layers)
+                local e = world:create_entity(name)
+                world:set(e, Transform, { Position = Vector3(0, 0, z), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+                world:set(e, world:component("ModelRenderer"), { Model = models:load("res://person.gltf") })
+                world:set(e, world:component("FootIk"), { Layers = layers })
+                return e
+            end
+            local ghost = person("ghost", 0, 1)
+            local shield = box(Vector3(0, 0.15, 0), Vector3(2, 0.02, 2), 0, ghost)     -- what it carries is no ground
+            world:set(shield, Rigidbody, { Motion = 1 })
+            person("everything", 5, 0)
+            local jumper = person("jumper", 10, 1)
+            world:set(jumper, Transform, { Position = Vector3(0.05, 0.25, 10), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })   -- on the edge of the step
+            local character = physics:create_character(jumper, 1.8, 0.3)
+            task.spawn(function()
+                task.wait(1)
+                character:jump(5)
+            end)
+            """);
+        using ScriptSession session = Start();
+        void Run(float seconds)
+        {
+            for (int i = 0; i < seconds * 60; i++)
+            {
+                session.Progress(1f / 60);
+            }
+        }
+
+        double Foot(string name, string side) => session.Animation.JointPose(session.World.Lookup(name), side + "Foot").Position.Y;
+        Run(0.9f);
+        Assert.Equal((0.3f, 0.1f), ((float)Foot("ghost", "Left"), (float)Foot("ghost", "Right")), new Near(0.01f));
+        Assert.Equal((0.41f, 0.1f), ((float)Foot("everything", "Left"), (float)Foot("everything", "Right")), new Near(0.01f));
+        Assert.Equal((0.3f, 0.1f), ((float)Foot("jumper", "Left"), (float)Foot("jumper", "Right")), new Near(0.02f));
+        Run(0.45f);
+        Assert.Equal(Foot("jumper", "Left"), Foot("jumper", "Right"), 0.01); // in the air, as the clip has them
+        Assert.True(Foot("jumper", "Right") > 0.5);
+        Run(2f);
+        Assert.Equal((0.3f, 0.1f), ((float)Foot("jumper", "Left"), (float)Foot("jumper", "Right")), new Near(0.02f));
+    }
+
     private sealed class Near(float by) : IEqualityComparer<(float X, float Y)>
     {
         public bool Equals((float X, float Y) a, (float X, float Y) b) => MathF.Abs(a.X - b.X) <= by && MathF.Abs(a.Y - b.Y) <= by;

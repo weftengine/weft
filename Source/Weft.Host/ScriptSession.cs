@@ -149,6 +149,7 @@ public sealed partial class ScriptSession : IDisposable
         physics.Assets = new SessionPhysicsAssets(world, models, assets);
         animation.PoseModifier = new RagdollAnimation(physics, world); // a Ragdoll's bodies and the skin: each gives the other its pose
         animation.RootMotionMover = new CharacterMotion(world, physics, navigation);
+        animation.FootGround = new PhysicsGround(world, physics);
     }
 
     /// <summary>Makes the <c>assets</c> global (the engine owns it). The packages that load (in load order, after <c>res://</c>) are where a UID is looked for.</summary>

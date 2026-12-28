@@ -15,6 +15,7 @@
     <Compile Include="../Weft.Native.Tests/NativeRequirements.cs" Link="NativeRequirements.cs" />
     <Compile Include="../Weft.Content.Tests/GltfBuilder.cs" Link="GltfBuilder.cs" />
     <Compile Include="../Weft.Content.Tests/RigGltf.cs" Link="RigGltf.cs" />
+    <Compile Include="../Weft.Content.Tests/PersonRig.cs" Link="PersonRig.cs" />
   </ItemGroup>
   <Import Project="../../ThirdParty/NativeLibraries.props" />
 </Project>

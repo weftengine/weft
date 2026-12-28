@@ -94,6 +94,9 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         /// <summary>Whether the pose is that of the frame before, with all that was done to it: nothing is done to it again.</summary>
         public bool IsKept;
 
+        /// <summary>The ground under its feet.</summary>
+        public FeetOf? Feet;
+
         /// <summary>What it looks at, and how far it has turned to it.</summary>
         public LookOf? Look;
 
@@ -200,6 +203,8 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         _findGoal = FindGoal;
         _lookQuery = world.Query<LookAt>();
         _findLook = FindLook;
+        _feetQuery = world.Query<FootIk>();
+        _findFeet = FindFeet;
         _attachments = new AttachmentSystem(world, models, this);
     }
 
@@ -241,6 +246,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         bool moved = MoveEntities(deltaSeconds);
         CollectGoals();
         _lookQuery.Each(_findLook);
+        _feetQuery.Each(_findFeet);
         foreach (EntityAnimState state in _posed)
         {
             Complete(state, deltaSeconds);
@@ -453,6 +459,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         if (!state.IsKept)
         {
             ApplyIk(state, skin);
+            PlantFeet(state, deltaSeconds); // first: they move the hips, and all that is above them
             Look(state, deltaSeconds);
             ReachGoals(state);
         }
@@ -1030,6 +1037,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         _animators.Dispose();
         _goalQuery.Dispose();
         _lookQuery.Dispose();
+        _feetQuery.Dispose();
         _attachments.Dispose();
         _states.Clear();
     }

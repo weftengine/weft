@@ -1,9 +1,10 @@
 # Reaching and looking (IK)
 
-A clip was made without knowing where the door handle is, or who comes into the room. With two components, a character fits its pose to the scene, on top of whatever it plays: a clip, a [graph](animation-graphs.md) and [actions](animation-actions.md).
+A clip was made without knowing where the door handle is, or who comes into the room. With three components, a character fits its pose to the scene, on top of whatever it plays: a clip, a [graph](animation-graphs.md) and [actions](animation-actions.md).
 
 - **IkGoal**: a hand, a foot or a tail reaches for a place, and the joints above it bend to get there.
 - **LookAt**: the head turns to something, with the neck and the chest.
+- **FootIk**: the feet stand on stairs and slopes.
 
 ## Have a hand reach for something
 
@@ -102,6 +103,30 @@ Removing the component lets go at once. The sides and the up are those of the bo
 <LookAt Target="4" Joint="#muzzle" SideDegrees="180" UpDegrees="60" Seconds="0.5"/>
 ```
 
+## Feet on the ground
+
+Clips are made for flat ground. Add a **FootIk** component to the character, and each foot stands on what is under it: on its own step of a staircase, and turned with a slope. The hips go down as far as the lower foot needs.
+
+It works for a person: the hips, the legs and the feet are known from the [skeleton](animation.md#skeletons-that-models-share-wskl). The ground is every collider under the feet, but not those of the character and of what it carries.
+
+| Field | Description |
+| --- | --- |
+| `Layers` | The physics layers that are ground. All of them at first: take out what one walks through, such as grass. |
+| `Reach` | How far above and below the character a foot finds the ground, in metres. 0 is half the length of a leg. |
+| `SlopeDegrees` | How far a foot turns with the ground. 0 is 45 degrees. |
+| `FreeFeet` | Feet may slide. |
+| `Release` | 0 puts the feet on the ground, 1 leaves them to the animation. |
+
+While a clip has a foot stand, the foot stays exactly where it is. So an idle character that turns does not slide on its feet: they come along when it has turned far enough. The same hides a small difference between the speed of a walk and the speed of the character. For a large one, use [root motion](root-motion.md), or turn on `FreeFeet`.
+
+The feet of a character that jumps or falls are left to its clips. A [character controller](../physics/physics.md#character-controller) says when that is. Without one, set `Release` to 1 while the character is in the air:
+
+```lua
+world:set(hero, world:component("FootIk"), { Release = if jumping then 1 else 0 })
+```
+
+A character controller goes up a step in an instant. With `FootIk`, the body follows smoothly.
+
 ## What comes first
 
-Each frame, a character is posed in this order: its clips and its graph, actions, [root motion](root-motion.md), looking, reaching, a [ragdoll](../physics/ragdolls.md), and last what is [attached](animation.md#things-in-hands-joints-and-sockets) to it. So a hand still finds its goal when the chest turns.
+Each frame, a character is posed in this order: its clips and its graph, actions, [root motion](root-motion.md), the feet, looking, reaching, a [ragdoll](../physics/ragdolls.md), and last what is [attached](animation.md#things-in-hands-joints-and-sockets) to it. So a hand still finds its goal when the hips go down or the chest turns.
