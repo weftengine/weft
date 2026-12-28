@@ -100,6 +100,10 @@ public sealed unsafe class HierarchyPanel
             {
                 BeginRename(world, selected);
             }
+            else if (ctx.Pressed("view.frame", KeyContext.Viewport))
+            {
+                ctx.FrameSelection();     // the key that the menu of a row shows
+            }
         }
 
         _afterTree?.Invoke();
