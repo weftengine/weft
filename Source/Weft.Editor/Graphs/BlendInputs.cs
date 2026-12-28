@@ -8,8 +8,8 @@ using Weft.Content.Graphs;
 namespace Weft.Editor.Graphs;
 
 /// <summary>
-/// The inputs of a blend that takes any number of poses: after each link that is made or removed it has one free input at its end, for the next pose. With the input comes the value of the parameter at which it plays
-/// alone.
+/// The inputs of a blend that takes any number of poses: after each link that is made or removed it has one free input at its end, for the next pose. With the input comes where it plays alone: the value
+/// of the parameter, or the point of the two.
 /// </summary>
 public static class BlendInputs
 {
@@ -32,7 +32,7 @@ public static class BlendInputs
         for (int i = 0; i < after.Nodes.Count; i++)
         {
             GraphNode node = after.Nodes[i];
-            if (node.Type != AnimationGraphRegistry.Blend1D)
+            if (!TakesAny(node))
             {
                 continue;
             }
@@ -55,7 +55,7 @@ public static class BlendInputs
         for (int i = 0; i < graph.Nodes.Count; i++)
         {
             GraphNode node = graph.Nodes[i];
-            GraphNode opened = node.Type == AnimationGraphRegistry.Blend1D ? node with { Pins = Pins(node, LinkedTo(graph, node.Id), trim: false) } : node;
+            GraphNode opened = TakesAny(node) ? node with { Pins = Pins(node, LinkedTo(graph, node.Id), trim: false) } : node;
             if (node.Inner is { } inner && Open(inner) is { } within && !ReferenceEquals(within, inner))
             {
                 opened = opened with { Inner = within };
@@ -70,13 +70,20 @@ public static class BlendInputs
         return nodes is null ? graph : graph with { Nodes = nodes };
     }
 
+    /// <summary>Whether <paramref name="node"/> is such a blend.</summary>
+    public static bool TakesAny(GraphNode node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        return node.Type is AnimationGraphRegistry.Blend1D or AnimationGraphRegistry.Blend2D;
+    }
+
     private static HashSet<string> LinkedTo(GraphDocument graph, string node) => [.. graph.Links.Where(link => link.ToNode == node).Select(static link => link.ToPin)];
 
     private static GraphNode Fit(GraphNode node, HashSet<string> linked)
     {
         GraphNode fitted = node with { Pins = Pins(node, linked, trim: true) };
-        GraphProperty thresholds = BlendThresholds.ToProperty(BlendThresholds.Of(fitted));
-        return fitted with { Properties = [.. node.Properties.Where(static property => property.Name != BlendThresholds.Property), thresholds] };
+        GraphProperty places = node.Type == AnimationGraphRegistry.Blend1D ? BlendThresholds.ToProperty(BlendThresholds.Of(fitted)) : BlendPoints.ToProperty(BlendPoints.Of(fitted, linked));
+        return fitted with { Properties = [.. node.Properties.Where(property => property.Name != places.Name), places] };
     }
 
     // The inputs up to the last one that is linked and a free one after it, then the output.

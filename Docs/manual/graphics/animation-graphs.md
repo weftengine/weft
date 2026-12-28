@@ -71,6 +71,8 @@ When several could begin, the first one does. The arrows next to a transition's 
 
 ![The menu Add a node: a search field, Sample Clip under Clips, three kinds of blend under Blending, State Machine and Sub-graph under Flow, and a Comment frame here button](../../assets/screenshots/graphics/anim-add-node.png){ width="304" }
 
+The side panel of a **Blend 2D** shows its plane: the first parameter goes across, the second up. Put a stand in the middle and the walks around it, each at the speed it was made for: drag the points, or type them below. Drop a clip on the plane to add it there. While you [try the graph](#trying-it), a green cross shows where the parameters are; drag beside the points to move it. Outside of the points, the nearest edge plays.
+
 A layer has two more choices:
 
 - **Shows: Added to the pose** leaves what is under it visible, and adds what the clips of the layer do away from their first frame: a breath, a recoil. **Adds: What it is** takes the difference to the rest pose instead, for poses that stand still.

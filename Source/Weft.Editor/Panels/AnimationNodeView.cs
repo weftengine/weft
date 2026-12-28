@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Numerics;
 using Weft.Content.Animation;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
@@ -14,6 +15,7 @@ using Weft.Editor.Icons;
 using Weft.Editor.Inspector;
 using Weft.Host.Editing;
 using Weft.Native.CImGui;
+using Weft.Rendering.Animation;
 using ContentGraphNode = Weft.Content.Graphs.GraphNode;
 using ContentGraphPin = Weft.Content.Graphs.GraphPin;
 
@@ -37,8 +39,8 @@ internal static unsafe class AnimationNodeView
             ? ctx.Project.Session.World.Assets?.Resolve(reference) ?? (reference.HasPath ? reference.Path : null)
             : null;
 
-    /// <summary>Draws the properties and the events of <paramref name="node"/>. <paramref name="open"/> opens the graph inside a node, or the file it names.</summary>
-    public static void Draw(EditorContext ctx, GraphEditorModel model, ContentGraphNode node, Action<ContentGraphNode> open)
+    /// <summary>Draws the properties and the events of <paramref name="node"/>. <paramref name="open"/> opens the graph inside a node, or the file it names. <paramref name="plane"/> shows the points of a blend over two parameters, and while the graph is tried <paramref name="playing"/> is what plays it.</summary>
+    public static void Draw(EditorContext ctx, GraphEditorModel model, ContentGraphNode node, Action<ContentGraphNode> open, BlendPlaneView plane, AnimationGraphInstance? playing)
     {
         ImGui.BeginDisabled(model.ReadOnly);
         Gui.PushId(node.Id);
@@ -61,6 +63,10 @@ internal static unsafe class AnimationNodeView
 
             case AnimationGraphRegistry.Blend1D:
                 DrawBlendAlong(model, node);
+                break;
+
+            case AnimationGraphRegistry.Blend2D:
+                DrawBlendOver(ctx, model, node, plane, playing);
                 break;
 
             case AnimationGraphRegistry.Machine:
@@ -153,43 +159,70 @@ internal static unsafe class AnimationNodeView
         }
         else
         {
-            DrawFlag(model, node, "sync", "In step", false, "Clips of different lengths play in the same rhythm, so that the feet of a walk and a run meet the ground together");
+            DrawInStep(model, node);
         }
     }
 
     private static void DrawBlendAlong(GraphEditorModel model, ContentGraphNode node)
     {
         DrawParameter(model, node, "Choose one", "The parameter the blend follows");
-        DrawFlag(model, node, "sync", "In step", false, "Clips of different lengths play in the same rhythm, so that the feet of a walk and a run meet the ground together");
+        DrawInStep(model, node);
         string parameter = Text(node, "param");
         Gui.SeparatorText(parameter.Length > 0 ? $"Plays alone when {parameter} is" : "Plays alone at");
         float[] values = BlendThresholds.Of(node);
-        ContentGraphPin[] inputs = [.. node.Pins.Where(static pin => pin.Direction == GraphPinDirection.In)];
-        bool any = false;
-        for (int i = 0; i < inputs.Length; i++)
+        IReadOnlyList<(int Index, ContentGraphPin Pin, ContentGraphNode Source)> inputs = model.FedInputs(node);
+        foreach ((int index, ContentGraphPin pin, ContentGraphNode source) in inputs)
         {
-            if (model.Document.Links.FirstOrDefault(l => l.ToNode == node.Id && l.ToPin == inputs[i].Name) is not { } link || model.Document.FindNode(link.FromNode) is not { } source)
+            Gui.PushId(pin.Name);
+            float value = values[index];
+            if (Gui.DragFloat(Gui.Field(PoseText(source)), ref value, 0.01f, -1e6f, 1e6f, "%.3g"))
             {
-                continue;
-            }
-
-            any = true;
-            Gui.PushId(inputs[i].Name);
-            float value = values[i];
-            if (Gui.DragFloat(Gui.Field(source.FindProperty(ClipProperty) is { Value.Length: > 0 } clip ? AssetText(clip) : GraphEditorModel.NameOf(source)), ref value, 0.01f, -1e6f, 1e6f, "%.3g"))
-            {
-                values[i] = value;
+                values[index] = value;
                 model.SetProperty(node.Id, BlendThresholds.ToProperty(values), merge: true);
             }
 
             Gui.PopId();
         }
 
-        if (!any)
+        if (inputs.Count == 0)
         {
             TransitionView.Dim("Link a pose to its inputs: each then has a value here.");
         }
     }
+
+    private static void DrawBlendOver(EditorContext ctx, GraphEditorModel model, ContentGraphNode node, BlendPlaneView plane, AnimationGraphInstance? playing)
+    {
+        DrawParameter(model, node, "Choose one", "The parameter that goes from left to right", "param", "Across");
+        DrawParameter(model, node, "Choose one", "The parameter that goes from the bottom to the top", "paramY", "Up");
+        DrawInStep(model, node);
+        ImGui.Spacing();
+        plane.Draw(ctx, model, node, playing);
+        Vector2[] points = BlendPoints.Of(node);
+        IReadOnlyList<(int Index, ContentGraphPin Pin, ContentGraphNode Source)> inputs = model.FedInputs(node);
+        foreach ((int index, ContentGraphPin pin, ContentGraphNode source) in inputs)
+        {
+            Gui.PushId(pin.Name);
+            Span<double> place = [points[index].X, points[index].Y];
+            if (Gui.DragDoubles(Gui.Field(PoseText(source)), place, 0.01, double.NaN, double.NaN, "%.3g") && float.IsFinite((float)place[0]) && float.IsFinite((float)place[1]))
+            {
+                model.SetBlendPoint(node.Id, index, new Vector2((float)place[0], (float)place[1]));
+            }
+
+            Gui.PopId();
+        }
+
+        TransitionView.Dim(inputs.Count == 0 ? "Drop a clip on the plane, or link a pose to its inputs: each has a point where it plays alone." : "Drag the points, or drop a clip on the plane to add it.");
+    }
+
+    private static void DrawInStep(GraphEditorModel model, ContentGraphNode node) =>
+        DrawFlag(model, node, "sync", "In step", false, "Clips of different lengths play in the same rhythm, so that the feet of a walk and a run meet the ground together");
+
+    /// <summary>What a person reads for a pose that is linked to a blend: the clip, or the name of the node.</summary>
+    public static string PoseText(ContentGraphNode source) => source.FindProperty(ClipProperty) is { Value.Length: > 0 } clip ? AssetText(clip) : GraphEditorModel.NameOf(source);
+
+    /// <summary>The clip that a file or a clip dropped from the Assets panel is, or null: of a model file the first.</summary>
+    public static string? ClipOf(AssetCatalog catalog, string dropped) =>
+        AssetPart.TrySplit(dropped, out _, out _) ? dropped : AssetKinds.TypeOfPath(dropped) == "model" && catalog.ClipsOf(dropped) is [string first, ..] ? AssetPart.Join(dropped, first) : null;
 
     private static void DrawFile(EditorContext ctx, GraphEditorModel model, ContentGraphNode node, Action<ContentGraphNode> open)
     {
@@ -213,8 +246,7 @@ internal static unsafe class AnimationNodeView
     private static void DrawClip(EditorContext ctx, GraphEditorModel model, ContentGraphNode node)
     {
         AssetCatalog catalog = ctx.Project.Catalog;
-        string? picked = DrawAsset(ctx, model, node, ClipProperty, "Clip", catalog.PickerFor(AssetCatalog.ClipType), "Pick a clip of a model file",
-            dropped => AssetPart.TrySplit(dropped, out _, out _) ? dropped : AssetKinds.TypeOfPath(dropped) == "model" && catalog.ClipsOf(dropped) is [string first, ..] ? AssetPart.Join(dropped, first) : null);
+        string? picked = DrawAsset(ctx, model, node, ClipProperty, "Clip", catalog.PickerFor(AssetCatalog.ClipType), "Pick a clip of a model file", dropped => ClipOf(catalog, dropped));
         if (picked is not null)
         {
             model.SetProperty(node.Id, GraphProperty.Asset(ClipProperty, catalog.RefOf(picked)));
@@ -325,9 +357,9 @@ internal static unsafe class AnimationNodeView
     }
 
     // The parameter a blend follows: those that are numbers, or yes or no. One that is not there is shown as it is.
-    private static void DrawParameter(GraphEditorModel model, ContentGraphNode node, string none, string says)
+    private static void DrawParameter(GraphEditorModel model, ContentGraphNode node, string none, string says, string property = "param", string label = "Follows")
     {
-        string now = Text(node, "param");
+        string now = Text(node, property);
         List<string> names = [none, .. model.Root.Parameters.Where(static p => p.Type != GraphParameterType.Trigger).Select(static p => p.Name)];
         int chosen = now.Length == 0 ? 0 : names.IndexOf(now, 1);
         bool isThere = chosen >= 0;
@@ -337,9 +369,9 @@ internal static unsafe class AnimationNodeView
             names.Add($"{now} ({(model.Root.FindParameter(now) is null ? "not there" : "a trigger")})");
         }
 
-        if (Ui.Combo(Gui.Field("Follows"), ref chosen, [.. names]) && (isThere || chosen < names.Count - 1))
+        if (Ui.Combo(Gui.Field(label), ref chosen, [.. names]) && (isThere || chosen < names.Count - 1))
         {
-            Set(model, node, "param", chosen == 0 ? "" : names[chosen]);
+            Set(model, node, property, chosen == 0 ? "" : names[chosen]);
         }
 
         Gui.Tooltip(says);

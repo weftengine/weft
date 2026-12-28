@@ -61,6 +61,7 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
     private readonly ImGuiInspectorUi _ui = new();
 
     private readonly AnimationParametersView _parameters = new();
+    private readonly BlendPlaneView _plane = new();
 
     // Goes into the graph inside a node, or opens the file it names.
     private void OpenNode(ContentGraphNode node)
@@ -113,7 +114,8 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
 
         ImGui.Dummy(Gui.V(new Vector2(0f, 2f)));
         ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
-        Ui.Text($"{FieldLabels.Humanize(summary.Name)}: {AnimationNodeView.AssetText(summary)}");
+        string second = node.FindProperty("paramY") is { Value.Length: > 0 } up ? $", {up.Value}" : "";
+        Ui.Text($"{FieldLabels.Humanize(summary.Name)}: {AnimationNodeView.AssetText(summary)}{second}");
         ImGui.PopStyleColor(1);
     }
 
@@ -147,7 +149,7 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
             Ui.Text($"{def?.Category ?? "Unknown"} node, id {node.Id}");
             ImGui.PopStyleColor(1);
             ImGui.Spacing();
-            AnimationNodeView.Draw(ctx, model, node, OpenNode);
+            AnimationNodeView.Draw(ctx, model, node, OpenNode, _plane, _trying ? _trial.Playing : null);
             if (model.IsMachine)
             {
                 TransitionView.DrawList(ctx, model, canvas, node.Id);
