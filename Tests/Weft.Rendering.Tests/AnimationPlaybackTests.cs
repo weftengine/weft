@@ -49,13 +49,12 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
         new("Raised", 1f, [Moves(0, new Vector3(0, 5, 0), new Vector3(0, 5, 0))]),
     ];
 
-    private static string Graph(string type, params (string Name, string Value)[] properties)
-    {
-        GraphNode node = AnimationGraphRegistry.CreateNode("n", type, 0f, 0f) with { Properties = [.. properties.Select(p => GraphProperty.Text(p.Name, p.Value))] };
-        return new GraphDocument { Format = AssetFormats.AnimationGraph, Nodes = [node, AnimationGraphRegistry.CreateNode("o", "output.pose", 0f, 0f)], Links = [new GraphLink("n", "out", "o", "in")] }.ToXml();
-    }
+    private static string Graph(string type, params (string Name, string Value)[] properties) => TestGraphs.Of(TestGraphs.Node("n", type, properties)).ToXml();
 
-    private static string Machine(string states, string transitions = "", string events = "") => Graph("state.machine", ("states", states), ("transitions", transitions), ("events", events));
+    private static string Machine(params GraphNode[] states) => TestGraphs.Of(TestGraphs.Machine(states)).ToXml();
+
+    private static readonly string s_walkThenRun = TestGraphs.Of(
+        TestGraphs.Machine([TestGraphs.State("Walk", "Walk", events: TestGraphs.At(0.3f, "Step")), TestGraphs.State("Run", "Run")], TestGraphs.Goes("Walk", "Run", "speed", TransitionCompare.Greater, "0.5", 0.4f)), "speed").ToXml();
 
     private static AnimationGraphInstance Instance(string xml)
     {
@@ -92,7 +91,7 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
     {
         SkinData skin = Skeleton();
         AnimationPose pose = AnimationPose.FromRestPose(skin);
-        AnimationGraphInstance graph = Instance(Machine("Walk:Walk;Run:Run", "Walk->Run:speed>0.5:0.4"));
+        AnimationGraphInstance graph = Instance(s_walkThenRun);
         graph.RootMotion = true;
         for (int i = 0; i < 9; i++)
         {
@@ -124,19 +123,19 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
     private static Vector3 Rounded(Vector3 v) => new(MathF.Round(v.X, 3) + 0f, MathF.Round(v.Y, 3) + 0f, MathF.Round(v.Z, 3) + 0f);
 
     [Theory]
-    [InlineData("Walk:Walk:true:1", "Walk@0:Start", 12, 2)]        // at the beginning of the state, and of the second loop
-    [InlineData("Walk:Walk:false:1", "Walk@0:Start", 12, 1)]
-    [InlineData("Walk:Walk:false:1", "Walk@1:End", 12, 1)]
-    [InlineData("Walk:Walk:true:1", "Walk@0.25:Half", 12, 1)]
-    [InlineData("Walk:Walk:true:-1", "Walk@0.25:Half", 12, 1)]     // backward
-    [InlineData("Walk:Walk:true:-1", "Walk@0.95:Late", 12, 2)]
-    public void AnEventFiresEachTimeItsMomentIsPlayed(string state, string events, int steps, int expected)
+    [InlineData(true, 1f, 0f, 2)]        // at the beginning of the state, and of the second loop
+    [InlineData(false, 1f, 0f, 1)]
+    [InlineData(false, 1f, 1f, 1)]
+    [InlineData(true, 1f, 0.25f, 1)]
+    [InlineData(true, -1f, 0.25f, 1)]     // backward
+    [InlineData(true, -1f, 0.95f, 2)]
+    public void AnEventFiresEachTimeItsMomentIsPlayed(bool loop, float speed, float time, int expected)
     {
         SkinData skin = Skeleton();
         AnimationPose pose = AnimationPose.FromRestPose(skin);
-        AnimationGraphInstance graph = Instance(Machine(state, events: events));
+        AnimationGraphInstance graph = Instance(Machine(TestGraphs.State("Walk", "Walk", loop, speed, TestGraphs.At(time, "Now"))));
         var fired = new List<string>();
-        for (int i = 0; i < steps; i++)
+        for (int i = 0; i < 12; i++)
         {
             graph.Evaluate(skin, Clips(), 0.09f, pose, fired.Add);
         }
@@ -149,13 +148,9 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
     {
         SkinData skin = Skeleton();
         AnimationPose pose = AnimationPose.FromRestPose(skin);
-        GraphNode Clip(string id, string clip) => AnimationGraphRegistry.CreateNode(id, "clip.sample", 0f, 0f) with { Properties = [GraphProperty.Text("clip", clip)] };
-        var doc = new GraphDocument
-        {
-            Format = AssetFormats.AnimationGraph,
-            Nodes = [Clip("a", "Idle"), Clip("b", "Walk"), AnimationGraphRegistry.CreateNode("l", "blend.lerp", 0f, 0f) with { Properties = [GraphProperty.Text("param", "w")] }, AnimationGraphRegistry.CreateNode("o", "output.pose", 0f, 0f)],
-            Links = [new GraphLink("a", "out", "l", "a"), new GraphLink("b", "out", "l", "b"), new GraphLink("l", "out", "o", "in")],
-        };
+        GraphDocument doc = TestGraphs.Of(
+            [TestGraphs.Node("a", "clip.sample", ("clip", "Idle")), TestGraphs.Node("b", "clip.sample", ("clip", "Walk")), TestGraphs.Node("l", "blend.lerp", ("param", "w"))],
+            [new GraphLink("a", "out", "l", "a"), new GraphLink("b", "out", "l", "b"), new GraphLink("l", "out", "o", "in")], "w");
         AnimationGraphInstance graph = Instance(doc.ToXml());
         graph.SetParam("w", 0f);
         graph.Evaluate(skin, Clips(), 0.5f, pose);
@@ -237,7 +232,7 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
     public void AGraphPlaysFiresItsEventsAndIsReplacedWhenItsFileIs()
     {
         using var stage = new Stage();
-        stage.WriteGraph("actor", Machine("Walk:Walk", events: "Walk@0.3:Step"));
+        stage.WriteGraph("actor", Machine(TestGraphs.State("Walk", "Walk", events: TestGraphs.At(0.3f, "Step"))));
         Entity actor = stage.Spawn();
         var fired = new List<string>();
         stage.Animation.EventFired.Connect((entity, name) =>
@@ -254,11 +249,11 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.Equal(0.8f, stage.Animation.RootMotionDelta(actor).X, 3);
 
         // A file that does not compile changes nothing; one that does is played at once, with the parameters and the root motion as they were.
-        stage.WriteGraph("actor", Machine("Run"));
+        stage.WriteGraph("actor", Machine(TestGraphs.State("Run", "")));
         Assert.False(stage.Animation.ReloadGraph("res://actor.wagh"));
         stage.Animation.Update(Step);
         Assert.Equal(0.8f, stage.Animation.RootMotionDelta(actor).X, 3);
-        stage.WriteGraph("actor", Machine("Run:Run"));
+        stage.WriteGraph("actor", Machine(TestGraphs.State("Run", "Run")));
         Assert.True(stage.Animation.ReloadGraph("res://actor.wagh"));
         stage.Animation.Update(Step);
         Assert.Equal(4f, stage.Animation.RootMotionDelta(actor).X, 3);
@@ -271,9 +266,9 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
     {
         using var stage = new Stage();
         Entity actor = stage.Spawn();
-        stage.WriteGraph("actor", Machine("Run"));
+        stage.WriteGraph("actor", Machine(TestGraphs.State("Run", "")));
         Assert.False(stage.Animation.SetGraph(actor, "res://actor.wagh"));
-        stage.WriteGraph("actor", Machine("Run:Run"));
+        stage.WriteGraph("actor", Machine(TestGraphs.State("Run", "Run")));
         Assert.True(stage.Animation.ReloadGraph("res://actor.wagh"));
         stage.Animation.Update(0.5f);
         Assert.Equal(5f, stage.At(actor, 0).X, 3);
@@ -283,7 +278,7 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
     public void AClipIsNotPlayedUnderAGraphUntilTheGraphIsTakenOff()
     {
         using var stage = new Stage();
-        stage.WriteGraph("actor", Machine("Walk:Walk"));
+        stage.WriteGraph("actor", Machine(TestGraphs.State("Walk", "Walk")));
         Entity actor = stage.Spawn();
         Assert.True(stage.Animation.SetGraph(actor, "res://actor.wagh"));
         Assert.False(stage.Animation.Play(actor, "Run"));
@@ -385,7 +380,7 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
     public void AnimatedEntitiesMakeNoGarbage()
     {
         using var stage = new Stage();
-        stage.WriteGraph("actor", Machine("Walk:Walk;Run:Run", "Walk->Run:speed>0.5:0.4", "Walk@0.3:Step"));
+        stage.WriteGraph("actor", s_walkThenRun);
         for (int i = 0; i < 100; i++)
         {
             Entity actor = stage.Spawn();

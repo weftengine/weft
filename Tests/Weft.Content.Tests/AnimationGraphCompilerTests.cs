@@ -27,33 +27,14 @@ public class AnimationGraphCompilerTests
     [Fact]
     public void StateMachineTransitionsAndEventsCompile()
     {
-        GraphNode sm = AnimationGraphRegistry.CreateNode("n1", "state.machine", 0f, 0f);
-        sm = sm with
-        {
-            Properties =
-            [
-                GraphProperty.Text("defaultState", "Idle"),
-                GraphProperty.Text("states", "Idle:IdleClip:true:1;Run:RunClip:true:1.5"),
-                GraphProperty.Text("transitions", "Idle->Run:speed>=1.0:0.25;Run->Idle:speed<0.5:0.2"),
-                GraphProperty.Text("events", "RunClip@0.4:Footstep"),
-            ],
-        };
-        GraphNode outNode = AnimationGraphRegistry.CreateNode("n2", "output.pose", 200f, 0f);
-        var doc = new GraphDocument
-        {
-            Format = AssetFormats.AnimationGraph,
-            Nodes = [sm, outNode],
-            Links = [new GraphLink("n1", "out", "n2", "in")],
-        };
-
-        AnimationGraphCompileResult result = AnimationGraphCompiler.Compile(doc);
+        AnimationGraphCompileResult result = Compile(Machine("<Node id=\"run\" type=\"state\"><Property name=\"name\" value=\"Run\"/><Property name=\"clip\" value=\"RunClip\"/><Property name=\"speed\" value=\"1.5\"/><Event at=\"0.4\" name=\"Footstep\"/></Node>"
+            + "<Transition from=\"a\" to=\"run\" duration=\"0.25\"><Condition parameter=\"speed\" is=\"greaterOrEqual\" value=\"1\"/></Transition><Transition from=\"run\" to=\"a\"><Condition parameter=\"speed\" is=\"less\" value=\"0.5\"/></Transition>"));
         Assert.True(result.Success);
         CompiledAnimNode compiledSm = result.Graph!.Nodes[0];
-        Assert.Equal(2, compiledSm.States.Count);
-        Assert.Equal(2, compiledSm.Transitions.Count);
-        Assert.Equal(TransitionCompare.GreaterOrEqual, compiledSm.Transitions[0].Conditions[0].Compare);
-        Assert.Empty(compiledSm.States[0].Events);
-        Assert.Equal([new GraphEvent("Footstep", GraphEventMoment.Time, 0.4f)], compiledSm.States[1].Events);
+        Assert.Equal([("a", "A", true, 1f), ("b", "B", true, 1f), ("Run", "RunClip", true, 1.5f)], compiledSm.States.Select(s => (s.Name, s.ClipName, s.Loop, s.Speed)));
+        Assert.Equal([(0, 2, 0.25f), (2, 0, 0.2f)], compiledSm.Transitions.Select(t => (t.From, t.To, t.Duration)));
+        Assert.Equal(new AnimationConditionDef(0, TransitionCompare.GreaterOrEqual, 1f), Assert.Single(compiledSm.Transitions[0].Conditions));
+        Assert.Equal([new GraphEvent("Footstep", GraphEventMoment.Time, 0.4f)], compiledSm.States[2].Events);
     }
 
     [Fact]
@@ -126,41 +107,6 @@ public class AnimationGraphCompilerTests
 
         Assert.True(Compile(Chain(AnimationGraphCompiler.MaxChain)).Success);
         Assert.Contains("in a row", Compile(Chain(GraphDocument.MaxNodes - 1)).Problems[0].Message, System.StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AVersion1MachineBecomesStatesTransitionsAndParameters()
-    {
-        GraphNode machine = AnimationGraphRegistry.CreateNode("m", "state.machine", 0f, 0f) with
-        {
-            Properties =
-            [
-                GraphProperty.Text("defaultState", "In the air"),
-                GraphProperty.Text("states", "Idle:Idle:true:1;In the air:res://anims/jump.glb#Fall:false:1.5;In.the air:res://anims/jump.glb"),
-                GraphProperty.Text("transitions", "Idle->In the air:up>0.5:0.25;*->Idle:up<=0.5;Idle->Idle:up>9;Idle->Gone:gone>1"),
-                GraphProperty.Text("events", "Fall@0.5:Wind;Idle@1:Breath"),
-            ],
-        };
-        GraphNode blend = AnimationGraphRegistry.CreateNode("b", "blend.lerp", 0f, 0f) with { Properties = [GraphProperty.Text("param", "tired"), GraphProperty.Text("weight", "0.3")] };
-        var old = new GraphDocument { Format = AssetFormats.AnimationGraph, Uid = new AssetUid(77), Nodes = [machine, blend] };
-
-        GraphDocument graph = AnimationGraphUpgrade.Upgrade(old);
-
-        Assert.Equal((2, old.Uid), (graph.Version, graph.Uid));
-        Assert.Equal([new("tired", GraphParameterType.Number, "0.3"), new("up", GraphParameterType.Number), new("gone", GraphParameterType.Number)], graph.Parameters);
-        GraphDocument inner = graph.Nodes[0].Inner!;
-        Assert.Equal(["Idle", "In_the_air", "In.the_air", "any"], inner.Nodes.Select(n => n.Id));
-        Assert.Equal("In_the_air", Assert.Single(graph.Nodes[0].Properties).Value);
-        Assert.Equal("In the air", inner.Nodes[1].FindProperty("name")!.Value);
-        Assert.Equal((true, "res://anims/jump.glb#Fall"), (inner.Nodes[1].FindProperty("clip")!.IsRef, inner.Nodes[1].FindProperty("clip")!.Value));
-        Assert.Equal([new GraphEvent("Wind", GraphEventMoment.Time, 0.5f)], inner.Nodes[1].Events);
-        Assert.Equal([new GraphEvent("Breath", GraphEventMoment.Time, 1f)], inner.Nodes[0].Events);
-        Assert.Equal([("Idle", "In_the_air", 0.25f), ("any", "Idle", 0.2f)], inner.Transitions.Select(t => (t.From, t.To, t.Duration)));
-        Assert.Equal(new GraphCondition("up", TransitionCompare.LessOrEqual, "0.5"), Assert.Single(inner.Transitions[1].Conditions));
-
-        GraphDocument saved = GraphDocument.Parse(graph.ToXml(), "saved.wagh", AssetFormats.AnimationGraph);
-        Assert.Same(saved, AnimationGraphUpgrade.Upgrade(saved));
-        Assert.Equal(graph.ToXml(), saved.ToXml());
     }
 
     [Fact]

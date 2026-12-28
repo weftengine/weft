@@ -421,7 +421,6 @@ public static class MaterialGraphRegistry
     {
         Uid = uid,
         Format = AssetFormats.VisualShader,
-        Version = AssetFormats.VisualShader.Version,
         Nodes =
         [
             CreateNode("color", "const.color", 40f, 60f),

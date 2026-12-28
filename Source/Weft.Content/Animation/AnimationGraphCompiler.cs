@@ -13,16 +13,13 @@ public static class AnimationGraphCompiler
     /// <summary>How long a chain of nodes that feed each other may be, through the graphs inside nodes too.</summary>
     public const int MaxChain = 256;
 
-    private sealed class Work(IReadOnlyDictionary<string, int> parameterIndices, IReadOnlyList<AnimationParameterDef> parameters, bool strict)
+    private sealed class Work(IReadOnlyDictionary<string, int> parameterIndices, IReadOnlyList<AnimationParameterDef> parameters)
     {
         public readonly List<CompiledAnimNode> Nodes = [];
         public readonly List<int> Depths = [];
         public readonly List<AnimationGraphProblem> Problems = [];
         public readonly IReadOnlyDictionary<string, int> ParameterIndices = parameterIndices;
         public readonly IReadOnlyList<AnimationParameterDef> Parameters = parameters;
-
-        /// <summary>Whether a text that should be a number and is not is a problem: version 1 took the usual value.</summary>
-        public readonly bool Strict = strict;
 
         public int Add(CompiledAnimNode node, int depth)
         {
@@ -34,7 +31,7 @@ public static class AnimationGraphCompiler
         public int DepthOf(int node) => node < 0 ? 0 : Depths[node];
     }
 
-    /// <summary>Validates and compiles <paramref name="document"/>, of any version.</summary>
+    /// <summary>Validates and compiles <paramref name="document"/>.</summary>
     public static AnimationGraphCompileResult Compile(GraphDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -44,16 +41,12 @@ public static class AnimationGraphCompiler
         }
 
         var problems = new List<AnimationGraphProblem>();
-        bool strict = document.Version >= AnimationGraphUpgrade.Current;
-        var texts = new List<AnimationGraphProblem>();
-        document = AnimationGraphUpgrade.Upgrade(document, texts);
-
         var parameters = new List<AnimationParameterDef>(document.Parameters.Count);
         var indices = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (GraphParameter parameter in document.Parameters)
         {
             float value = 0f;
-            if (parameter.Value.Length > 0 && !TryValue(parameter.Value, out value) && strict)
+            if (parameter.Value.Length > 0 && !TryValue(parameter.Value, out value))
             {
                 problems.Add(new AnimationGraphProblem("", $"The parameter '{parameter.Name}' starts as '{parameter.Value}', which is not a number, true or false."));
             }
@@ -67,10 +60,9 @@ public static class AnimationGraphCompiler
             parameters.Add(new AnimationParameterDef(parameter.Name, parameter.Type, AnimationParameterDef.Fit(parameter.Type, parameter.Type == GraphParameterType.Trigger ? 0f : value)));
         }
 
-        var work = new Work(indices, parameters, strict);
+        var work = new Work(indices, parameters);
         work.Problems.AddRange(problems);
         int source = Body(work, document, "", out bool complete);
-        work.Problems.AddRange(texts.Where(problem => work.Nodes.Exists(node => node.Id == problem.Node))); // of the nodes that show, as version 1 did
         if (!complete || work.Problems.Count > 0)
         {
             return new AnimationGraphCompileResult(null, work.Problems);
@@ -333,7 +325,7 @@ public static class AnimationGraphCompiler
             return value;
         }
 
-        if (text.Length > 0 && work.Strict)
+        if (text.Length > 0)
         {
             work.Problems.Add(new AnimationGraphProblem(path, $"'{text}' in {name} is not a number."));
         }

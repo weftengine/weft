@@ -33,39 +33,16 @@ public class AnimationGraphRuntimeTests
         ]),
     ];
 
-    private static GraphNode WithProps(GraphNode node, params (string Key, string Value)[] props)
-    {
-        var list = new List<GraphProperty>();
-        foreach ((string k, string v) in props)
-        {
-            list.Add(GraphProperty.Text(k, v));
-        }
-
-        return node with { Properties = list };
-    }
-
     [Fact]
     public void Blend1DInterpolatesByParameter()
     {
         SkinData skin = TwoJointSkin();
         IReadOnlyList<AnimationClipData> clips = TestClips();
-        GraphNode c0 = WithProps(AnimationGraphRegistry.CreateNode("c0", "clip.sample", 0f, 0f), ("clip", "Idle"));
-        GraphNode c1 = WithProps(AnimationGraphRegistry.CreateNode("c1", "clip.sample", 0f, 0f), ("clip", "Walk"));
-        GraphNode c2 = WithProps(AnimationGraphRegistry.CreateNode("c2", "clip.sample", 0f, 0f), ("clip", "Run"));
-        GraphNode b = WithProps(AnimationGraphRegistry.CreateNode("b", "blend.1d", 0f, 0f), ("param", "speed"), ("thresholds", "0,1,2"));
-        GraphNode o = AnimationGraphRegistry.CreateNode("o", "output.pose", 0f, 0f);
-        var doc = new GraphDocument
-        {
-            Format = AssetFormats.AnimationGraph,
-            Nodes = [c0, c1, c2, b, o],
-            Links =
-            [
-                new GraphLink("c0", "out", "b", "p0"),
-                new GraphLink("c1", "out", "b", "p1"),
-                new GraphLink("c2", "out", "b", "p2"),
-                new GraphLink("b", "out", "o", "in"),
-            ],
-        };
+        GraphNode c0 = TestGraphs.Node("c0", "clip.sample", ("clip", "Idle"));
+        GraphNode c1 = TestGraphs.Node("c1", "clip.sample", ("clip", "Walk"));
+        GraphNode c2 = TestGraphs.Node("c2", "clip.sample", ("clip", "Run"));
+        GraphNode b = TestGraphs.Node("b", "blend.1d", ("param", "speed"), ("thresholds", "0,1,2"));
+        GraphDocument doc = TestGraphs.Of([c0, c1, c2, b], [new GraphLink("c0", "out", "b", "p0"), new GraphLink("c1", "out", "b", "p1"), new GraphLink("c2", "out", "b", "p2"), new GraphLink("b", "out", "o", "in")], "speed");
 
         CompiledAnimationGraph graph = AnimationGraphCompiler.Compile(doc).Graph!;
         var inst = new AnimationGraphInstance(graph);
@@ -81,21 +58,10 @@ public class AnimationGraphRuntimeTests
     {
         SkinData skin = TwoJointSkin();
         IReadOnlyList<AnimationClipData> clips = TestClips();
-        GraphNode baseClip = WithProps(AnimationGraphRegistry.CreateNode("c0", "clip.sample", 0f, 0f), ("clip", "Idle"));
-        GraphNode layerClip = WithProps(AnimationGraphRegistry.CreateNode("c1", "clip.sample", 0f, 0f), ("clip", "WaveArm"));
-        GraphNode layer = WithProps(AnimationGraphRegistry.CreateNode("l", "blend.additive", 0f, 0f), ("weight", "1"), ("maskJoint", "Arm"));
-        GraphNode o = AnimationGraphRegistry.CreateNode("o", "output.pose", 0f, 0f);
-        var doc = new GraphDocument
-        {
-            Format = AssetFormats.AnimationGraph,
-            Nodes = [baseClip, layerClip, layer, o],
-            Links =
-            [
-                new GraphLink("c0", "out", "l", "base"),
-                new GraphLink("c1", "out", "l", "layer"),
-                new GraphLink("l", "out", "o", "in"),
-            ],
-        };
+        GraphNode baseClip = TestGraphs.Node("c0", "clip.sample", ("clip", "Idle"));
+        GraphNode layerClip = TestGraphs.Node("c1", "clip.sample", ("clip", "WaveArm"));
+        GraphNode layer = TestGraphs.Node("l", "blend.additive", ("weight", "1"), ("maskJoint", "Arm"));
+        GraphDocument doc = TestGraphs.Of([baseClip, layerClip, layer], [new GraphLink("c0", "out", "l", "base"), new GraphLink("c1", "out", "l", "layer"), new GraphLink("l", "out", "o", "in")], "speed");
 
         var inst = new AnimationGraphInstance(AnimationGraphCompiler.Compile(doc).Graph!);
         AnimationPose pose = AnimationPose.FromRestPose(skin);
@@ -109,19 +75,8 @@ public class AnimationGraphRuntimeTests
     {
         SkinData skin = TwoJointSkin();
         IReadOnlyList<AnimationClipData> clips = TestClips();
-        GraphNode sm = WithProps(
-            AnimationGraphRegistry.CreateNode("sm", "state.machine", 0f, 0f),
-            ("defaultState", "Idle"),
-            ("states", "Idle:Idle:true:1;Walk:Walk:true:1"),
-            ("transitions", "Idle->Walk:speed>0.5:0.2"),
-            ("events", "Walk@0.3:Step"));
-        GraphNode o = AnimationGraphRegistry.CreateNode("o", "output.pose", 0f, 0f);
-        var doc = new GraphDocument
-        {
-            Format = AssetFormats.AnimationGraph,
-            Nodes = [sm, o],
-            Links = [new GraphLink("sm", "out", "o", "in")],
-        };
+        GraphNode sm = TestGraphs.Machine([TestGraphs.State("Idle", "Idle"), TestGraphs.State("Walk", "Walk", events: TestGraphs.At(0.3f, "Step"))], TestGraphs.Goes("Idle", "Walk", "speed", TransitionCompare.Greater, "0.5", 0.2f));
+        GraphDocument doc = TestGraphs.Of([sm], [new GraphLink("m", "out", "o", "in")], "speed");
 
         var inst = new AnimationGraphInstance(AnimationGraphCompiler.Compile(doc).Graph!) { RootMotion = true };
         AnimationPose pose = AnimationPose.FromRestPose(skin);

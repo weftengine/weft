@@ -111,8 +111,8 @@ public sealed record GraphDocument
     /// </summary>
     public required AssetFormat Format { get; init; }
 
-    /// <summary>The version of the format the document is written in; 1 for one made without saying. <see cref="AssetFormat.Version"/> is what this engine writes.</summary>
-    public int Version { get; init; } = 1;
+    /// <summary>The version of the format the document is written in: the one this engine writes (<see cref="AssetFormat.Version"/>), which is the only one it reads.</summary>
+    public int Version => Format.Version;
 
     /// <summary>How many links an input pin accepts when the pin does not say, 1 to <see cref="MaxInputLinks"/>; <see cref="DefaultInputLinks"/> (one) by default. An output pin accepts any number.</summary>
     public int InputLinks { get; init; } = DefaultInputLinks;
@@ -273,12 +273,16 @@ public sealed record GraphDocument
             throw new ContentException(e.Message, e);
         }
 
+        if (document.Version != 0 && document.Version < format.Version)
+        {
+            throw new ContentException($"{origin} is version {document.Version} of the format; this engine reads {format.Version}.");
+        }
+
         XmlNode root = document.Root;
         var lines = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
         GraphDocument graph = ReadBody(root, format, root.HasAttribute("inputLinks") ? int.Parse(root.Attribute("inputLinks")!.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture) : DefaultInputLinks, origin, lines, 0) with
         {
             Uid = document.Uid,
-            Version = document.Version == 0 ? format.Version : document.Version,
         };
         graph.Check(origin, lines);
         return graph;

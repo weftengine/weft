@@ -39,7 +39,7 @@ public sealed class AnimationGraphReloadTests : IDisposable
     private string Write(string relative, string text) => Write(relative, System.Text.Encoding.UTF8.GetBytes(text));
 
     private static string Graph(double speed) => $"""
-        <AnimationGraph version="1">
+        <AnimationGraph version="2">
           <Node id="clip" type="clip.sample" x="0" y="0"><Pin name="out" direction="out" type="pose"/><Property name="clip" value="Walk"/><Property name="speed" value="{speed.ToString(System.Globalization.CultureInfo.InvariantCulture)}"/></Node>
           <Node id="out" type="output.pose" x="0" y="0"><Pin name="in" direction="in" type="pose"/></Node>
           <Link from="clip" fromPin="out" to="out" toPin="in"/>

@@ -108,6 +108,10 @@ public class AnimationGraphDocumentTests
     public void WhatIsReadIsWrittenAsItWas() => Assert.Equal(Hero.ReplaceLineEndings("\n") + "\n", Parse(Hero).ToXml().ReplaceLineEndings("\n"));
 
     [Fact]
+    public void AnOlderFileIsRefused() =>
+        Assert.Contains("hero.wagh is version 1", Assert.Throws<ContentException>(() => Parse("<AnimationGraph version=\"1\"/>")).Message, StringComparison.Ordinal);
+
+    [Fact]
     public void ATransitionThatSaysNothingHasTheUsualValues()
     {
         GraphTransition transition = Parse($"<AnimationGraph version=\"2\">{InMachine("<Transition from=\"a\" to=\"b\"/>")}</AnimationGraph>").Nodes[0].Inner!.Transitions.Single();

@@ -81,7 +81,7 @@ public sealed record GraphNode(string Id, string Type, float X, float Y, IReadOn
     }
 
     /// <summary>
-    /// The graph inside the node, or null: the states of a state machine, or what a state plays when that is not one clip. Its <see cref="GraphDocument.Uid"/>, <see cref="GraphDocument.Version"/> and
+    /// The graph inside the node, or null: the states of a state machine, or what a state plays when that is not one clip. Its <see cref="GraphDocument.Uid"/> and
     /// <see cref="GraphDocument.Parameters"/> mean nothing: those are of the document it is in. Only an animation graph has nodes with one.
     /// </summary>
     public GraphDocument? Inner { get; init; }

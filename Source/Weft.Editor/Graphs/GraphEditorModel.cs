@@ -664,7 +664,6 @@ public sealed class GraphEditorModel
         new()
         {
             Uid = doc.Uid,
-            Version = doc.Version,
             Format = doc.Format,
             InputLinks = doc.InputLinks,
             Nodes = nodes ?? doc.Nodes,

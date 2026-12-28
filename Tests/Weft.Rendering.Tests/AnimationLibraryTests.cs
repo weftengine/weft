@@ -246,17 +246,14 @@ public sealed class AnimationLibraryTests : IDisposable, ILogSink
         Assert.False(_models.Reload("res://nobody-asked.gltf"));
     }
 
-    private void WriteGraph(string name, string type, params (string Name, string Value)[] properties)
-    {
-        GraphNode node = AnimationGraphRegistry.CreateNode("n", type, 0f, 0f) with { Properties = [.. properties.Select(p => GraphProperty.Text(p.Name, p.Value))] };
-        var graph = new GraphDocument { Format = AssetFormats.AnimationGraph, Nodes = [node, AnimationGraphRegistry.CreateNode("o", "output.pose", 0f, 0f)], Links = [new GraphLink("n", "out", "o", "in")] };
-        File.WriteAllText(Path.Combine(_folder, name + ".wagh"), graph.ToXml());
-    }
+    private void WriteGraph(string name, GraphNode node, params string[] parameters) => File.WriteAllText(Path.Combine(_folder, name + ".wagh"), TestGraphs.Of(node, parameters).ToXml());
 
     [Fact]
     public void AGraphPlaysClipsOfOtherFilesBesideThoseOfItsModel()
     {
-        WriteGraph("walker", "state.machine", ("states", "Rest:Own;Walk:res://walk.gltf#Walk:true:2;Stand:res://walk.gltf#Idle|1"), ("defaultState", "Rest"), ("transitions", "Rest->Walk:go>0.5:0;Walk->Stand:go<0.5:0"), ("events", "Walk@0.1:ByName;res://walk.gltf#Walk@0.1:ByPath"));
+        WriteGraph("walker", TestGraphs.Machine(
+            [TestGraphs.State("rest", "Own"), TestGraphs.State("walk", "res://walk.gltf#Walk", speed: 2f, events: [TestGraphs.At(0.1f, "One"), TestGraphs.At(0.1f, "Two")]), TestGraphs.State("stand", "res://walk.gltf#Idle|1")],
+            TestGraphs.Goes("rest", "walk", "go", TransitionCompare.Greater, "0.5", 0f), TestGraphs.Goes("walk", "stand", "go", TransitionCompare.Less, "0.5", 0f)), "go");
         Entity knight = Spawn("knight");
         Entity goblin = Spawn("goblin");
         var fired = new System.Collections.Generic.List<string>();
@@ -270,7 +267,7 @@ public sealed class AnimationLibraryTests : IDisposable, ILogSink
         _animation.SetParam(goblin, "go", 1f);
         _animation.Update(0.25f);                                                    // at twice the speed
         Assert.Equal((new Vector3(1, 1, 0), new Vector3(1, 1, 0)), (At(knight, "Hips"), At(goblin, "Hips")));
-        Assert.Equal(["ByName", "ByName", "ByPath", "ByPath"], fired.Order());
+        Assert.Equal(["One", "One", "Two", "Two"], fired.Order());
 
         Write("walk", Walk(10));
         Assert.True(_models.Reload("res://walk.gltf"));
@@ -284,8 +281,8 @@ public sealed class AnimationLibraryTests : IDisposable, ILogSink
     [Fact]
     public void AGraphStartsWhenItsClipsAreRead()
     {
-        WriteGraph("walker", "clip.sample", ("clip", "res://walk.gltf#Walk"));
-        WriteGraph("lost", "clip.sample", ("clip", "res://not-here.gltf#Walk"));
+        WriteGraph("walker", TestGraphs.Node("n", "clip.sample", ("clip", "res://walk.gltf#Walk")));
+        WriteGraph("lost", TestGraphs.Node("n", "clip.sample", ("clip", "res://not-here.gltf#Walk")));
         Entity knight = Spawn("knight");
         Assert.True(_animation.Play(knight, "Own"));
         _animation.Update(0.5f);
@@ -306,24 +303,10 @@ public sealed class AnimationLibraryTests : IDisposable, ILogSink
         Assert.Single(Logged("res://not-here.gltf"));
     }
 
-    [Theory]
-    [InlineData("A:res://a.glb#Walk", "res://a.glb#Walk", true, 1f)]
-    [InlineData("A:res://a.glb#Walk:false", "res://a.glb#Walk", false, 1f)]
-    [InlineData("A:uid://0000000000abc#x:y : true : 0.5", "uid://0000000000abc#x:y", true, 0.5f)]
-    [InlineData("A:Walk:false:2", "Walk", false, 2f)]
-    public void AStateNamesItsClipByAPathToo(string states, string clip, bool loop, float speed)
-    {
-        WriteGraph("state", "state.machine", ("states", states));
-        AnimationGraphCompileResult result = AnimationGraphCompiler.Compile(GraphDocument.Load(_files, "res://state.wagh"));
-        Assert.True(result.Success, string.Join(" ", result.Diagnostics));
-        AnimationStateDef state = result.Graph!.Nodes[0].States[0];
-        Assert.Equal(("A", clip, loop, speed), (state.Name, state.ClipName, state.Loop, state.Speed));
-    }
-
     [Fact]
     public void SharedClipsMakeNoGarbage()
     {
-        WriteGraph("walker", "clip.sample", ("clip", "res://walk.gltf#Walk"));
+        WriteGraph("walker", TestGraphs.Node("n", "clip.sample", ("clip", "res://walk.gltf#Walk")));
         for (int i = 0; i < 100; i++)
         {
             Entity entity = Spawn(i % 2 == 0 ? "knight" : "goblin");

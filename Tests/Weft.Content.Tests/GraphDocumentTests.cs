@@ -235,7 +235,7 @@ public class GraphDocumentTests
         Assert.Equal(original.Comments, back.Comments);
         Assert.Equal(original.Groups, back.Groups);
         Assert.Equal(xml, back.ToXml());
-        Assert.StartsWith("<AnimationGraph version=\"1\" uid=\"uid://4k2m9x7q1w3ze\" inputLinks=\"3\">", xml, StringComparison.Ordinal);
+        Assert.StartsWith("<AnimationGraph version=\"2\" uid=\"uid://4k2m9x7q1w3ze\" inputLinks=\"3\">", xml, StringComparison.Ordinal);
     }
 
     [Fact]

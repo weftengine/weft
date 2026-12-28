@@ -299,7 +299,7 @@ public sealed class AssetCatalogTests : IDisposable
 
     private const string VisualShaderText = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<VisualShader version=\"1\" uid=\"uid://0000000000abc\"/>";
 
-    private const string AnimationGraphText = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<AnimationGraph version=\"1\" uid=\"uid://0000000000abd\"/>";
+    private const string AnimationGraphText = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<AnimationGraph version=\"2\" uid=\"uid://0000000000abd\"/>";
 
     [Fact]
     public void MaterialAndMultiTypePickersReturnMatchingFiles()

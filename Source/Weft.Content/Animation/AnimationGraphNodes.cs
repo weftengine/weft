@@ -146,7 +146,7 @@ public static class AnimationGraphRegistry
 
         return new GraphNode(id, type, x, y, pins, props)
         {
-            Inner = type == Machine ? new GraphDocument { Format = AssetFormats.AnimationGraph, Version = AssetFormats.AnimationGraph.Version, Nodes = [CreateNode(FirstState, State, 0f, 0f)] } : null,
+            Inner = type == Machine ? new GraphDocument { Format = AssetFormats.AnimationGraph, Nodes = [CreateNode(FirstState, State, 0f, 0f)] } : null,
         };
     }
 
@@ -166,7 +166,6 @@ public static class AnimationGraphRegistry
         {
             Uid = uid,
             Format = AssetFormats.AnimationGraph,
-            Version = AssetFormats.AnimationGraph.Version,
             Nodes = [sample, output],
             Links = [new GraphLink("n1", "out", "n2", "in")],
         };
