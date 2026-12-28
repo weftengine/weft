@@ -671,6 +671,7 @@ public static unsafe partial class EditorApp
                 ProfilerZone uiZone = Profiler.Zone(s_uiZone);
                 _host.BeginFrame(Math.Max(delta, 1e-4f));
                 Gui.HideNavCursorWhileMouseIsUsed();
+                _quickSearch.SwallowSecondClick();
                 ApplyUiScale();
                 EditorTheme.Sync(_prefs);
                 KeepPreferences(project);

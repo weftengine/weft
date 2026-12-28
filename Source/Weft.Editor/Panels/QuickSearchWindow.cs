@@ -23,12 +23,22 @@ public sealed unsafe class QuickSearchWindow(QuickSearch search)
 
     private bool _open;
     private bool _follow;
+    private double _clickedAt = double.NegativeInfinity;
 
     /// <summary>Opens it with an empty field.</summary>
     public void Open()
     {
         _open = true;
         search.Reset();
+    }
+
+    /// <summary>A result is chosen with one click, which closes the window: the second one of a double click must not go to the panel behind it. Call once per frame, after the frame began.</summary>
+    public void SwallowSecondClick()
+    {
+        if (Gui.MouseClicked(ImGuiMouseButton.Left) && ImGui.GetTime() - _clickedAt < ImGui.GetIONil()->MouseDoubleClickTime)
+        {
+            Gui.SwallowClick();
+        }
     }
 
     /// <summary>Draws it while it is open.</summary>
@@ -130,6 +140,7 @@ public sealed unsafe class QuickSearchWindow(QuickSearch search)
                 if (Gui.InvisibleButton("##row", new Vector2(MathF.Max(1f, width), row)))
                 {
                     chosen = item;
+                    _clickedAt = ImGui.GetTime();
                 }
 
                 bool hovered = ImGui.IsItemHovered(ImGuiHoveredFlags.None);

@@ -503,6 +503,19 @@ public static unsafe class Gui
 
     private static bool s_keyboardNavigation;
 
+    /// <summary>
+    /// Makes this frame's press of the left button one that nothing answers: no widget is clicked and no window comes to the front. For the second click of a double click on something that the first one has closed, which would
+    /// land on what was behind it. Call it right after the frame began.
+    /// </summary>
+    public static void SwallowClick()
+    {
+        ImGuiIO* io = ImGui.GetIONil();
+        io->MouseClicked[0] = false;
+        io->MouseDoubleClicked[0] = false;
+        io->MouseClickedCount[0] = 0;
+        io->MouseDownDuration[0] = MathF.Max(io->MouseDownDuration[0], 1e-6f);
+    }
+
     /// <summary>The person is navigating with the keyboard (see <see cref="HideNavCursorWhileMouseIsUsed"/>).</summary>
     public static bool KeyboardNavigation => s_keyboardNavigation;
 
