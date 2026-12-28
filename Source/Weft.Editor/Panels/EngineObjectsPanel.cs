@@ -44,7 +44,7 @@ public sealed class EngineObjectsPanel
         }
 
         // Sized the first time: left to fit its content, the window folds the notice above into a narrow column.
-        ImGui.SetNextWindowSize(new ImVec2 { X = 480, Y = 600 }, ImGuiCond.FirstUseEver);
+        EditorUi.PlaceDialog(480f, 420f);
         if (Ui.Begin("Engine objects", ref _open))
         {
             ImGui.PushTextWrapPos(0f);

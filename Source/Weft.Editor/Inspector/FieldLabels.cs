@@ -84,6 +84,15 @@ public static class FieldLabels
         return Raise(string.Join(' ', words));
     }
 
+    /// <summary>The name of a component as words: that it is a component is not said (<c>CameraComponent</c> reads <c>Camera</c>).</summary>
+    /// <param name="name">The component's name in the registry.</param>
+    /// <returns>The name to show.</returns>
+    public static string HumanizeComponent(string name)
+    {
+        const string suffix = "Component";
+        return Humanize(name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.Ordinal) ? name[..^suffix.Length] : name);
+    }
+
     /// <summary>
     /// The name of an enum value as the registry gives it (<paramref name="name"/>: one member, or members joined by <c>|</c> for a combination of flags) as words: <c>CastsShadows|Receives</c> reads <c>Casts shadows, Receives</c>.
     /// </summary>

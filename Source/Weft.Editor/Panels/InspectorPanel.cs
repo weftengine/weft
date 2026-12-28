@@ -172,7 +172,7 @@ public sealed unsafe class InspectorPanel
                 continue;
             }
 
-            string displayName = FieldLabels.Humanize(info.Name);
+            string displayName = FieldLabels.HumanizeComponent(info.Name);
             if (!Matches(info, displayName, compFilter))
             {
                 continue;
@@ -663,7 +663,7 @@ public sealed unsafe class InspectorPanel
         Ui.Spacing();
         foreach (ComponentInfo info in editor.AddCandidates(targets, _filter).Where(info => searching || !InspectorEditor.IsPhysicsComponent(info.Name) && !InspectorEditor.IsNavigationComponent(info.Name)))
         {
-            if (IconUi.MenuItem(icons, IconCatalog.ForComponent(info.Name), FieldLabels.Humanize(info.Name) + "##" + info.Name) || takeFirst)
+            if (IconUi.MenuItem(icons, IconCatalog.ForComponent(info.Name), FieldLabels.HumanizeComponent(info.Name) + "##" + info.Name) || takeFirst)
             {
                 takeFirst = false;
                 editor.AddComponent(targets, info);

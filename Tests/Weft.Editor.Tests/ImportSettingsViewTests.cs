@@ -59,7 +59,7 @@ public sealed class ImportSettingsViewTests
         Assert.Contains(ImportSettingTable.Find("image", "alphaCutoff")!.Help, ui.Tooltips);
         Assert.Contains(ui.Drawn, w => w is { Kind: "node", Text: "Import settings" });
         Assert.Empty(ui.Errors);
-        Assert.DoesNotContain(ui.Drawn, w => w.Kind == "button" && w.Label.EndsWith("Reset", StringComparison.Ordinal));   // nothing differs from its default
+        Assert.Empty(ui.Arrows);   // nothing differs from its default
         Assert.Equal("Re-import", model.ApplyLabel);
         Assert.True(ui.Single("button", "Revert").Disabled);   // nothing to throw away
     }
@@ -81,12 +81,12 @@ public sealed class ImportSettingsViewTests
 
         ui.NextFrame();
         ImportSettingsView.DrawForm(ui, model);
-        Assert.Equal(3, ui.Drawn.Count(w => w.Kind == "button" && w.Label.EndsWith("/Reset", StringComparison.Ordinal)));
+        Assert.Equal(3, ui.Arrows.Count);
         Assert.Equal("Apply and re-import", model.ApplyLabel);
         Assert.False(ui.Single("button", "Apply and re-import").Disabled);
 
         ui.NextFrame();
-        ui.Pressed.Add("srgb/Reset");
+        ui.ArrowOn.Add("srgb");
         ImportSettingsView.DrawForm(ui, model);
         Assert.Equal("true", model.Field("srgb")!.Text);
         Assert.Equal("none", model.Field("compression")!.Text);

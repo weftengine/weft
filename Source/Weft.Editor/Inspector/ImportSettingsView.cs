@@ -13,7 +13,7 @@ namespace Weft.Editor.Inspector;
 /// Draws the import settings of one asset through <see cref="IInspectorUi"/>, the way the inspector draws components: <see cref="ImportSettingsModel"/> decides everything, this turns it into widgets and the
 /// person's changes into calls on the model. Only the ImGui implementation of the interface touches ImGui, so a test drives this with a fake that clicks and types.
 /// <para>
-/// The form is: one widget for each setting of the importer (a checkbox, a list of words, a number, a frame count) with its help as the tooltip, a <i>Reset</i> beside a setting that is not at its default and the
+/// The form is: one widget for each setting of the importer (a checkbox, a list of words, a number, a frame count) with its help as the tooltip, the arrow that puts a setting back when it is not at its default and the
 /// problem under one that is wrong; what the file has that the form does not edit; <i>Apply and re-import</i> and <i>Revert</i>; how the import goes; and the read-only information.
 /// </para>
 /// </summary>
@@ -113,8 +113,14 @@ public static class ImportSettingsView
         ui.Heading("Collision");
         ui.PushId("collision");
         int selected = ImportCollisionField.Kinds.ToList().IndexOf(collision.Kind);
+        ui.BeginResettable(!collision.IsDefault);
         int picked = ui.Combo("Collision", collision.Kind, ImportCollisionField.Kinds, selected);
         ui.Tooltip(CollisionHelp);
+        if (ui.EndResettable())
+        {
+            _ = model.ResetCollision();
+        }
+
         if (picked >= 0 && picked != selected)
         {
             _ = model.SetCollisionKind(ImportCollisionField.Kinds[picked]);
@@ -140,17 +146,6 @@ public static class ImportSettingsView
             ui.Text("A triangle mesh can only be on static and kinematic bodies.");
         }
 
-        if (!collision.IsDefault)
-        {
-            ui.SameLine();
-            if (ui.Button("Reset", IconId.Undo))
-            {
-                _ = model.ResetCollision();
-            }
-
-            ui.Tooltip("Take the collision shape out of the settings file (none).");
-        }
-
         if (collision.Problem is { } problem)
         {
             ui.ErrorText(problem);
@@ -173,12 +168,18 @@ public static class ImportSettingsView
         ui.Heading("Ragdoll");
         ui.PushId("ragdoll");
         bool on = ragdoll.Enabled;
+        ui.BeginResettable(ragdoll.Enabled);
         if (ui.Toggle("Make a ragdoll", ref on, mixed: false))
         {
             _ = model.SetRagdollEnabled(on);
         }
 
         ui.Tooltip(RagdollHelp);
+        if (ui.EndResettable())
+        {
+            _ = model.ResetRagdoll();
+        }
+
         if (ragdoll.Enabled)
         {
             double[] mass = [ragdoll.Mass];
@@ -206,14 +207,6 @@ public static class ImportSettingsView
             {
                 ui.Text($"{ragdoll.OverrideCount} bone override{(ragdoll.OverrideCount == 1 ? "" : "s")}, kept as they are: change them in the text of the file.");
             }
-
-            ui.SameLine();
-            if (ui.Button("Reset", IconId.Undo))
-            {
-                _ = model.ResetRagdoll();
-            }
-
-            ui.Tooltip("Take the ragdoll out of the settings file.");
         }
 
         if (ragdoll.Problem is { } problem)
@@ -285,6 +278,7 @@ public static class ImportSettingsView
         ui.PushId(def.Name);
         string next = field.Text;
         bool changed = false;
+        ui.BeginResettable(!field.IsDefault && def.Kind != ImportSettingKind.Asset); // which has a button that clears it
         switch (def.Kind)
         {
             case ImportSettingKind.Bool:
@@ -322,15 +316,9 @@ public static class ImportSettingsView
             _ = model.Set(def.Name, next);
         }
 
-        if (!field.IsDefault && def.Kind != ImportSettingKind.Asset) // which has a button that clears it
+        if (ui.EndResettable())
         {
-            ui.SameLine();
-            if (ui.Button("Reset", IconId.Undo))
-            {
-                _ = model.Reset(def.Name);
-            }
-
-            ui.Tooltip($"Put {def.Label} back to its default{(def.IsOptional ? " (not set)" : " (" + def.CanonicalDefault + ")")}: it is taken out of the file.");
+            _ = model.Reset(def.Name);
         }
 
         if (field.Problem is { } problem)

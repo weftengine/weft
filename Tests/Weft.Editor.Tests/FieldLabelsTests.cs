@@ -26,6 +26,12 @@ public sealed class FieldLabelsTests
     public void ANameReadsAsWords(string name, string shown) => Assert.Equal(shown, FieldLabels.Humanize(name));
 
     [Theory]
+    [InlineData("CameraComponent", "Camera")]
+    [InlineData("MainCamera", "Main camera")]
+    [InlineData("Component", "Component")]
+    public void AComponentIsNotCalledOne(string name, string shown) => Assert.Equal(shown, FieldLabels.HumanizeComponent(name));
+
+    [Theory]
     [InlineData("CastsShadows", "Casts shadows")]
     [InlineData("head|leg", "Head, Leg")]
     [InlineData("129", "129")]

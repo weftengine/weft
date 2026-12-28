@@ -89,7 +89,7 @@ public sealed class ImportRagdollFormTests
         Assert.Contains("<Ragdoll bones=\"Hips Spine Head\" mass=\"55.5\" radiusScale=\"0.8\"/>", model.Candidate(), StringComparison.Ordinal);
 
         ui.NextFrame();
-        ui.Pressed.Add("ragdoll/Reset");
+        ui.ArrowOn.Add("ragdoll");
         ImportSettingsView.DrawForm(ui, model);
         Assert.False(model.Ragdoll.Enabled);
         Assert.False(model.Dirty);

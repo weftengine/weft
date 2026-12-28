@@ -97,7 +97,7 @@ public sealed class ImportCollisionFormTests
         Assert.Equal(["none", "box", "convex_hull", "decomposed", "mesh"], kind.Items);
         Assert.Equal(0, kind.Selected);
         Assert.DoesNotContain(ui.Drawn, w => w.Label is "Max hulls" or "Resolution" or "Max vertices per hull");
-        Assert.DoesNotContain(ui.Drawn, w => w.Kind == "button" && w.Label.EndsWith("Reset", StringComparison.Ordinal));
+        Assert.Empty(ui.Arrows);
 
         ui.NextFrame();
         Assert.True(model.SetCollisionKind("decomposed"));
@@ -108,7 +108,7 @@ public sealed class ImportCollisionFormTests
         Assert.Equal((10000d, 64000000d, 100000d), (resolution.Min, resolution.Max, resolution.Numbers[0]));
         DrawnWidget vertices = ui.Single("drag", "Max vertices per hull");
         Assert.Equal((4d, 1024d, 64d), (vertices.Min, vertices.Max, vertices.Numbers[0]));
-        Assert.Contains(ui.Drawn, w => w.Kind == "button" && w.Label.EndsWith("Reset", StringComparison.Ordinal));
+        Assert.Equal(["collision"], ui.Arrows);
         Assert.Equal("Apply and re-import", model.ApplyLabel);
 
         ui.NextFrame();
@@ -144,7 +144,7 @@ public sealed class ImportCollisionFormTests
         Assert.Contains("<Collision kind=\"decomposed\" maxHulls=\"32\" resolution=\"250000\" maxVerticesPerHull=\"48\"/>", model.Candidate(), StringComparison.Ordinal);
 
         ui.NextFrame();
-        ui.Pressed.Add("collision/Reset");
+        ui.ArrowOn.Add("collision");
         ImportSettingsView.DrawForm(ui, model);
         Assert.Equal("none", model.Collision.Kind);
         Assert.False(model.Dirty);
