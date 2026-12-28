@@ -214,4 +214,25 @@ public sealed class AttachmentEditorTests : IDisposable
         Assert.True(field.Asset!.Value.Broken);
         Assert.Contains("named Tail: nothing reaches for it", field.Asset.Value.Detail, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ALookNamesAJointOfItsOwnModelAndShowsItsTarget()
+    {
+        ModelLibrary models = _rig.Project.Session.Models;
+        ComponentInfo info = TypeRegistry.GetComponent<LookAt>();
+        Entity id = _rig.World.Component<LookAt>();
+        _rig.World.Set(_hero, new LookAt { Target = _sword });
+        _rig.Select([_hero]);
+        _rig.Ui.NextFrame();
+        _rig.DrawKeeping(_hero, info: info, id: id);
+        Assert.Equal("The head of a person", _rig.Ui.Single("name", "Joint").Text);
+        Assert.Contains("palm (socket)", _rig.Ui.PopupListed["Joint"]);
+
+        var debug = new DebugDraw();
+        Assert.False(SkeletonGizmos.DrawLook(debug, _rig.World, models, null, _hero)); // this one has no head
+        _rig.World.Set(_hero, new LookAt { Target = _sword, Joint = models.Joints.IdOf("Hand.R") });
+        Assert.True(SkeletonGizmos.DrawLook(debug, _rig.World, models, null, _hero));
+        Assert.Contains(debug.Lines.ToArray(), l => l.From == new Double3(11, 1, 0) && l.To == new Double3(3, 4, 5) && l.Color == SkeletonGizmos.GoalColor);
+        Assert.False(SkeletonGizmos.DrawLook(debug, _rig.World, models, null, _sword));
+    }
 }

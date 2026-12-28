@@ -187,6 +187,54 @@ public struct IkGoal
 }
 
 /// <summary>
+/// A character looks at something: the head turns to it with the neck and the chest, on top of what the animation does. It turns no further than a person can, and lets go of what is behind its back. For anything else, such as a turret
+/// or a searchlight, <see cref="Joint"/> says what turns. The front of a model is its +Z.
+/// </summary>
+[Component(Local = true)]
+public struct LookAt
+{
+    /// <summary>How far to the side a character looks when <see cref="SideDegrees"/> is 0.</summary>
+    public const float DefaultSideDegrees = 75f;
+
+    /// <summary>How far up and down it looks when <see cref="UpDegrees"/> is 0.</summary>
+    public const float DefaultUpDegrees = 45f;
+
+    /// <summary>How long it takes to turn when <see cref="Seconds"/> is 0.</summary>
+    public const float DefaultSeconds = 0.3f;
+
+    /// <summary>What it looks at: of a person, the head. None leaves the head to the animation.</summary>
+    [Property]
+    public Entity Target;
+
+    /// <summary>
+    /// The joint that looks, or a socket on it, whose +Z then points at the target, by the id of its name in <see cref="ModelLibrary.Joints"/> (scripts get one from <c>animation:joint</c>); a scene has the name after a <c>#</c>:
+    /// <c>&lt;LookAt Joint="#Head"/&gt;</c>. 0 for the head of a person.
+    /// </summary>
+    [Property(Asset = "joint")]
+    public uint Joint;
+
+    /// <summary>How many joints share the turn, from the one that looks down. 0 is the head, the neck and the chest of a person, and one joint for anything else.</summary>
+    [Property(Min = 0, Max = 64)]
+    public int Bones;
+
+    /// <summary>How far it turns to each side, in degrees; 0 for <see cref="DefaultSideDegrees"/>.</summary>
+    [Property(Min = 0, Max = 180)]
+    public float SideDegrees;
+
+    /// <summary>How far it turns up and down, in degrees; 0 for <see cref="DefaultUpDegrees"/>.</summary>
+    [Property(Min = 0, Max = 89)]
+    public float UpDegrees;
+
+    /// <summary>About how long it takes to turn to another target, in seconds; 0 for <see cref="DefaultSeconds"/>.</summary>
+    [Property(Min = 0, Max = 10, Step = 0.01)]
+    public float Seconds;
+
+    /// <summary>How far it is let go: 0 looks at the target, 1 leaves the joints to the animation.</summary>
+    [Property(Min = 0, Max = 1, Step = 0.01)]
+    public float Release;
+}
+
+/// <summary>
 /// Plays skeletal animations on an entity that also has a <see cref="ModelRenderer"/>.
 /// <see cref="AnimationSystem"/> advances <see cref="Time"/> each frame, evaluates the active clip, and uploads skinning matrices to the GPU.
 /// </summary>

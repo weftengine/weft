@@ -839,6 +839,7 @@ public static unsafe class EditorApp
 
                         _ = Editing.SkeletonGizmos.DrawAttached(project.Session.DebugDraw, project.World, project.Session.Models, project.IsPlaying ? project.Session.Animation : null, selected);
                         _ = Editing.SkeletonGizmos.DrawGoal(project.Session.DebugDraw, project.World, project.Session.Models, project.IsPlaying ? project.Session.Animation : null, selected);
+                        _ = Editing.SkeletonGizmos.DrawLook(project.Session.DebugDraw, project.World, project.Session.Models, project.IsPlaying ? project.Session.Animation : null, selected);
                     }
                 }
 

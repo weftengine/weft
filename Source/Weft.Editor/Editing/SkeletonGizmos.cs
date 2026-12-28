@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using Weft.Content.Animation;
 using Weft.Core.Graphics;
 using Weft.Core.Numerics;
 using Weft.Ecs;
@@ -25,7 +26,7 @@ public static class SkeletonGizmos
     /// <summary>The colour of the joint that is meant.</summary>
     public static uint MarkColor { get; } = DebugColor.Yellow;
 
-    /// <summary>The colour of what a joint reaches for (<see cref="IkGoal"/>).</summary>
+    /// <summary>The colour of what a joint reaches for (<see cref="IkGoal"/>) or looks at (<see cref="LookAt"/>).</summary>
     public static uint GoalColor { get; } = DebugColor.Green;
 
     /// <summary>
@@ -169,6 +170,44 @@ public static class SkeletonGizmos
 
         return true;
     }
+
+    /// <summary>
+    /// Draws what <paramref name="entity"/> looks at: a line from the joint that looks to the target, and a mark on both. False when it has no <see cref="LookAt"/> with a target, or its model has no such joint.
+    /// </summary>
+    public static bool DrawLook(DebugDraw debug, World world, ModelLibrary models, AnimationSystem? animation, Entity entity)
+    {
+        ArgumentNullException.ThrowIfNull(debug);
+        ArgumentNullException.ThrowIfNull(world);
+        ArgumentNullException.ThrowIfNull(models);
+        if (!world.IsAlive(entity) || !world.TryGet(entity, out LookAt look) || look.Target.IsNull || !world.IsAlive(look.Target) || !world.TryGet(entity, out ModelRenderer renderer))
+        {
+            return false;
+        }
+
+        string? name = look.Joint != 0 ? models.Joints.NameOf(look.Joint) : HeadOf(models, renderer.Model);
+        int marked = IndexOf(models.JointsOf(renderer.Model), name);
+        if (marked < 0)
+        {
+            return false;
+        }
+
+        Trs[] places = PlacesOf(world, models, animation, entity);
+        Trs at = world.ComputeWorldTransform(look.Target);
+        if (world.TryGet(look.Target, out ModelRenderer person) && IndexOf(models.JointsOf(person.Model), HeadOf(models, person.Model)) is >= 0 and var head)
+        {
+            at = PlacesOf(world, models, animation, look.Target)[head];
+        }
+
+        float size = SizeOf(places);
+        debug.Sphere(places[marked].Position, size * 0.6f, MarkColor, 12);
+        debug.Line(places[marked].Position, at.Position, GoalColor);
+        Cross(debug, at, size, GoalColor);
+        return true;
+    }
+
+    // The name of the head of a person; null for anything else.
+    private static string? HeadOf(ModelLibrary models, uint model) =>
+        models.HumanoidOf(model) is { IsHumanoid: true } person && person[HumanoidRole.Head] is >= 0 and var head && models.AnimationDataOf(model) is { Skins: [{ } skin, ..] } ? skin.Joints[head].Name : null;
 
     /// <summary>The place in the list of what <paramref name="name"/> names, a socket before a joint; -1 for none.</summary>
     internal static int IndexOf(IReadOnlyList<ModelJoint> joints, string? name)

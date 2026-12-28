@@ -11,7 +11,7 @@ using Weft.Rendering.Animation;
 namespace Weft.Editor.Inspector;
 
 /// <summary>
-/// How the inspector draws a field that names a joint or a socket (the asset type <c>joint</c>: <see cref="Attachment.Joint"/>, <see cref="IkGoal.Joint"/>, and what a game's own components have of it): the name on a button that lists the sockets and the joints
+/// How the inspector draws a field that names a joint or a socket (the asset type <c>joint</c>: <see cref="Attachment.Joint"/>, <see cref="IkGoal.Joint"/>, <see cref="LookAt.Joint"/>, and what a game's own components have of it): the name on a button that lists the sockets and the joints
 /// of the model, the joints as the tree they are, and a line that says why nothing is attached when the parent has no model.
 /// </summary>
 internal static class AttachmentRows
@@ -113,6 +113,7 @@ internal static class AttachmentRows
         {
             nameof(RootMotion) => ("The first joint", "The model has no joint named {0}: its animation does not move it."),
             nameof(IkGoal) => ("Pick what reaches", "No model above it has a joint or a socket named {0}: nothing reaches for it."),
+            nameof(LookAt) => ("The head of a person", "The model has no joint and no socket named {0}: it looks at nothing."),
             _ => ("The model itself", "The model has no joint and no socket named {0}: it hangs from the model itself."),
         };
         if (handle == 0 || models.Joints.NameOf(handle) is not { } name)

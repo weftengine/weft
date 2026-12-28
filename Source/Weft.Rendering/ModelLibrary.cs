@@ -126,6 +126,9 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         /// <summary>What <see cref="JointsOf"/> made of the skin and the sockets it was made from.</summary>
         public (SkinData? Skin, IReadOnlyList<ImportSocket> Sockets, IReadOnlyList<Animation.ModelJoint> List)? Joints { get; set; }
 
+        /// <summary>What <see cref="HumanoidOf"/> made of the skin and the skeleton it was made from.</summary>
+        public (SkinData Skin, SkeletonAsset? Skeleton, HumanoidMap Map)? Humanoid { get; set; }
+
         /// <summary>What a worker read, until the render thread has made the model from it.</summary>
         public ModelData? Decoded { get; set; }
 
@@ -973,6 +976,26 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
     /// <summary>The skeleton (<c>.wskl</c>) that model <paramref name="id"/> shares with others: the one its import settings name. Null when it names none, when that does not load, and for an id the library does not know.</summary>
     public SkeletonAsset? SkeletonOf(uint id) =>
         AnimationDataOf(id) is null || !_models.TryGetValue(id, out Entry? entry) ? null : Skeletons.Find(entry.Model?.Skeleton ?? entry.Skeleton);
+
+    /// <summary>
+    /// What the joints of model <paramref name="id"/> are in a person: as its skeleton says (<see cref="SkeletonOf"/>), and by their names for a model without one. <see cref="HumanoidMap.None"/> for a model without joints, for an id the
+    /// library does not know, and while the model is being read.
+    /// </summary>
+    public HumanoidMap HumanoidOf(uint id)
+    {
+        if (IsReadingAnimationOf(id) || AnimationDataOf(id) is not { Skins: [{ Joints.Length: > 0 } skin, ..] } || !_models.TryGetValue(id, out Entry? entry))
+        {
+            return HumanoidMap.None;
+        }
+
+        SkeletonAsset? skeleton = SkeletonOf(id);
+        if (entry.Humanoid is not { } known || !ReferenceEquals(known.Skin, skin) || !ReferenceEquals(known.Skeleton, skeleton))
+        {
+            entry.Humanoid = known = (skin, skeleton, skeleton?.HumanoidOf(skin) ?? HumanoidMap.Guess(skin));
+        }
+
+        return known.Map;
+    }
 
     /// <summary>
     /// The joints and the sockets of model <paramref name="id"/>, for tools that show them or let a person choose one. Empty for a model without any, for an id the library does not know, and while the model is being read.

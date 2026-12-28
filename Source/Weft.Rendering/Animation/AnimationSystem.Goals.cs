@@ -115,7 +115,7 @@ public sealed partial class AnimationSystem
 
         (limb.Skin, limb.Sockets, limb.Joint, limb.Bones) = (skin, sockets, goal.Joint, goal.Bones);
         string name = _models.Joints.NameOf(goal.Joint) ?? "";
-        limb.Chain = TryFindPoint(skin, sockets, name, out limb.Point) && limb.Point.Joint >= 0 ? ChainOf(skin, _models.SkeletonOf(model), limb.Point.Joint, goal.Bones) : [];
+        limb.Chain = TryFindPoint(skin, sockets, name, out limb.Point) && limb.Point.Joint >= 0 ? ChainOf(skin, _models.HumanoidOf(model), limb.Point.Joint, goal.Bones) : [];
         if (limb.Chain.Length == 0)
         {
             Log.Warn("Animation", $"{_world.GetName(entity) ?? entity.ToString()} is a goal for '{name}', and {_models.PathOf(model) ?? "the model"} of {_world.GetName(character) ?? character.ToString()} has no such joint below others");
@@ -125,11 +125,10 @@ public sealed partial class AnimationSystem
     }
 
     // The joints that turn, and the one that reaches. An arm and a leg are known by what the joints are of a body: a rig may have more of them, that only twist, in between.
-    private static int[] ChainOf(SkinData skin, SkeletonAsset? skeleton, int tip, int bones)
+    private static int[] ChainOf(SkinData skin, HumanoidMap body, int tip, int bones)
     {
         if (bones <= 0)
         {
-            HumanoidMap body = skeleton?.HumanoidOf(skin) ?? HumanoidMap.Guess(skin);
             (HumanoidRole Root, HumanoidRole Mid)? limb = body.RoleOf(tip) switch
             {
                 HumanoidRole.LeftHand => (HumanoidRole.LeftUpperArm, HumanoidRole.LeftLowerArm),

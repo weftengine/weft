@@ -94,6 +94,9 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         /// <summary>Whether the pose is that of the frame before, with all that was done to it: nothing is done to it again.</summary>
         public bool IsKept;
 
+        /// <summary>What it looks at, and how far it has turned to it.</summary>
+        public LookOf? Look;
+
         /// <summary>Its goals of this frame, in the system's list.</summary>
         public int FirstGoal;
         public int Goals;
@@ -195,6 +198,8 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         _updateEntity = UpdateEntity;
         _goalQuery = world.Query<IkGoal>();
         _findGoal = FindGoal;
+        _lookQuery = world.Query<LookAt>();
+        _findLook = FindLook;
         _attachments = new AttachmentSystem(world, models, this);
     }
 
@@ -235,6 +240,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
 
         bool moved = MoveEntities(deltaSeconds);
         CollectGoals();
+        _lookQuery.Each(_findLook);
         foreach (EntityAnimState state in _posed)
         {
             Complete(state, deltaSeconds);
@@ -447,6 +453,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         if (!state.IsKept)
         {
             ApplyIk(state, skin);
+            Look(state, deltaSeconds);
             ReachGoals(state);
         }
 
@@ -1022,6 +1029,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     {
         _animators.Dispose();
         _goalQuery.Dispose();
+        _lookQuery.Dispose();
         _attachments.Dispose();
         _states.Clear();
     }

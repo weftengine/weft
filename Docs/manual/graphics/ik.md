@@ -1,6 +1,9 @@
-# Reaching with IK
+# Reaching and looking (IK)
 
-A clip was made without knowing where the door handle is, or how long the rifle is. With an `IkGoal`, a hand, a foot or a tail reaches for a place in the scene, and the joints above it bend to get there. It works on top of whatever the character plays: a clip, a [graph](animation-graphs.md) and [actions](animation-actions.md).
+A clip was made without knowing where the door handle is, or who comes into the room. With two components, a character fits its pose to the scene, on top of whatever it plays: a clip, a [graph](animation-graphs.md) and [actions](animation-actions.md).
+
+- **IkGoal**: a hand, a foot or a tail reaches for a place, and the joints above it bend to get there.
+- **LookAt**: the head turns to something, with the neck and the chest.
 
 ## Have a hand reach for something
 
@@ -64,3 +67,41 @@ world:set(reach, IkGoal, { Joint = hand, Target = door_handle, Release = 1 })
 ## Tails, trunks and spines
 
 Set `Bones` to how many joints should bend, up to 64. For a tail of six joints, pick the last one and set `Bones` to 5: the first one stays where it is, and the others curve towards the goal. A `Pole` says to which side they curve.
+
+## Look at something
+
+Add a **LookAt** component to the character, and set its **Target** to an entity. When the target is another person, the character looks at its face.
+
+| Field | Description |
+| --- | --- |
+| `Target` | What it looks at. Empty leaves the head to the animation. |
+| `Joint` | What looks, for anything but a person: see [Turrets](#turrets-and-other-machines). Empty is the head. |
+| `Bones` | How many joints share the turn. 0 is the head, the neck and the chest; 1 is the head alone. |
+| `SideDegrees` | How far it turns to each side. 0 is 75 degrees. |
+| `UpDegrees` | How far it turns up and down. 0 is 45 degrees. |
+| `Seconds` | About how long it takes to turn to another target. 0 is 0.3 seconds. |
+| `Release` | 0 looks at the target, 1 leaves the head to the animation. |
+
+What goes behind the back is let go, and the head comes back to the animation until the target is in front again.
+
+From a script, change the target and the head turns there smoothly:
+
+```lua
+local LookAt = world:component("LookAt")
+world:set(guard, LookAt, { Target = player })
+world:set(guard, LookAt, {})                    -- and away again
+```
+
+Removing the component lets go at once. The sides and the up are those of the body as the clip has it, so a character that crouches or leans turns its head as far as one that stands.
+
+### Turrets and other machines
+
+`Joint` can be any joint. It then turns alone, unless `Bones` says more. A joint looks to where the front of the model (+Z) is in its rest pose. For a barrel that is beside its joint, pick a socket at the muzzle: its +Z then points exactly at the target.
+
+```xml
+<LookAt Target="4" Joint="#muzzle" SideDegrees="180" UpDegrees="60" Seconds="0.5"/>
+```
+
+## What comes first
+
+Each frame, a character is posed in this order: its clips and its graph, actions, [root motion](root-motion.md), looking, reaching, a [ragdoll](../physics/ragdolls.md), and last what is [attached](animation.md#things-in-hands-joints-and-sockets) to it. So a hand still finds its goal when the chest turns.
