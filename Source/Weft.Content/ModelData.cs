@@ -250,6 +250,47 @@ public sealed class ModelData
 
     public required Vector3 BoundsMax { get; init; }
 
+    /// <summary>The box around <paramref name="instances"/> of <paramref name="meshes"/>, around their vertices: the box of a mesh that is turned would be much larger than what is in it. Zeros for none.</summary>
+    public static (Vector3 Min, Vector3 Max) Measure(IReadOnlyList<MeshData> meshes, IReadOnlyList<MeshInstance> instances)
+    {
+        ArgumentNullException.ThrowIfNull(meshes);
+        ArgumentNullException.ThrowIfNull(instances);
+        if (instances.Count == 0)
+        {
+            return default;
+        }
+
+        Vector3 min = new(float.MaxValue);
+        Vector3 max = new(float.MinValue);
+        foreach (MeshInstance instance in instances)
+        {
+            MeshData mesh = meshes[instance.Mesh];
+            if (KeepsAxes(instance.World))
+            {
+                // A box stays a box: its corners say it.
+                Add(Vector3.Transform(mesh.BoundsMin, instance.World));
+                Add(Vector3.Transform(mesh.BoundsMax, instance.World));
+                continue;
+            }
+
+            foreach (ref readonly Vertex vertex in mesh.Vertices.AsSpan())
+            {
+                Add(Vector3.Transform(vertex.Position, instance.World));
+            }
+        }
+
+        return (min, max);
+
+        void Add(Vector3 point)
+        {
+            min = Vector3.Min(min, point);
+            max = Vector3.Max(max, point);
+        }
+    }
+
+    // Whether a transform only moves and scales, with no turn at all.
+    private static bool KeepsAxes(in Matrix4x4 m) => m.M12 == 0f && m.M13 == 0f && m.M21 == 0f && m.M23 == 0f && m.M31 == 0f && m.M32 == 0f;
+
     /// <summary>The model's skeleton: empty, or one skin with the joints of all the skins of the file (<see cref="GltfLoader"/>), which is the one that is posed and drawn.</summary>
     public IReadOnlyList<SkinData> Skins { get; init; } = [];
 

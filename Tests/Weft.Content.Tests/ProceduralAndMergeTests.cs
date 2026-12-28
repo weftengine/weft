@@ -114,6 +114,22 @@ public class ProceduralAndMergeTests
         Assert.Equal(10.5f, merged.BoundsMax.X, 1e-4f);
     }
 
+    /// <summary>The box around the corners of a turned box is up to 1.7 times too large, which picking, framing and a collider fitted to the model all showed.</summary>
+    [Fact]
+    public void TheBoundsOfATurnedMeshAreThoseOfItsVertices()
+    {
+        MeshData ball = ProceduralMeshes.Sphere("ball", 1f, 48, 24, 0);
+        (Vector3 min, Vector3 max) = ModelData.Measure([ball], [new MeshInstance(0, Matrix4x4.CreateScale(2f) * Matrix4x4.CreateFromYawPitchRoll(0.7f, 0.6f, 0.5f) * Matrix4x4.CreateTranslation(5, 0, 0))]);
+        Assert.InRange(min.X, 2.99f, 3.05f);
+        Assert.InRange(max.X, 6.95f, 7.01f);
+        Assert.InRange(max.Y, 1.95f, 2.01f);
+
+        (min, max) = ModelData.Measure([ball], [new MeshInstance(0, Matrix4x4.CreateScale(-2f, 1f, 1f))]);      // mirrored: the corners change sides
+        Assert.InRange(min.X, -2.001f, -1.95f);
+        Assert.InRange(max.X, 1.95f, 2.001f);
+        Assert.Equal((Vector3.Zero, Vector3.Zero), ModelData.Measure([ball], []));
+    }
+
     [Fact]
     public void PlaceOnGroundScalesToTheHeightAndCentersTheFootprint()
     {

@@ -1183,24 +1183,7 @@ public static class GltfLoader
 
         private ModelData Finish()
         {
-            Vector3 min = new(float.MaxValue);
-            Vector3 max = new(float.MinValue);
-            foreach (MeshInstance instance in _instances)
-            {
-                MeshData mesh = _meshes[instance.Mesh];
-                for (int corner = 0; corner < 8; corner++)
-                {
-                    var point = new Vector3((corner & 1) != 0 ? mesh.BoundsMax.X : mesh.BoundsMin.X, (corner & 2) != 0 ? mesh.BoundsMax.Y : mesh.BoundsMin.Y, (corner & 4) != 0 ? mesh.BoundsMax.Z : mesh.BoundsMin.Z);
-                    Vector3 world = Vector3.Transform(point, instance.World);
-                    min = Vector3.Min(min, world);
-                    max = Vector3.Max(max, world);
-                }
-            }
-
-            if (_instances.Count == 0)
-            {
-                min = max = Vector3.Zero;
-            }
+            (Vector3 min, Vector3 max) = ModelData.Measure(_meshes, _instances);
 
             return new ModelData
             {
