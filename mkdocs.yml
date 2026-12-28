@@ -80,6 +80,7 @@ nav:
           - Hierarchy and Inspector: manual/editor/hierarchy-and-inspector.md
           - Assets panel: manual/editor/assets-panel.md
           - Materials and graphs: manual/editor/graphs.md
+          - Curves: manual/editor/curves.md
           - Play, diagnostics, and project: manual/editor/play-and-project.md
           - Appearance: manual/editor/appearance.md
       - Scenes and prefabs:

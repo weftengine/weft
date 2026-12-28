@@ -176,6 +176,57 @@ public sealed unsafe class PanelInteractionTests : IDisposable
         Assert.Equal((float)from0To1, single);
     }
 
+    [Fact]
+    public void AKeyOfACurveIsAddedDraggedAndDeletedInItsPicture()
+    {
+        _rig.Write("game/hop.wcur", "<Curve version=\"1\"><Key time=\"0\" value=\"0\" interpolation=\"cubic\"/><Key time=\"1\" value=\"1\"/></Curve>");
+        var panel = new CurvePanel();
+        panel.OpenCurve(_rig.Project, "res://hop.wcur");
+        void Draw() => panel.Draw(_context);
+        Vector2 At(double time, double value) => panel.Canvas.Frame!.Value.ToScreen(time, value);
+        void To(Vector2 place)
+        {
+            ImGui.ImGuiIOAddMousePosEvent(_host.IO, place.X, place.Y);
+            Frame(Draw);
+        }
+
+        void Drag(Vector2 from, Vector2 to)
+        {
+            To(from);
+            Button(true, Draw);
+            To((from + to) / 2);
+            To(to);
+            Button(false, Draw);
+        }
+
+        Frame(Draw);
+        Frame(Draw);
+        Vector2 empty = At(0.25, 0.75);
+        Click(Draw, empty.X, empty.Y);
+        Assert.Equal(2, panel.Model!.Curve!.Keys.Count); // one click adds nothing
+        Click(Draw, empty.X, empty.Y);
+        Assert.Equal(3, panel.Model.Curve.Keys.Count);
+        Assert.Equal(1, panel.Model.OnlySelected);
+        Assert.Equal(0.75f, panel.Model.Curve.Keys[1].Value, 0.02f);
+
+        Drag(At(panel.Model.Curve.Keys[1].Time, panel.Model.Curve.Keys[1].Value), At(0.5, 0.5));
+        Assert.Equal(0.5f, panel.Model.Curve.Keys[1].Time, 0.02f);
+        Assert.Equal(0.5f, panel.Model.Curve.Keys[1].Value, 0.02f);
+        Assert.True(_rig.Project.Undo()); // the whole drag is one step
+        Frame(Draw);
+        Assert.Equal(0.75f, panel.Model.Curve.Keys[1].Value, 0.02f);
+
+        Drag(At(-0.05, 1.05), At(0.5, 0.5)); // a box around it
+        Assert.Equal([1], panel.Model.Selected);
+        Press(ImGuiKey.ImGuiKeyDelete, Draw);
+        Assert.Equal(2, panel.Model.Curve.Keys.Count);
+        Assert.Contains("Click a key", TextOf(Draw), StringComparison.Ordinal);
+
+        panel.Close();
+        Frame(Draw);
+        Assert.False(panel.Open);
+    }
+
     // The text a frame draws, with that of its fields between braces.
     private string TextOf(Action draw)
     {

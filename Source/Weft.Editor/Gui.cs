@@ -81,6 +81,15 @@ public static unsafe class Gui
         }
     }
 
+    /// <summary>A row of a list of the size <paramref name="size"/>, for a list that draws what is in it itself.</summary>
+    public static bool Selectable(string label, Vector2 size)
+    {
+        fixed (byte* text = Utf8.ToZeroTerminated(label))
+        {
+            return ImGui.SelectableBool(text, false, ImGuiSelectableFlags.None, V(size));
+        }
+    }
+
     /// <summary>A tree node; call <see cref="TreePop"/> when it returns true and has no <see cref="ImGuiTreeNodeFlags.NoTreePushOnOpen"/>.</summary>
     public static bool TreeNode(string label, ImGuiTreeNodeFlags flags)
     {

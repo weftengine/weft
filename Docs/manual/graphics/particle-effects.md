@@ -63,7 +63,7 @@ Create one via **New > Particle effect** in the Asset Browser. All elements and 
 | `<Collision>` | `kind` (`none`, `depth`; `none`); `bounce` (`0.5`), `friction` (`0`), `lifetimeLoss` (`0`) (`0`–`1`); `radiusScale` (`1`, `0`–`10`). |
 | `<Color>` | `value` RGBA (`1 1 1 1`); `intensity` RGB multiplier (`1`, `>= 0`). `value * intensity` = cd/m². |
 | `<ColorOverLife>` | Up to 16 `<Stop t="0..1" color="r g b [a]"/>` multiplied over age. |
-| `<SizeOverLife>`, `<SpeedOverLife>` | Multiplier over age `0..1`: up to 4096 `<Key time value in out interpolation/>` or `curve="res://…/x.wcur"`. Default `1`. |
+| `<SizeOverLife>`, `<SpeedOverLife>` | Multiplier over age `0..1`: up to 4096 `<Key time value in out interpolation/>` or `curve="res://…/x.wcur"`, drawn in the [Curve Editor](../editor/curves.md). Default `1`. |
 | `<Render>` | `blend` (`additive`, `alpha`, `premultiplied`; `additive`); `texture` (default soft dot); `flipbook` cols/rows (`1 1`, `1`–`64`); `fps` (`0`); `frameOverLife` (`false`); `randomFrame` (`false`); `facing` (`camera`, `velocity`, `horizontal`; `camera`); `stretch` per m/s (`0`, `0`–`100`); `softness` depth fade m (`0.1`, `0`–`100`); `lit` (`false`); `sort` (`none`, `depth`; `none`). |
 
 ## Rendering, motion, and collision

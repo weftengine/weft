@@ -1,6 +1,6 @@
 # Materials and graphs
 
-The editor includes built-in inspectors for materials (`.wmat`) and physics materials (`.wphy`), plus node graph editors for visual shaders (`.vshd`) and animation graphs (`.wagh`), and an editor for skeletons (`.wskl`).
+The editor includes built-in inspectors for materials (`.wmat`) and physics materials (`.wphy`), plus node graph editors for visual shaders (`.vshd`) and animation graphs (`.wagh`), and an editor for skeletons (`.wskl`). Curves (`.wcur`) have [a page of their own](curves.md).
 
 ## Material inspector
 

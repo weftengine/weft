@@ -65,7 +65,7 @@ Every shortcut is a row of one table, the keymap, and can be changed in **Edit >
 | Redo in the graph editor | Ctrl+Y or Ctrl+Shift+Z | Graph editor focused |
 | Save the graph | Ctrl+S | Graph editor focused |
 | Duplicate the selected nodes | Ctrl+D | Graph editor focused |
-| Delete the selected nodes and links | Delete or Backspace | Graph editor focused |
+| Delete the selected nodes and links, or the keys of a curve | Delete or Backspace | Graph editor focused |
 | Clear the selection | Escape | Viewport focused |
 | Frame the selection | F | Viewport focused |
 | Orthographic or perspective view | Numpad5 or 5 | Viewport focused |

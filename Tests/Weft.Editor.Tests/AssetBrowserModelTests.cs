@@ -370,12 +370,16 @@ public sealed class AssetBrowserModelTests
         var animations = new List<string>();
         var external = new List<string>();
         var skeletons = new List<string>();
-        var handlers = new OpenHandlers(shaders.Add, animations.Add, external.Add, OpenSkeleton: skeletons.Add);
+        var curves = new List<string>();
+        var handlers = new OpenHandlers(shaders.Add, animations.Add, external.Add, OpenSkeleton: skeletons.Add, OpenCurve: curves.Add);
+        rig.Write("game/hop.wcur", "<Curve version=\"1\"><Key time=\"0\" value=\"0\"/></Curve>");
         rig.Write("game/body.wskl", "<Skeleton version=\"1\"><Joint name=\"root\"/></Skeleton>");
         Assert.True(browser.Navigate("res://"));
 
         Assert.Equal(OpenOutcome.OpenedSkeleton, browser.Open("res://body.wskl", handlers));
         Assert.Equal("res://body.wskl", Assert.Single(skeletons));
+        Assert.Equal(OpenOutcome.OpenedCurve, browser.Open("res://hop.wcur", handlers));
+        Assert.Equal("res://hop.wcur", Assert.Single(curves));
         Assert.Equal(OpenOutcome.OpenedVisualShader, browser.Open("res://lit.vshd", handlers));
         Assert.Equal(OpenOutcome.OpenedAnimationGraph, browser.Open("res://walk.wagh", handlers));
         foreach (string text in new[] { "main.luau", "lit.slang", "data.xml", "ui.rml", "ui.rcss" })

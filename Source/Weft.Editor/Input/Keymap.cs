@@ -113,7 +113,7 @@ public sealed class Keymap
         new("graph.redo", "Redo in the graph editor", KeyContext.Graph, [Chord("Ctrl+Y"), Chord("Ctrl+Shift+Z")]),
         new("graph.save", "Save the graph", KeyContext.Graph, [Chord("Ctrl+S")]),
         new("graph.duplicate", "Duplicate the selected nodes", KeyContext.Graph, [Chord("Ctrl+D")]),
-        new("graph.delete", "Delete the selected nodes and links", KeyContext.Graph, [Chord("Delete"), Chord("Backspace")]),
+        new("graph.delete", "Delete the selected nodes and links, or the keys of a curve", KeyContext.Graph, [Chord("Delete"), Chord("Backspace")]),
         new("selection.clear", "Clear the selection", KeyContext.Viewport, [Chord("Escape")]),
         new("view.frame", "Frame the selection", KeyContext.Viewport, [Chord("F")]),
         new("view.ortho", "Orthographic or perspective view", KeyContext.Viewport, [Chord("Numpad5"), Chord("5")]),

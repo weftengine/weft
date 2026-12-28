@@ -70,7 +70,7 @@ Available names: `linear`, plus `_in`, `_out`, and `_in_out` variants of `quad`,
 
 ### Curve assets as easing
 
-Pass a loaded [`.wcur` curve](../assets/formats.md#implemented-formats) to `ease` for custom shapes:
+Pass a loaded [`.wcur` curve](../editor/curves.md) to `ease` for custom shapes:
 
 ```lua
 local punch = assets:load_curve("res://packages/core/curves/punch.wcur")

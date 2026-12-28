@@ -92,6 +92,7 @@ public static unsafe partial class EditorApp
             _materialGraph.Draw(ctx);
             _animationGraph.Draw(ctx);
             _skeleton.Draw(ctx);
+            _curve.Draw(ctx);
             _engineObjects.Draw(ctx);
             if (_restoreFrames > 0 && --_restoreFrames == 0)
             {

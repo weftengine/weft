@@ -210,6 +210,7 @@ public static unsafe partial class EditorApp
         private readonly MaterialGraphPanel _materialGraph = new();
         private readonly AnimationGraphPanel _animationGraph = new();
         private readonly SkeletonPanel _skeleton = new();
+        private readonly CurvePanel _curve = new();
         private readonly EngineObjectsPanel _engineObjects = new();
         private readonly ViewportPanel _viewport;
         private readonly QuickSearchWindow _quickSearch;
@@ -406,6 +407,7 @@ public static unsafe partial class EditorApp
             _materialGraph.Close();
             _animationGraph.Close();
             _skeleton.Close();
+            _curve.Close();
         }
 
         private void OnOpened(EditorProject project)
@@ -441,6 +443,7 @@ public static unsafe partial class EditorApp
             _context.OpenMaterialGraph = path => RequestGraph(project, _materialGraph, path);   // like the ones above: for this project, not the first one of the run
             _context.OpenAnimationGraph = path => RequestGraph(project, _animationGraph, path);
             _context.OpenSkeleton = path => _skeleton.OpenSkeleton(project, path);
+            _context.OpenCurve = path => _curve.OpenCurve(project, path);
             _context.OpenScene = RequestScene;
             _context.OpenExternally = path => _ = SystemOpen.Open(path);
             project.SessionReplacing += () =>

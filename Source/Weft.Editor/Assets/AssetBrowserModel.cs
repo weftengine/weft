@@ -781,7 +781,7 @@ public sealed partial class AssetBrowserModel(EditorProject project)
     // ---- Opening ---------------------------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// What a double click does: a folder becomes the one shown, a scene is opened in the editor, a prefab is opened in prefab mode, a visual shader or an animation graph is opened in its graph editor, and a text
+    /// What a double click does: a folder becomes the one shown, a scene is opened in the editor, a prefab is opened in prefab mode, a visual shader, an animation graph, a skeleton or a curve is opened in its editor, and a text
     /// source (a script, a Slang shader, an XML, UI or style sheet file, a particle effect) is opened in the operating system's default application for it. A scene or prefab that does not open leaves the open one as it was and says why in
     /// <see cref="Notice"/>, as does a text source that is not a file on disk (one in a pack). Anything else does nothing.
     /// </summary>
@@ -817,6 +817,12 @@ public sealed partial class AssetBrowserModel(EditorProject project)
         {
             openSkeleton(path);
             return OpenOutcome.OpenedSkeleton;
+        }
+
+        if (entry.IsCurve && handlers?.OpenCurve is { } openCurve)
+        {
+            openCurve(path);
+            return OpenOutcome.OpenedCurve;
         }
 
         if (entry.IsTextSource && handlers?.OpenExternally is { } openExternally)

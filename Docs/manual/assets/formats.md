@@ -16,7 +16,7 @@ Engine-specific formats start with `w` (`.wscn`, `.wmdl`, `.wpak`, ...), except 
 | `.wmod` | Package or mod manifest (`mod.wmod`) | XML | [Packages](../packages/packages.md) |
 | `.wmat` | Material parameters and textures | XML (`WXMB` when cooked) | [Materials](../graphics/materials.md) |
 | `.wdat` | Typed data record | XML (`WXMB` when cooked) | [Definitions](defs.md) |
-| `.wcur` | Scalar animation curve | XML (`WXMB` when cooked) | — |
+| `.wcur` | Curve: a number that changes over time | XML (`WXMB` when cooked) | [Curves](../editor/curves.md) |
 | `.wloc` | Localization string table | XML (`WXMB` when cooked) | [Localization](localization.md) |
 | `.wfnt` | Font family and fallbacks | XML (`WXMB` when cooked) | [UI](../ui/index.md) |
 | `.wphy` | Physics material (friction, restitution, density) | XML (`WXMB` when cooked) | [Physics](../physics/physics.md) |

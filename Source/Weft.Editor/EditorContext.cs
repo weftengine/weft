@@ -142,6 +142,9 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
     /// <summary>Opens a <c>.wskl</c> skeleton in the Skeleton Editor.</summary>
     public Action<string>? OpenSkeleton { get; set; }
 
+    /// <summary>Opens a <c>.wcur</c> curve in the Curve Editor.</summary>
+    public Action<string>? OpenCurve { get; set; }
+
     /// <summary>Opens the file at a real path (not a virtual one) in the operating system's default application: what a double click on a script or a text source in the asset browser does. The editor sets it; tests set their own.</summary>
     public Action<string>? OpenExternally { get; set; }
 
@@ -149,7 +152,7 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
     public Action<string>? OpenScene { get; set; }
 
     /// <summary>The hooks above as the asset browser takes them (<see cref="Assets.AssetBrowserModel.Open"/>).</summary>
-    public Assets.OpenHandlers OpenHandlers => new(OpenMaterialGraph, OpenAnimationGraph, OpenExternally, OpenScene, OpenSkeleton);
+    public Assets.OpenHandlers OpenHandlers => new(OpenMaterialGraph, OpenAnimationGraph, OpenExternally, OpenScene, OpenSkeleton, OpenCurve);
 }
 
 /// <summary>Which gizmo the viewport draws and how it snaps.</summary>

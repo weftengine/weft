@@ -138,6 +138,9 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
     /// <summary>It is a skeleton document (<c>.wskl</c>), which opens in the skeleton editor.</summary>
     public bool IsSkeleton => Format is { } format && format == AssetFormats.Skeleton;
 
+    /// <summary>The row is a curve, which a double click opens in the Curve Editor.</summary>
+    public bool IsCurve => Format is { } format && format == AssetFormats.Curve;
+
     /// <summary>The row is a text source people write in an editor of their choice (a script, a Slang shader, an XML, UI or style sheet file, a particle effect, a terrain), which a double click opens in the system's default application for it.</summary>
     public bool IsTextSource => Format is { } format && s_textSources.Contains(format);
 
@@ -269,6 +272,9 @@ public enum OpenOutcome
     /// <summary>The skeleton editor opened a <c>.wskl</c>.</summary>
     OpenedSkeleton,
 
+    /// <summary>The curve is open in the Curve Editor.</summary>
+    OpenedCurve,
+
     /// <summary>The text source was handed to the operating system, which opens it in the application the user has for it.</summary>
     OpenedExternally,
 
@@ -288,7 +294,8 @@ public enum OpenOutcome
 /// <param name="OpenExternally">Opens the file at a real path in the operating system's default application.</param>
 /// <param name="OpenScene">Opens the scene at a virtual path in place of the one being edited, after the question about unsaved changes.</param>
 /// <param name="OpenSkeleton">Opens the skeleton at a virtual path in the Skeleton Editor.</param>
-public sealed record OpenHandlers(Action<string>? OpenVisualShader = null, Action<string>? OpenAnimationGraph = null, Action<string>? OpenExternally = null, Action<string>? OpenScene = null, Action<string>? OpenSkeleton = null);
+/// <param name="OpenCurve">Opens the curve at a virtual path in the Curve Editor.</param>
+public sealed record OpenHandlers(Action<string>? OpenVisualShader = null, Action<string>? OpenAnimationGraph = null, Action<string>? OpenExternally = null, Action<string>? OpenScene = null, Action<string>? OpenSkeleton = null, Action<string>? OpenCurve = null);
 
 /// <summary>A link of the path above the list: its label and the folder it goes to.</summary>
 /// <param name="Label">What the link says (<c>res://</c>, <c>models</c>).</param>

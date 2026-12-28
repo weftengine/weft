@@ -6,6 +6,7 @@ using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.DevTools;
 using Weft.Editor.Assets;
+using Weft.Editor.Curves;
 using Weft.Editor.Icons;
 using Weft.Editor.Inspector;
 using Weft.Editor.Preview;
@@ -33,6 +34,7 @@ public sealed unsafe class AssetInspectorPanel
     private ImportSettingsModel? _settings;
     private MaterialInspectorModel? _materialModel;
     private PhysicsMaterialInspectorModel? _physicsMaterialModel;
+    private CurveEditorModel? _curveModel;
 
     /// <summary>Draws the asset at <paramref name="path"/> into the window that is open (the inspector's).</summary>
     public void Draw(EditorContext ctx, string path)
@@ -148,6 +150,21 @@ public sealed unsafe class AssetInspectorPanel
 
             EditorFonts.Pop(btnBold);
             EditorTheme.PopAccentButton();
+            ImGui.PopTextWrapPos();
+            return;
+        }
+
+        if (AssetFormats.Curve.Matches(path))
+        {
+            if (_curveModel is null || !ReferenceEquals(_project, project) || _curveModel.Path != path)
+            {
+                _project = project;
+                _curveModel = new CurveEditorModel(project, path);
+            }
+
+            _curveModel.Update();
+            ImGui.PushTextWrapPos(0f);
+            DrawCurve(ctx, _curveModel);
             ImGui.PopTextWrapPos();
             return;
         }
@@ -305,6 +322,31 @@ public sealed unsafe class AssetInspectorPanel
     }
 
     // The picture of a model or a material in the middle of a dark band, and below it what there is to say when there is none.
+    private void DrawCurve(EditorContext ctx, CurveEditorModel model)
+    {
+        if (model.Curve is not { } curve)
+        {
+            _ui.ErrorText(model.LoadProblem ?? "The curve could not be read.");
+            return;
+        }
+
+        var size = new Vector2(Math.Max(64f, Gui.Available.X), Gui.Scaled(140f));
+        Vector2 at = Gui.CursorScreen;
+        ImGui.Dummy(Gui.V(size));
+
+        CurveCanvas.DrawSmall(ImGui.GetWindowDrawList(), curve, at, size);
+        EditorTheme.PushAccentButton();
+        bool btnBold = EditorFonts.PushBold();
+        if (IconUi.Button(ctx.Icons, IconId.OpenExternal, "Open in Curve Editor", new Vector2(-1f, Gui.Scaled(28f))))
+        {
+            ctx.OpenCurve?.Invoke(model.Path);
+        }
+
+        EditorFonts.Pop(btnBold);
+        EditorTheme.PopAccentButton();
+        CurveInspectorView.Describe(_ui, curve);
+    }
+
     private static void DrawThumbnail(ThumbnailService models, string path, ThumbnailKind kind, BrowserIcon icon, float width)
     {
         ThumbnailPicture picture = models.PictureOf(path, kind, icon);
