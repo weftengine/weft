@@ -576,7 +576,7 @@ public sealed partial class AssetBrowserModel
 
         foreach (Graphs.GraphEditorModel graph in _project.Graphs.Where(g => g.Dirty))
         {
-            documents.Add((graph.Path, XmlNode.Parse(graph.Document.ToXml(), graph.Path)));
+            documents.Add((graph.Path, XmlNode.Parse(graph.Root.ToXml(), graph.Path)));
         }
 
         return documents;

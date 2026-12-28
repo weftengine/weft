@@ -24,19 +24,34 @@ namespace Weft.Editor.Panels;
 public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation graph", "AnimationGraph", GraphKind.Animation, "Select a .wagh animation graph in the Asset Browser to edit it.")
 {
     /// <inheritdoc/>
-    internal override GraphEditorModel CreateModel(EditorProject project, string path) => new(project.Session.World.Files!, path, AnimationGraphRegistry.CreateNode);
+    internal override GraphEditorModel CreateModel(EditorProject project, string path) => new(project.Session.World.Files!, path, AnimationGraphRegistry.CreateNode, assets: project.Session.World.Assets);
 
     /// <inheritdoc/>
-    internal override GraphCanvasHooks CreateHooks() => new() { DrawNodeBody = DrawNodeBody };
+    internal override GraphCanvasHooks CreateHooks() => new() { DrawNodeBody = DrawNodeBody, Title = static node => node.Type == AnimationGraphRegistry.State ? GraphEditorModel.NameOf(node) : null };
 
     private const string ClipProperty = "clip";
 
     // What a person reads for the clip of a node: its name, or for one of another file the file's and its own (walk.glb#Walk).
     internal static string ClipText(GraphProperty clip) => VfsPath.IsVirtual(clip.Value) && AssetRef.TryParse(clip.Value, out AssetRef reference) ? AssetCatalog.NameOf(reference.HasPath ? reference.Path : clip.Value) : clip.Value;
 
-    // A line in the node that says what it plays or reads: the clip, the parameter.
-    private static void DrawNodeBody(ContentGraphNode node, float width)
+    // A line in the node that says what it plays or reads: the clip, the parameter. One with a graph has a button that opens it.
+    private void DrawNodeBody(ContentGraphNode node, float width)
     {
+        if (node.Inner is { } inner)
+        {
+            ImGui.Dummy(Gui.V(new Vector2(0f, 2f)));
+            string holds = node.Type == AnimationGraphRegistry.Machine
+                ? Plural.Of(inner.Nodes.Count(static n => n.Type == AnimationGraphRegistry.State), "state")
+                : string.Join(", ", inner.Nodes.Where(static n => n.Type != AnimationGraphRegistry.Output && n.Type != AnimationGraphRegistry.Clip).Select(GraphEditorModel.NameOf).DefaultIfEmpty("Graph").Take(2));
+            if (Gui.SmallButton($"{holds}...##open_{node.Id}"))
+            {
+                Canvas?.Enter(node.Id);
+            }
+
+            Gui.Tooltip("Open the graph inside (or double-click the node)");
+            return;
+        }
+
         GraphProperty? summary = node.FindProperty("clip") is { Value.Length: > 0 } clip ? clip : node.FindProperty("param") is { Value.Length: > 0 } param ? param : null;
         if (summary is null)
         {
@@ -97,6 +112,12 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
     /// <inheritdoc/>
     private protected override void DrawSidePanel(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas)
     {
+        if (canvas.SelectedTransition is >= 0 and var transition && transition < model.Document.Transitions.Count)
+        {
+            TransitionView.Draw(ctx, model, canvas, transition);
+            return;
+        }
+
         if (canvas.SelectedNode is { } id && model.Document.FindNode(id) is { } node)
         {
             AnimationNodeDef? def = AnimationGraphRegistry.Find(node.Type);
@@ -132,6 +153,11 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
                 Ui.Text("This node has no properties.");
             }
 
+            if (model.IsMachine)
+            {
+                TransitionView.DrawList(ctx, model, canvas, node.Id);
+            }
+
             return;
         }
 
@@ -147,12 +173,14 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
         Ui.Text(model.Path);
         ImGui.PopStyleColor(1);
         ImGui.Spacing();
-        Ui.Text($"{Plural.Of(model.Document.Nodes.Count, "node")}, {Plural.Of(model.Document.Links.Count, "link")}, {Plural.Of(model.Document.Groups.Count, "frame")}");
+        Ui.Text(SizeOf(model));
         Ui.Text(model.ReadOnly ? "Read-only (from a package or a mod)" : model.Dirty ? "Unsaved changes" : "Saved");
         ImGui.Spacing();
         ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
         ImGui.PushTextWrapPos(0f);
-        Ui.Text("Select a node to edit its properties. Right click, Space or Tab on the canvas adds a node; drag a link off a pin and let go on the canvas to add one that fits it.");
+        Ui.Text(model.IsMachine
+            ? "Select a state or a transition to edit it. Pull the dot on the right side of a state to another one for a transition, or to the empty canvas for a new state. The green arrow points at the state it starts in (right click a state to change it)."
+            : "Select a node to edit its properties. Right click, Space or Tab on the canvas adds a node; drag a link off a pin and let go on the canvas to add one that fits it.");
         ImGui.PopTextWrapPos();
         ImGui.PopStyleColor(1);
     }

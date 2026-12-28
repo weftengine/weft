@@ -113,7 +113,7 @@ public static class AnimationGraphRegistry
     public static IReadOnlyList<AnimationNodeDef> MachineNodes { get; } =
     [
         new(State, "State", "Flow", [], new Dictionary<string, string> { ["name"] = "State", ["clip"] = "", ["loop"] = "true", ["speed"] = "1", ["offset"] = "0", ["mirror"] = "false" }),
-        new(AnyState, "Any State", "Flow", [], EmptyProps),
+        new(AnyState, "Any State", "Any state", [], EmptyProps),
     ];
 
     private const string FirstState = "s1";

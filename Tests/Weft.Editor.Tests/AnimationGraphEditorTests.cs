@@ -1,0 +1,197 @@
+using System;
+using System.IO;
+using System.Linq;
+using Weft.Content.Animation;
+using Weft.Content.FileSystem;
+using Weft.Content.Graphs;
+using Weft.Core.Assets;
+using Weft.Editor.Graphs;
+using Xunit;
+
+namespace Weft.Editor.Tests;
+
+/// <summary>Editing the graphs inside the nodes of an animation graph, and the states and transitions of its state machines.</summary>
+public sealed class AnimationGraphEditorTests : IDisposable
+{
+    private readonly string _root = Directory.CreateTempSubdirectory("weft-animation-editor").FullName;
+    private readonly VirtualFileSystem _files = new();
+
+    public AnimationGraphEditorTests() => _files.Mount("res://", new DirectorySource(_root, writable: true));
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    private GraphEditorModel Open(GraphDocument document, string path = "res://hero.wagh")
+    {
+        _files.WriteAllText(path, document.ToXml());
+        return new GraphEditorModel(_files, path, AnimationGraphRegistry.CreateNode);
+    }
+
+    /// <summary>A new graph whose state machine, <paramref name="machine"/>, was entered.</summary>
+    private GraphEditorModel OpenMachine(out string machine)
+    {
+        GraphEditorModel model = Open(AnimationGraphRegistry.CreateDefaultGraph(AssetUid.New()));
+        machine = model.AddNode(AnimationGraphRegistry.Machine, 100f, 300f).Id;
+        Assert.True(model.LinkToNode(machine, "out", GraphPinDirection.Out, model.Document.Nodes.First(static n => n.Type == AnimationGraphRegistry.Output).Id));
+        Assert.False(model.IsMachine);
+        Assert.True(model.Enter(machine));
+        Assert.True(model.IsMachine);
+        return model;
+    }
+
+    [Fact]
+    public void AnEditInsideANodeIsOneOfTheFile()
+    {
+        GraphEditorModel model = OpenMachine(out string machine);
+        GraphNode first = Assert.Single(model.Document.Nodes);
+        Assert.Equal((first.Id, "State"), (model.StartState, GraphEditorModel.NameOf(first)));
+        GraphNode run = model.AddNode(AnimationGraphRegistry.State, 200f, 0f);
+        Assert.Equal("State 2", GraphEditorModel.NameOf(run));
+        model.SetProperty(run.Id, GraphProperty.Text("name", "Run"));
+        model.SetProperty(first.Id, GraphProperty.Text("clip", "Idle"));
+        Assert.True(model.SetPlays(run.Id, StatePlays.Graph));
+        Assert.True(model.Enter(run.Id));
+        Assert.False(model.IsMachine);
+        model.SetProperty("n1", GraphProperty.Text("clip", "Run"));
+        Assert.Equal(["", "State Machine", "Run"], model.Levels().Select(static level => level.Name));
+
+        Assert.True(model.Save(), model.SaveProblem);
+        GraphDocument saved = GraphDocument.Load(_files, model.Path);
+        Assert.Equal(model.Root.ToXml(), saved.ToXml());
+        Assert.Equal("Run", saved.FindNode(machine)!.Inner!.FindNode(run.Id)!.Inner!.FindNode("n1")!.FindProperty("clip")!.Value);
+        Assert.True(model.LastAnimationCompile!.Success, string.Join(" ", model.LastAnimationCompile.Diagnostics));
+
+        model.Reload();                                                   // what is read again is shown where it was
+        Assert.Equal([machine, run.Id], model.Level);
+        Assert.True(model.GoTo([]));
+        Assert.Same(model.Root, model.Document);
+        Assert.False(model.Enter("n1"));                                  // a clip has no graph
+        Assert.False(model.GoTo([machine, "nothing"]));
+        Assert.Equal([machine], model.Level);
+    }
+
+    [Fact]
+    public void AnUndoneEditIsShownWhereItWasMade()
+    {
+        GraphEditorModel model = OpenMachine(out string machine);
+        GraphNode state = model.AddNode(AnimationGraphRegistry.State, 200f, 0f);
+        model.GoTo([]);
+        model.SetProperty(machine, GraphProperty.Text("default", state.Id));
+        Assert.True(model.Undo());
+        Assert.Empty(model.Level);
+        Assert.True(model.Undo());
+        Assert.Equal([machine], model.Level);
+        Assert.Null(model.Document.FindNode(state.Id));
+        Assert.True(model.Undo());                                        // its link, and the machine itself
+        Assert.True(model.Undo());
+        Assert.Empty(model.Level);
+        Assert.Null(model.Document.FindNode(machine));
+        Assert.True(model.Redo());
+        Assert.True(model.Redo());
+        Assert.True(model.Redo());
+        Assert.Equal([machine], model.Level);
+        Assert.NotNull(model.Document.FindNode(state.Id));
+    }
+
+    [Fact]
+    public void ANodeThatIsEnteredAndIsGoneInTheFileIsLeft()
+    {
+        GraphEditorModel model = OpenMachine(out _);
+        Assert.True(model.Save());
+        _files.WriteAllText(model.Path, AnimationGraphRegistry.CreateDefaultGraph(AssetUid.New()).ToXml());
+        Assert.True(model.FollowDisk());
+        Assert.Empty(model.Level);
+        Assert.Same(model.Root, model.Document);
+    }
+
+    [Fact]
+    public void TransitionsAreAddedOrderedAndGoWithTheirStates()
+    {
+        GraphEditorModel model = OpenMachine(out _);
+        string idle = model.Document.Nodes[0].Id;
+        string walk = model.AddNode(AnimationGraphRegistry.State, 200f, 0f).Id;
+        string any = model.AddNode(AnimationGraphRegistry.AnyState, 0f, 200f).Id;
+        Assert.Equal(0, model.AddTransition(idle, walk));
+        Assert.Equal(1, model.AddTransition(any, idle));
+        Assert.Equal(-1, model.AddTransition(idle, any));                 // nothing goes to any state
+        Assert.Equal(-1, model.AddTransition(idle, "nothing"));
+        Assert.Equal(2, model.AddStateAfter(idle, 400f, 0f));
+        string run = model.Document.Transitions[2].To;
+        Assert.Equal("State 3", GraphEditorModel.NameOf(model.Document.FindNode(run)!));
+
+        Assert.True(model.SetTransition(0, model.Document.Transitions[0] with { Conditions = [new GraphCondition("speed", TransitionCompare.Greater, "0.1")] }));
+        Assert.False(model.SetTransition(0, model.Document.Transitions[0] with { Conditions = [new GraphCondition("speed", TransitionCompare.Greater, "0.1")] }));
+        Assert.True(model.SetTransition(0, model.Document.Transitions[0] with { Duration = 0.3f }, merge: true));
+        Assert.True(model.SetTransition(0, model.Document.Transitions[0] with { Duration = 0.4f }, merge: true));
+        Assert.True(model.Undo());
+        Assert.Equal(GraphTransition.DefaultDuration, model.Document.Transitions[0].Duration);
+        Assert.True(model.Redo());
+
+        Assert.Equal([0, 2], model.TransitionsFrom(idle));
+        Assert.Equal(-1, model.MoveTransition(0, -1));
+        Assert.Equal(2, model.MoveTransition(0, 1));                      // tried after the one to the third state: any state's stays where it is
+        Assert.Equal([(idle, run), (any, idle), (idle, walk)], model.Document.Transitions.Select(static t => (t.From, t.To)));
+
+        Assert.True(model.RemoveNode(run));
+        Assert.Equal([(any, idle), (idle, walk)], model.Document.Transitions.Select(static t => (t.From, t.To)));
+        Assert.True(model.RemoveTransition(0));
+        Assert.Equal((idle, walk), (model.Document.Transitions[0].From, model.Document.Transitions[0].To));
+        Assert.True(model.Save(), model.SaveProblem);
+    }
+
+    [Fact]
+    public void AMachineStartsInAStateThatItHas()
+    {
+        GraphEditorModel model = OpenMachine(out string machine);
+        string first = model.Document.Nodes[0].Id;
+        string any = model.AddNode(AnimationGraphRegistry.AnyState, 0f, 200f).Id, second = model.AddNode(AnimationGraphRegistry.State, 200f, 0f).Id;
+        Assert.False(model.SetStartState(any));
+        Assert.True(model.SetStartState(second));
+        Assert.Equal(second, model.StartState);
+        Assert.True(model.RemoveNode(second));
+        Assert.Equal((first, first), (model.StartState, model.Root.FindNode(machine)!.FindProperty("default")!.Value));
+        Assert.True(model.Undo());
+        Assert.Equal(second, model.StartState);
+        Assert.True(model.Remove([first, second], []));
+        Assert.Null(model.StartState);
+        Assert.Equal(model.AddNode(AnimationGraphRegistry.State, 0f, 0f).Id, model.StartState);
+        Assert.False(model.LastAnimationCompile!.Success);                // it has no clip, and that is all that is wrong
+        Assert.Single(model.LastAnimationCompile.Problems);
+    }
+
+    [Fact]
+    public void AStateKeepsItsClipWhenItGetsAGraphAndGivesItBack()
+    {
+        GraphEditorModel model = OpenMachine(out _);
+        string state = model.Document.Nodes[0].Id;
+        model.SetProperty(state, GraphProperty.Text("clip", "Walk"));
+        model.SetProperty(state, GraphProperty.Text("mirror", "true"));
+        model.SetProperty(state, GraphProperty.Text("speed", "2"));
+        Assert.True(model.SetEvents(state, [new GraphEvent("Go", GraphEventMoment.Enter), new GraphEvent("Step", GraphEventMoment.Time, 0.3f)]));
+        Assert.True(model.LastAnimationCompile!.Success, string.Join(" ", model.LastAnimationCompile.Diagnostics));
+
+        Assert.True(model.SetPlays(state, StatePlays.Graph));
+        GraphNode with = model.Document.FindNode(state)!;
+        GraphNode clip = with.Inner!.Nodes.First(static n => n.Type == AnimationGraphRegistry.Clip);
+        Assert.Equal(("Walk", "true", "1", "2"), (clip.FindProperty("clip")!.Value, clip.FindProperty("mirror")!.Value, clip.FindProperty("speed")!.Value, with.FindProperty("speed")!.Value));
+        Assert.Equal(("Go", "Step"), (Assert.Single(with.Events).Name, Assert.Single(clip.Events).Name));
+        Assert.True(model.LastAnimationCompile!.Success, string.Join(" ", model.LastAnimationCompile.Diagnostics));
+
+        GraphNode copy = model.DuplicateNode(state, 40f, 40f)!;
+        Assert.Equal(("State 2", 2), (GraphEditorModel.NameOf(copy), copy.Inner!.Nodes.Count));
+        Assert.True(model.SetPlays(state, StatePlays.Clip));
+        GraphNode without = model.Document.FindNode(state)!;
+        Assert.Null(without.Inner);
+        Assert.Equal(("Walk", 2), (without.FindProperty("clip")!.Value, without.Events.Count));
+    }
+
+    [Fact]
+    public void AGraphIsCompiledWithTheOnesItUses()
+    {
+        _files.WriteAllText("res://legs.wagh", AnimationGraphRegistry.CreateDefaultGraph(AssetUid.New()).ToXml());
+        GraphNode use = AnimationGraphRegistry.CreateNode("u", AnimationGraphRegistry.Use, 0f, 0f) with { Properties = [GraphProperty.Text("graph", "res://legs.wagh")] };
+        GraphEditorModel model = Open(AnimationGraphRegistry.CreateDefaultGraph(AssetUid.New()) with { Nodes = [use, AnimationGraphRegistry.CreateNode("o", AnimationGraphRegistry.Output, 0f, 0f)], Links = [new GraphLink("u", "out", "o", "in")] });
+        Assert.True(model.LastAnimationCompile!.Success, string.Join(" ", model.LastAnimationCompile.Diagnostics));
+        model.SetProperty("u", GraphProperty.Text("graph", "res://hero.wagh"));
+        Assert.Contains("uses itself", Assert.Single(model.LastAnimationCompile!.Problems).Message, StringComparison.Ordinal);
+    }
+}

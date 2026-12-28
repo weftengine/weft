@@ -7,39 +7,47 @@ using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Graphs;
 using Weft.Content.Materials;
+using Weft.Core.Assets;
 using Weft.Editor.Editing;
 
 namespace Weft.Editor.Graphs;
 
 /// <summary>
 /// Reusable, undoable editing model for any <see cref="GraphDocument"/> asset (a <c>.vshd</c> visual shader or a <c>.wagh</c> animation graph).
+/// A node of an animation graph may hold a graph of its own: the edits are made in the one that is entered (<see cref="Document"/>, <see cref="Enter"/>), and the file, the undo history and the compiler have the whole (<see cref="Root"/>).
 /// No ImGui dependency; drives <see cref="MaterialGraphCompiler"/> automatically for visual shaders and <see cref="AnimationGraphCompiler"/> for animation graphs.
 /// </summary>
-public sealed class GraphEditorModel
+public sealed partial class GraphEditorModel
 {
     private readonly VirtualFileSystem _files;
+    private readonly OpenAnimationGraph _open;
     private readonly DiskCopy _disk = new();
     private readonly Func<string, string, float, float, GraphNode> _nodeFactory;
-    private readonly Stack<GraphDocument> _undo = new();
-    private readonly Stack<GraphDocument> _redo = new();
+    private readonly Stack<Step> _undo = new();
+    private readonly Stack<Step> _redo = new();
     private int _nextId = 1;
     private string? _gesture;
+
+    /// <summary>The file as it was before an edit, and the level the edit was made in.</summary>
+    private readonly record struct Step(GraphDocument Root, IReadOnlyList<string> Level);
 
     /// <summary>Creates an editing model for the graph file at <paramref name="path"/>: its extension says which format it is.</summary>
     public GraphEditorModel(
         VirtualFileSystem files,
         string path,
         Func<string, string, float, float, GraphNode>? nodeFactory = null,
-        bool disallowCycles = true)
+        bool disallowCycles = true,
+        AssetDatabase? assets = null)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(path);
         _files = files;
+        _open = AnimationGraphCompiler.From(files, assets);
         Path = VfsPath.Normalize(path);
         _nodeFactory = nodeFactory ?? MaterialGraphRegistry.CreateNode;
         DisallowCycles = disallowCycles;
         ReadOnly = !Path.StartsWith("res://", StringComparison.OrdinalIgnoreCase);
-        Document = Empty(Path);
+        Root = Document = Empty(Path);
         Reload();
     }
 
@@ -73,7 +81,10 @@ public sealed class GraphEditorModel
     /// </summary>
     public bool ChangedOnDisk { get; private set; }
 
-    /// <summary>The current graph document.</summary>
+    /// <summary>The whole file.</summary>
+    public GraphDocument Root { get; private set; }
+
+    /// <summary>The graph that is edited: the file's own, or the one inside the node that was entered (<see cref="Level"/>).</summary>
     public GraphDocument Document { get; private set; }
 
     /// <summary>The most recent compile result for a visual shader (null for another format).</summary>
@@ -95,13 +106,13 @@ public sealed class GraphEditorModel
         Dirty = false;
         try
         {
-            Document = GraphDocument.Load(_files, Path);
+            Show(GraphDocument.Load(_files, Path), Level);
             _nextId = Document.Nodes.Count + 1;
             Compile();
         }
         catch (Exception e) when (e is ContentException or IOException or VfsException or UnauthorizedAccessException)
         {
-            Document = Empty(Path);
+            Show(Empty(Path), []);
             LoadProblem = e.Message;
             LastCompile = null;
         }
@@ -130,13 +141,13 @@ public sealed class GraphEditorModel
     /// <summary>Adds a new node of <paramref name="type"/> at (<paramref name="x"/>, <paramref name="y"/>).</summary>
     public GraphNode AddNode(string type, float x, float y)
     {
-        GraphNode node = _nodeFactory(NewNodeId(), type, x, y);
-        PushMutation(Clone(Document, nodes: [.. Document.Nodes, node]));
+        GraphNode node = NewNode(type, x, y);
+        PushMutation(Document with { Nodes = [.. Document.Nodes, node] });
         return node;
     }
 
     /// <summary>
-    /// Adds a copy of each node of <paramref name="nodeIds"/> (its type and properties, not its links), moved by (<paramref name="offsetX"/>, <paramref name="offsetY"/>), as one undo step.
+    /// Adds a copy of each node of <paramref name="nodeIds"/> (its type, properties and events and the graph inside it, not its links and transitions), moved by (<paramref name="offsetX"/>, <paramref name="offsetY"/>), as one undo step.
     /// Ids that name no node are skipped; with none left (or when the graph is read-only) nothing is changed.
     /// </summary>
     /// <returns>The new nodes, in the order of <paramref name="nodeIds"/>.</returns>
@@ -149,13 +160,13 @@ public sealed class GraphEditorModel
             if (Document.FindNode(id) is { } source)
             {
                 GraphNode copy = _nodeFactory(NewNodeId(), source.Type, source.X + offsetX, source.Y + offsetY);
-                copies.Add(copy with { Properties = [.. source.Properties] });
+                copies.Add(NamedApart(copy with { Properties = source.Properties, Events = source.Events, Inner = source.Inner }, copies));
             }
         }
 
         if (copies.Count > 0)
         {
-            PushMutation(Clone(Document, nodes: [.. Document.Nodes, .. copies]));
+            PushMutation(Document with { Nodes = [.. Document.Nodes, .. copies] });
         }
 
         return copies;
@@ -165,11 +176,11 @@ public sealed class GraphEditorModel
     public GraphNode? DuplicateNode(string nodeId, float offsetX, float offsetY) =>
         DuplicateNodes([nodeId], offsetX, offsetY) is [{ } copy] ? copy : null;
 
-    /// <summary>Removes <paramref name="nodeId"/> and any links connected to it.</summary>
+    /// <summary>Removes <paramref name="nodeId"/> and the links and transitions connected to it.</summary>
     public bool RemoveNode(string nodeId) => Remove([nodeId], []);
 
     /// <summary>
-    /// Removes <paramref name="nodeIds"/> with the links connected to them and <paramref name="links"/>, as one undo step. Ids and links that are not in the graph are skipped.
+    /// Removes <paramref name="nodeIds"/> with the links and transitions connected to them and <paramref name="links"/>, as one undo step. Ids and links that are not in the graph are skipped.
     /// </summary>
     /// <returns>True when something was removed.</returns>
     public bool Remove(IReadOnlyCollection<string> nodeIds, IReadOnlyCollection<GraphLink> links)
@@ -201,7 +212,10 @@ public sealed class GraphEditorModel
             return false;
         }
 
-        PushMutation(Clone(Document, nodes: nodes, links: kept));
+        var transitions = new List<GraphTransition>(Document.Transitions);
+        transitions.RemoveAll(t => doomed.Contains(t.From) || doomed.Contains(t.To));
+        GraphDocument next = Document with { Nodes = nodes, Links = kept, Transitions = transitions };
+        PushRoot(Replace(Root, Level, 0, next, owner => StartingInOneOf(owner, next)));
         return true;
     }
 
@@ -234,7 +248,7 @@ public sealed class GraphEditorModel
             return false;
         }
 
-        PushMutation(Clone(Document, nodes: nodes));
+        PushMutation(Document with { Nodes = nodes });
         return true;
     }
 
@@ -268,8 +282,8 @@ public sealed class GraphEditorModel
             return ReadOnly ? null : AddNode(type, x, y);
         }
 
-        GraphNode node = _nodeFactory(NewNodeId(), type, x, y);
-        GraphDocument withNode = Clone(Document, nodes: [.. Document.Nodes, node]);
+        GraphNode node = NewNode(type, x, y);
+        GraphDocument withNode = Document with { Nodes = [.. Document.Nodes, node] };
         GraphDocument next = withNode;
         if (GraphLinking.FirstCompatiblePin(withNode, node, anchor) is { } pin)
         {
@@ -345,7 +359,7 @@ public sealed class GraphEditorModel
         }
 
         links.Add(new GraphLink(fromNode, fromPin, toNode, toPin));
-        GraphDocument candidate = Clone(document, links: links);
+        GraphDocument candidate = document with { Links = links };
         if (DisallowCycles && candidate.HasCycle())
         {
             error = "Link would create a cycle.";
@@ -364,7 +378,7 @@ public sealed class GraphEditorModel
             return false;
         }
 
-        PushMutation(Clone(Document, links: links));
+        PushMutation(Document with { Links = links });
         return true;
     }
 
@@ -393,7 +407,7 @@ public sealed class GraphEditorModel
         }
 
         nodes[idx] = nodes[idx] with { Properties = props };
-        PushMutation(Clone(Document, nodes: nodes), merge ? $"property:{nodeId}:{property.Name}" : null);
+        PushMutation(Document with { Nodes = nodes }, merge ? $"property:{nodeId}:{property.Name}" : null);
     }
 
     /// <summary>Ends the gesture that <see cref="SetProperty"/> merged edits into: the next edit is a new undo step. The editor calls it once no widget is being dragged or typed into.</summary>
@@ -421,7 +435,7 @@ public sealed class GraphEditorModel
         }
 
         nodes[idx] = nodes[idx] with { Properties = props };
-        PushMutation(Clone(Document, nodes: nodes));
+        PushMutation(Document with { Nodes = nodes });
     }
 
     /// <summary>The padding, in graph units, around the nodes that <see cref="FrameNodes"/> frames.</summary>
@@ -454,7 +468,7 @@ public sealed class GraphEditorModel
             return -1;
         }
 
-        PushMutation(Clone(Document, groups: [.. Document.Groups, group]));
+        PushMutation(Document with { Groups = [.. Document.Groups, group] });
         return Document.Groups.Count - 1;
     }
 
@@ -495,7 +509,7 @@ public sealed class GraphEditorModel
         }
 
         var groups = new List<GraphGroup>(Document.Groups) { [index] = group };
-        PushMutation(Clone(Document, groups: groups));
+        PushMutation(Document with { Groups = groups });
         return true;
     }
 
@@ -520,7 +534,7 @@ public sealed class GraphEditorModel
             nodes.Add(moving.Contains(node.Id) ? node with { X = node.X + dx, Y = node.Y + dy } : node);
         }
 
-        PushMutation(Clone(Document, nodes: nodes, groups: groups));
+        PushMutation(Document with { Nodes = nodes, Groups = groups });
         return true;
     }
 
@@ -534,11 +548,11 @@ public sealed class GraphEditorModel
 
         var groups = new List<GraphGroup>(Document.Groups);
         groups.RemoveAt(index);
-        PushMutation(Clone(Document, groups: groups));
+        PushMutation(Document with { Groups = groups });
         return true;
     }
 
-    /// <summary>Reverts the last edit.</summary>
+    /// <summary>Reverts the last edit, and enters the graph it was made in.</summary>
     public bool Undo()
     {
         if (_undo.Count == 0)
@@ -547,14 +561,15 @@ public sealed class GraphEditorModel
         }
 
         _gesture = null;
-        _redo.Push(Document);
-        Document = _undo.Pop();
+        Step step = _undo.Pop();
+        _redo.Push(new Step(Root, step.Level));
+        Show(step.Root, step.Level);
         Dirty = true;
         Compile();
         return true;
     }
 
-    /// <summary>Re-applies the last undone edit.</summary>
+    /// <summary>Re-applies the last undone edit, and enters the graph it was made in.</summary>
     public bool Redo()
     {
         if (_redo.Count == 0)
@@ -563,8 +578,9 @@ public sealed class GraphEditorModel
         }
 
         _gesture = null;
-        _undo.Push(Document);
-        Document = _redo.Pop();
+        Step step = _redo.Pop();
+        _undo.Push(new Step(Root, step.Level));
+        Show(step.Root, step.Level);
         Dirty = true;
         Compile();
         return true;
@@ -573,11 +589,11 @@ public sealed class GraphEditorModel
     /// <summary>Compiles the current document: a visual shader to Slang, an animation graph to its runtime form.</summary>
     public void Compile()
     {
-        LastCompile = Document.Format == AssetFormats.VisualShader
-            ? MaterialGraphCompiler.Compile(Document)
+        LastCompile = Root.Format == AssetFormats.VisualShader
+            ? MaterialGraphCompiler.Compile(Root)
             : null;
-        LastAnimationCompile = Document.Format == AssetFormats.AnimationGraph
-            ? AnimationGraphCompiler.Compile(Document)
+        LastAnimationCompile = Root.Format == AssetFormats.AnimationGraph
+            ? AnimationGraphCompiler.Compile(Root, _open, Path)
             : null;
     }
 
@@ -604,7 +620,7 @@ public sealed class GraphEditorModel
 
         try
         {
-            _disk.Write(_files, Path, Document.ToXml());
+            _disk.Write(_files, Path, Root.ToXml());
             Compile();
             Dirty = false;
             return true;
@@ -636,7 +652,9 @@ public sealed class GraphEditorModel
     }
 
     // A mutation with a gesture key that is the key of the last one, and no other edit in between, replaces the document the last one made instead of adding a step: a drag over a number is one step.
-    private void PushMutation(GraphDocument next, string? gesture = null)
+    private void PushMutation(GraphDocument next, string? gesture = null) => PushRoot(Replace(Root, Level, 0, next), gesture);
+
+    private void PushRoot(GraphDocument root, string? gesture = null)
     {
         if (ReadOnly)
         {
@@ -647,28 +665,12 @@ public sealed class GraphEditorModel
         _gesture = gesture;
         if (!joins)
         {
-            _undo.Push(Document);
+            _undo.Push(new Step(Root, Level));
         }
 
         _redo.Clear();
-        Document = next;
+        Show(root, Level);
         Dirty = true;
         Compile();
     }
-
-    private static GraphDocument Clone(
-        GraphDocument doc,
-        IReadOnlyList<GraphNode>? nodes = null,
-        IReadOnlyList<GraphLink>? links = null,
-        IReadOnlyList<GraphGroup>? groups = null) =>
-        new()
-        {
-            Uid = doc.Uid,
-            Format = doc.Format,
-            InputLinks = doc.InputLinks,
-            Nodes = nodes ?? doc.Nodes,
-            Links = links ?? doc.Links,
-            Comments = doc.Comments,
-            Groups = groups ?? doc.Groups,
-        };
 }

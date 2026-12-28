@@ -27,6 +27,9 @@ internal sealed class GraphCanvasHooks
 
     /// <summary>Draws the node's own properties under its pins, in the width it is given.</summary>
     public Action<ContentGraphNode, float>? DrawNodeBody { get; init; }
+
+    /// <summary>What the header of a node says, when it is not the name of its type (null).</summary>
+    public Func<ContentGraphNode, string?>? Title { get; init; }
 }
 
 /// <summary>
@@ -34,7 +37,7 @@ internal sealed class GraphCanvasHooks
 /// coloured by the type they carry, the menu that adds a node (also what a link dropped on the empty canvas opens), the menu of a node and of a frame, and selection. Every change goes through the
 /// <see cref="GraphEditorModel"/>, one undo step for each thing the author does.
 /// </summary>
-internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks) : IDisposable
+internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks) : IDisposable
 {
     private const int PinsPerNode = 64;          // a node has at most GraphDocument.MaxPinsPerNode pins: pin number n of node number k is attribute k * 64 + n
     private const string AddPopup = "##graph_add_node";
@@ -49,6 +52,7 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
     private int _nextNodeId = 1;
     private bool _placeAll;
     private string? _pendingSelect;
+    private bool _isCentered;
 
     private Vector2 _origin;
     private Vector2 _panning;
@@ -132,6 +136,7 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
 
         AnodesEditor* previousEditor = Enter();
         KeepSelection(model);
+        CenterOnce(model);
         var linkedIn = new HashSet<(string Node, string Pin)>();
         var linkedOut = new HashSet<(string Node, string Pin)>();
         foreach (ContentGraphLink link in model.Document.Links)
@@ -148,7 +153,18 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
         Nodes.GetPanning(&panX, &panY);
         _panning = new Vector2(panX, panY);
         DrawGrid();
+        Dictionary<string, CanvasRect> states = [];
+        if (model.IsMachine)
+        {
+            states = Places(model);
+            HandleTransitions(model, states); // before the frames: the pointer is over an arrow, not over the frame behind it
+        }
+
         DrawFrames(ctx, model);
+        if (model.IsMachine)
+        {
+            DrawTransitions(model, states);
+        }
 
         foreach (ContentGraphNode node in model.Document.Nodes)
         {
@@ -194,10 +210,16 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
 
         UpdateSelection();
         HandleLinks(model);
+        if (model.IsMachine)
+        {
+            FinishTransitions(model, states);
+        }
+
         HandleOpeningMenus(model);
         DrawAddPopup(ctx, model);
-        DrawNodeMenu(model);
+        DrawNodeMenu(ctx, model);
         DrawFrameMenu(model);
+        DrawTransitionMenu(ctx, model);
         DrawPinTooltip(model);
 
         // The canvas moves a dragged node itself; the model hears of it once, when the button is released.
@@ -219,7 +241,17 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
         }
 
         Nodes.EditorSet(previousEditor);
+        if (_entered is { } entered)
+        {
+            _entered = null;
+            _ = model.Enter(entered); // after everything that is of this graph
+        }
     }
+
+    private string? _entered;
+
+    /// <summary>Goes into the graph inside <paramref name="nodeId"/> once the canvas has been drawn: a node may ask for it while it is.</summary>
+    public void Enter(string nodeId) => _entered = nodeId;
 
     /// <summary>Duplicates <paramref name="nodeIds"/> (the surface output is not copied: a graph has one of each unique node) as one undo step, a little down and to the right.</summary>
     public void Duplicate(GraphEditorModel model, IEnumerable<string> nodeIds)
@@ -231,9 +263,16 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
         }
     }
 
-    /// <summary>Deletes the selected links and nodes in one undo step.</summary>
+    /// <summary>Deletes the selected links and nodes, or the selected transition, in one undo step.</summary>
     public void DeleteSelection(GraphEditorModel model)
     {
+        if (_transition >= 0)
+        {
+            _ = model.RemoveTransition(_transition);
+            _transition = -1;
+            return;
+        }
+
         AnodesEditor* previous = Enter();
         var links = new List<ContentGraphLink>();
         int linkCount = Nodes.NumSelectedLinks();
@@ -285,6 +324,32 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
         float height = 0;
         Nodes.GetNodeDimensions(nid, &width, &height);
         return width > 0 && height > 0 ? (width, height) : null;
+    }
+
+    // The graph is in the middle of the window when it is first seen (or begins in its corner, when it is larger): the nodes have a size once they were drawn.
+    private void CenterOnce(GraphEditorModel model)
+    {
+        if (_isCentered || model.Document.Nodes.Count == 0)
+        {
+            return;
+        }
+
+        var min = new Vector2(float.MaxValue);
+        var max = new Vector2(float.MinValue);
+        foreach (ContentGraphNode node in model.Document.Nodes)
+        {
+            if (DrawnSize(node.Id) is not { } size)
+            {
+                return;
+            }
+
+            min = Vector2.Min(min, new Vector2(node.X, node.Y));
+            max = Vector2.Max(max, new Vector2(node.X + size.Width, node.Y + size.Height));
+        }
+
+        _isCentered = true;
+        Vector2 pan = Vector2.Max((_canvasSize - (max - min)) * 0.5f, new Vector2(48f)) - min;
+        Nodes.EditorResetPanning(MathF.Round(pan.X), MathF.Round(pan.Y));
     }
 
     // ---- The grid and the frames --------------------------------------------------------------------------------------------------------
@@ -433,7 +498,7 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
         int nid = _nodeIds[node.Id];
         GraphNodeKind? nodeKind = kind.Find(node.Type);
         GraphCategoryStyle style = GraphStyle.Category(nodeKind?.Category ?? "");
-        string title = nodeKind?.Title ?? node.Type;
+        string title = hooks.Title?.Invoke(node) ?? nodeKind?.Title ?? node.Type;
         bool selected = _selected.Contains(node.Id);
 
         var ins = new List<(ContentGraphPin Pin, int Index)>();
@@ -481,6 +546,11 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
         Ui.Text(title);
         ImGui.PopStyleColor(1);
         Nodes.EndNodeTitleBar();
+
+        if (rows == 0)
+        {
+            ImGui.Dummy(Gui.V(new Vector2(width, 2f))); // no pins (a state): it has a width all the same
+        }
 
         ImGui.PushStyleColorU32(ImGuiCol.Text, GraphStyle.PinText);
         for (int r = 0; r < rows; r++)
@@ -614,6 +684,13 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
             Nodes.ClearLinkSelection();
             Nodes.SelectNode(pendingId);
             _pendingSelect = null;
+            _transition = -1;
+        }
+
+        if (_clearNodes)
+        {
+            Nodes.ClearNodeSelection();
+            _clearNodes = false;
         }
 
         _selected.Clear();
@@ -633,6 +710,8 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
                     _selected.Add(id);
                 }
             }
+
+            _transition = -1; // one or the other
         }
     }
 
@@ -711,7 +790,11 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
             return;
         }
 
-        if (Gui.MouseClicked(ImGuiMouseButton.Right))
+        if (ImGui.IsMouseDoubleClickedNil(ImGuiMouseButton.Left) && NodeAt(model, mouse) is { } opened)
+        {
+            _entered = opened;
+        }
+        else if (Gui.MouseClicked(ImGuiMouseButton.Right) && _pullingFrom is null && _hoveredTransition < 0)
         {
             if (NodeAt(model, mouse) is { } node && !_openFrameMenu)
             {
@@ -870,7 +953,7 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
         ImGui.EndPopup();
     }
 
-    private void DrawNodeMenu(GraphEditorModel model)
+    private void DrawNodeMenu(EditorContext ctx, GraphEditorModel model)
     {
         if (_openNodeMenu)
         {
@@ -885,6 +968,16 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
 
         if (_contextNode is { } nodeId && model.Document.FindNode(nodeId) is { } node)
         {
+            if (node.Inner is not null && IconUi.MenuItem(ctx.Icons, IconId.FolderOpen, "Open"))
+            {
+                _entered = nodeId;
+            }
+
+            if (model.IsMachine)
+            {
+                DrawStateItems(ctx, model, node);
+            }
+
             if (kind.Find(node.Type) is not { Unique: true } && Gui.MenuItem("Duplicate"))
             {
                 Duplicate(model, _selected.Contains(nodeId) ? _selected : [nodeId]);

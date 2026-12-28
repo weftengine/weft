@@ -24,7 +24,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
 
     private GraphEditorModel? _model;
     private EditorProject? _project;
-    private GraphCanvas? _canvas;
+    private readonly Dictionary<string, GraphCanvas> _canvases = new(StringComparer.Ordinal); // one for each graph that was entered: each keeps its view and its selection
     private int _seenAssets;
     private readonly DocumentWindow _window = new(id);
     private float _sideWidth = 320f;
@@ -42,7 +42,37 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
     internal GraphEditorModel? Model => _model;
 
     /// <summary>The canvas, or null while no graph is open.</summary>
-    internal GraphCanvas? Canvas => _canvas;
+    internal GraphCanvas? Canvas => _model is { } model ? CanvasOf(model) : null;
+
+    // The canvas of the graph that is edited.
+    private GraphCanvas CanvasOf(GraphEditorModel model)
+    {
+        string level = string.Join('/', model.Level);
+        if (!_canvases.TryGetValue(level, out GraphCanvas? canvas))
+        {
+            _canvases[level] = canvas = new GraphCanvas(model.IsMachine ? GraphKind.Machine : Kind, CreateHooks());
+        }
+
+        return canvas;
+    }
+
+    private void DisposeCanvases()
+    {
+        foreach (GraphCanvas canvas in _canvases.Values)
+        {
+            canvas.Dispose();
+        }
+
+        _canvases.Clear();
+    }
+
+    private void PlaceAll()
+    {
+        foreach (GraphCanvas canvas in _canvases.Values)
+        {
+            canvas.PlaceAll();
+        }
+    }
 
     /// <summary>The context of the frame being drawn (for the hooks the canvas calls).</summary>
     internal EditorContext? Ctx { get; private set; }
@@ -63,8 +93,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
     /// <summary>Closes the graph and frees what the canvas holds: for when the project goes away.</summary>
     public virtual void Close()
     {
-        _canvas?.Dispose();
-        _canvas = null;
+        DisposeCanvases();
         SetModel(null, null);
         Open = false;
     }
@@ -103,9 +132,8 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
             return;
         }
 
-        _canvas?.Dispose();
+        DisposeCanvases();
         SetModel(project, CreateModel(project, path));
-        _canvas = new GraphCanvas(Kind, CreateHooks());
         _showCode = false;
         _codeText = null;
         _window.Dock();
@@ -159,7 +187,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
             _seenAssets = ctx.Project.AssetsVersion;
             if (model.FollowDisk())
             {
-                _canvas?.PlaceAll();
+                PlaceAll();
             }
         }
 
@@ -173,7 +201,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
             return;
         }
 
-        if (model is null || _canvas is null)
+        if (model is null)
         {
             Ui.Text(emptyText);
             Ui.End();
@@ -188,18 +216,21 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
             if (Gui.Button("Reload"))
             {
                 model.Reload();
-                _canvas.PlaceAll();
+                PlaceAll();
             }
 
             Ui.End();
             return;
         }
 
-        DrawToolbar(ctx, model, _canvas);
+        GraphCanvas canvas = CanvasOf(model);
+        DrawToolbar(ctx, model, canvas);
         Ui.Separator();
-        DrawBody(ctx, model, _canvas);
-        DrawStatus(ctx, model, _canvas);
-        HandleShortcuts(ctx, model, _canvas);
+        DrawLevels(model);
+        canvas = CanvasOf(model);
+        DrawBody(ctx, model, canvas);
+        DrawStatus(ctx, model, canvas);
+        HandleShortcuts(ctx, model, canvas);
         if (!ImGui.IsAnyItemActive())
         {
             model.EndGesture();   // no number is being dragged and no text typed: what is edited next is a new undo step
@@ -209,19 +240,51 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         DrawCodeWindow(ctx, model);
     }
 
-    private static void Undo(GraphEditorModel model, GraphCanvas canvas)
+    // Where the graph that is edited is in the file: each of the graphs it is inside is a button that goes back to it.
+    private static void DrawLevels(GraphEditorModel model)
     {
-        if (model.Undo())
+        if (model.Level.Count == 0)
         {
-            canvas.PlaceAll();
+            return;
+        }
+
+        IReadOnlyList<(IReadOnlyList<string> Level, string Name)> levels = model.Levels();
+        for (int i = 0; i < levels.Count; i++)
+        {
+            string name = i == 0 ? VfsPath.FileName(model.Path) : levels[i].Name;
+            Gui.PushId(i);
+            if (i == levels.Count - 1)
+            {
+                Ui.Text(name);
+            }
+            else if (Gui.SmallButton(name))
+            {
+                _ = model.GoTo(levels[i].Level);
+            }
+
+            Gui.PopId();
+            if (i < levels.Count - 1)
+            {
+                Gui.SameLine();
+                Ui.Text(">");
+                Gui.SameLine();
+            }
         }
     }
 
-    private static void Redo(GraphEditorModel model, GraphCanvas canvas)
+    private void Undo(GraphEditorModel model)
+    {
+        if (model.Undo())
+        {
+            PlaceAll();
+        }
+    }
+
+    private void Redo(GraphEditorModel model)
     {
         if (model.Redo())
         {
-            canvas.PlaceAll();
+            PlaceAll();
         }
     }
 
@@ -239,7 +302,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         ImGui.BeginDisabled(!model.CanUndo);
         if (IconUi.IconButton(icons, IconId.Undo, $"{id}_undo", "Undo", ctx.Shortcut("graph.undo")))
         {
-            Undo(model, canvas);
+            Undo(model);
         }
 
         ImGui.EndDisabled();
@@ -247,7 +310,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         ImGui.BeginDisabled(!model.CanRedo);
         if (IconUi.IconButton(icons, IconId.Redo, $"{id}_redo", "Redo", ctx.Shortcut("graph.redo")))
         {
-            Redo(model, canvas);
+            Redo(model);
         }
 
         ImGui.EndDisabled();
@@ -286,7 +349,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         DrawToolbarExtras(ctx, model);
         if (model.ChangedOnDisk)
         {
-            DrawChangedOnDisk(ctx, model, canvas);
+            DrawChangedOnDisk(ctx, model);
         }
 
         if (model.ReadOnly)
@@ -298,7 +361,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
     }
 
     // Something else changed the file while the graph has unsaved changes: which of the two is kept is for the person to say.
-    private static void DrawChangedOnDisk(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas)
+    private void DrawChangedOnDisk(EditorContext ctx, GraphEditorModel model)
     {
         ImGui.PushStyleColorU32(ImGuiCol.Text, GraphStyle.Bad);
         Ui.Text("The file changed on disk.");
@@ -307,7 +370,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         if (Gui.Button("Reload"))
         {
             model.Reload();
-            canvas.PlaceAll();
+            PlaceAll();
         }
 
         Gui.Tooltip("Reads the file again. The changes made here are lost.");
@@ -416,7 +479,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
 
         Gui.SameLine(Gui.Scaled(16f));
         ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
-        Ui.Text($"{Plural.Of(model.Document.Nodes.Count, "node")}, {Plural.Of(model.Document.Links.Count, "link")}");
+        Ui.Text(SizeOf(model));
         if (model.SaveProblem is { } saveProblem)
         {
             Gui.SameLine(Gui.Scaled(16f));
@@ -428,8 +491,14 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         ImGui.PopStyleColor(1);
     }
 
+    /// <summary>How much there is in the graph that is edited, in words.</summary>
+    private protected static string SizeOf(GraphEditorModel model) =>
+        model.IsMachine
+            ? $"{Plural.Of(model.Document.Nodes.Count(static n => n.Type == Weft.Content.Animation.AnimationGraphRegistry.State), "state")}, {Plural.Of(model.Document.Transitions.Count, "transition")}"
+            : $"{Plural.Of(model.Document.Nodes.Count, "node")}, {Plural.Of(model.Document.Links.Count, "link")}";
+
     // The shortcuts go through the editor's keymap (rebindable in Preferences). This window takes the keyboard while it is focused: the editor's own undo and save, which share these chords, do not fire then (KeyContext.Graph).
-    private static void HandleShortcuts(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas)
+    private void HandleShortcuts(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas)
     {
         bool focused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
         if (focused)
@@ -448,11 +517,11 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         }
         else if (ctx.Pressed("graph.redo", KeyContext.Graph))
         {
-            Redo(model, canvas);
+            Redo(model);
         }
         else if (ctx.Pressed("graph.undo", KeyContext.Graph))
         {
-            Undo(model, canvas);
+            Undo(model);
         }
         else if (ctx.Pressed("graph.duplicate", KeyContext.Graph))
         {

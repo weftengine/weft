@@ -96,6 +96,12 @@ internal static class GraphStyle
     /// <summary>The corner rounding of a frame, in points.</summary>
     public const float FrameRounding = 8f;
 
+    /// <summary>The arrow of a transition.</summary>
+    public static uint Transition => EditorTheme.Slot(ThemeSlot.Link);
+
+    /// <summary>The arrow of a transition while the pointer is over it.</summary>
+    public static uint TransitionHovered => EditorTheme.Slot(ThemeSlot.LinkHovered);
+
     /// <summary>The colour of the status that says the graph compiles.</summary>
     public static uint Good => EditorTheme.Slot(ThemeSlot.Good);
 

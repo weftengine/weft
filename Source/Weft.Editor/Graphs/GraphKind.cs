@@ -47,6 +47,11 @@ public sealed class GraphKind
         [.. AnimationGraphRegistry.All.Select(d => new GraphNodeKind(d.Type, d.DisplayName, d.Category, AnimationGraphRegistry.CreateNode("kind", d.Type, 0f, 0f).Pins, d.Type == "output.pose"))],
         AnimationGraphRegistry.CreateNode);
 
+    /// <summary>What is in a state machine of an animation graph: states, which transitions go between.</summary>
+    public static GraphKind Machine { get; } = new(
+        [.. AnimationGraphRegistry.MachineNodes.Select(d => new GraphNodeKind(d.Type, d.DisplayName, d.Category, [], d.Type == AnimationGraphRegistry.AnyState))],
+        AnimationGraphRegistry.CreateNode);
+
     /// <summary>The kind of graph that <paramref name="format"/> is.</summary>
     public static GraphKind For(AssetFormat format) => format == AssetFormats.AnimationGraph ? Animation : Material;
 
