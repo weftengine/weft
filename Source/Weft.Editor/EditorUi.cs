@@ -317,15 +317,15 @@ public static unsafe class EditorUi
         }
     }
 
-    /// <summary>The bar of a part of a panel that opens and closes, as wide as the panel. True while it is open.</summary>
-    public static bool Section(string label)
+    /// <summary>The bar of a part of a panel that opens and closes, as wide as the panel; <paramref name="open"/> is how it starts. True while it is open.</summary>
+    public static bool Section(string label, bool open = true)
     {
         EditorTheme.PushPanelHeader();
         bool bold = EditorFonts.PushBold();
-        bool open = Ui.CollapsingHeader(label);
+        bool shown = Ui.CollapsingHeader(label, open);
         EditorFonts.Pop(bold);
         EditorTheme.PopRow();
-        return open;
+        return shown;
     }
 
     // ---- Dialogs ------------------------------------------------------------------------------------------------------------------

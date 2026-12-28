@@ -83,7 +83,8 @@ public sealed class ExportDialogModelTests
         using var rig = new ExportRig();
         using ExportDialogModel model = rig.Model();
         Assert.True(model.CanStart, model.WhyNot);
-        Assert.Equal(1, model.Checks.Count(c => c.Level == ExportCheckLevel.Warning));   // no key; the one warning
+        Assert.DoesNotContain(model.Checks, c => c.Level == ExportCheckLevel.Warning);
+        Assert.NotNull(Find(model, ExportCheckLevel.Info, "not be encrypted"));   // a game without a key is ordinary: said, not warned about
 
         // The entry scene is gone.
         File.Delete(Path.Combine(rig.Game, "scenes", "main.wscn"));
@@ -575,6 +576,35 @@ public sealed class ExportDialogModelTests
         Assert.Null(model.FilesInUse);
     }
 
+    // ---- The folder that is suggested ----
+
+    [Fact]
+    public void AFolderBesideTheGameIsSuggestedAndFollowsThePlatformUntilOneIsGiven()
+    {
+        using var rig = new ExportRig();
+        EditorPreferences preferences = EditorPreferences.Open(Path.Combine(rig.Root, "editor"));
+        using (var model = new ExportDialogModel(rig.Host, new ExportKey(TestKey.Environment(null)), preferences, null, []))
+        {
+            model.Target = new ExportTarget("linux", "x64");
+            Assert.Equal(rig.Game + "-linux-x64", model.OutputFolder);
+            Assert.False(model.NeedsConfirmation);
+            model.Target = new ExportTarget("win", "x64");
+            Assert.Equal(rig.Game + "-win-x64", model.OutputFolder);
+        }
+
+        // A suggestion is not a choice: it is not remembered, and still follows the platform the next time.
+        using (var model = new ExportDialogModel(rig.Host, new ExportKey(TestKey.Environment(null)), preferences, null, []))
+        {
+            Assert.Equal(rig.Game + "-win-x64", model.OutputFolder);
+            model.Target = new ExportTarget("osx", "arm64");
+            Assert.Equal(rig.Game + "-osx-arm64", model.OutputFolder);
+
+            model.OutputFolder = rig.Out;
+            model.Target = new ExportTarget("linux", "x64");
+            Assert.Equal(rig.Out, model.OutputFolder);
+        }
+    }
+
     // ---- What is remembered ----
 
     [Fact]
@@ -605,7 +635,7 @@ public sealed class ExportDialogModelTests
         // Another project starts from the defaults.
         using var otherGame = new ExportRig();
         using var other = new ExportDialogModel(otherGame.Host, new ExportKey(TestKey.Environment(null)), second, null, []);
-        Assert.Equal("", other.OutputFolder);
+        Assert.Equal(otherGame.Game + "-" + other.Target.Rid, other.OutputFolder);
         Assert.True(other.Cooked);
 
         string text = File.ReadAllText(Path.Combine(editorFolder, EditorPreferences.FileName));

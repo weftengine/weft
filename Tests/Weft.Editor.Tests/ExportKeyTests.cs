@@ -145,14 +145,14 @@ public sealed class ExportKeyTests
     }
 
     [Fact]
-    public void NoKeyMeansAWarningAndAPlainPack()
+    public void NoKeyMeansAPlainPackAndIsSaid()
     {
         using var rig = new ExportRig();
         var exporter = new FakeExporter();
         using ExportDialogModel model = rig.Model(new ExportKey(TestKey.Environment(null)), exporter.Run);
 
-        ExportCheck warning = model.Checks.Single(c => c.Level == ExportCheckLevel.Warning);
-        Assert.Contains("will not be encrypted", warning.Text);
+        Assert.Contains(model.Checks, c => c.Level == ExportCheckLevel.Info && c.Text.Contains("will not be encrypted", StringComparison.Ordinal));
+        Assert.DoesNotContain(model.Checks, c => c.Level == ExportCheckLevel.Warning);
         Assert.True(model.CanStart);
         Assert.True(model.Start(out _));
         _ = ExportRig.Finish(model);

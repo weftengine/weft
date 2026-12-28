@@ -220,7 +220,7 @@ public static class ExportPreflight
         {
             case ExportFolderKind.Earlier:
                 state = OutputState.EarlierExport;
-                return [new ExportCheck(ExportCheckLevel.Warning, $"{full} holds an earlier export made by this editor or the engine's exporter ({found.Record!.Entries.Count} files and folders in its record): they are deleted first, nothing else. Confirm to replace it.")];
+                return [new ExportCheck(ExportCheckLevel.Warning, $"{full} holds an earlier export. Its {found.Record!.Entries.Count} files and folders are deleted first, and nothing else.")];
             case ExportFolderKind.Refused:
                 return [new ExportCheck(ExportCheckLevel.Error, found.Problem!)];
             default:
@@ -245,8 +245,7 @@ public static class ExportPreflight
         {
             return [new ExportCheck(
                 ExportCheckLevel.Error,
-                $"No published NativeAOT runtime was found for {target.Rid}. It is in the runtime folder of the engine's release for that platform (weft-<version>-{target.Rid}); from a checkout of the engine, ./build.sh aot builds the one of the system it runs on. "
-                    + "Choose its folder.",
+                $"There is no runtime for {target.Rid} here. It is the runtime folder of the engine's release for that platform (weft-<version>-{target.Rid}); in a checkout of the engine, ./build.sh aot builds the one of the system it runs on.",
                 ExportCheckAction.ChooseRuntime)];
         }
 

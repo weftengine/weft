@@ -213,16 +213,16 @@ public sealed unsafe class PanelInteractionTests : IDisposable
     public void APackKeyThatWasTypedIsNotLeftInTheFieldThatEditedIt()
     {
         using var rig = new ExportRig();
-        using ExportDialogModel model = rig.Model();
+        using ExportDialogModel model = rig.Model(new ExportKey(TestKey.Environment(TestKey.Hex)));     // with a key, its part of the window is open
         var window = new ExportWindow(model, new ScriptedFileDialogs(), new MemoryClipboard());
         window.Show();
         void Draw() => window.Draw();
         Frame(Draw);
 
-        // Down the window until the key's field takes the keyboard: it is the one that shows a password.
+        // Up the window until the key's field takes the keyboard: it is the one that shows a password. The bar above it, which would close its part of the window, is not reached.
         ImGuiContext* context = ImGui.GetCurrentContext();
         ref ImGuiInputTextState state = ref context->InputTextState;
-        for (float y = 60; y < 600 && !(context->ActiveId != 0 && context->ActiveId == state.Id && (state.Flags & ImGuiInputTextFlags.Password) != 0); y += 8)
+        for (float y = 600; y > 60 && !(context->ActiveId != 0 && context->ActiveId == state.Id && (state.Flags & ImGuiInputTextFlags.Password) != 0); y -= 8)
         {
             Click(Draw, 400, y);
         }

@@ -28,7 +28,7 @@ namespace Weft.Editor.Exporting;
 /// </para>
 /// <para>
 /// <b>What it warns about</b> and still allows: unsaved changes of the scene (the export reads files; <see cref="ExportCheckAction.SaveScene"/> saves), unapplied changes of the manifest form, assets that are not imported
-/// (a cooked export imports in a copy, which takes longer), an icon that is small, no key or encryption turned off.
+/// (a cooked export imports in a copy, which takes longer), an icon that is small, encryption turned off. A game without a key is ordinary, and only said.
 /// </para>
 /// <para>
 /// <b>The key.</b> It is in <see cref="Key"/> and handed to the exporter in <see cref="BuildOptions"/>; no text this class makes contains it (the checks, the summary and the log pass through <see cref="ExportKey.Redact"/>), and
@@ -44,6 +44,7 @@ public sealed class ExportDialogModel : IDisposable
     private readonly IReadOnlyList<string> _protected;
     private ExportTarget _target;
     private string _output = "";
+    private bool _suggested;
     private string _runtime = "";
     private bool _cooked = true;
     private bool _console;
@@ -79,7 +80,8 @@ public sealed class ExportDialogModel : IDisposable
         ExportChoices saved = preferences.GetExport(host.GameFolder);
         _target = ExportTarget.TryParse(saved.Target, out ExportTarget parsed, out _) ? parsed
             : ExportTarget.Supported.Contains(ExportTarget.Host) ? ExportTarget.Host : ExportTarget.Supported[0];
-        _output = saved.Folder;
+        _suggested = string.IsNullOrWhiteSpace(saved.Folder);
+        _output = _suggested ? Suggestion() : saved.Folder;
         _runtime = saved.Runtime;
         _cooked = saved.Cooked;
         _console = saved.Console;
@@ -98,12 +100,21 @@ public sealed class ExportDialogModel : IDisposable
             if (_target != value)
             {
                 _target = value;
+                if (_suggested)
+                {
+                    _output = Suggestion();
+                    _confirm = false;
+                }
+
                 Changed();
             }
         }
     }
 
-    /// <summary>The folder to export into, as typed or chosen. It is remembered for the project.</summary>
+    /// <summary>
+    /// The folder to export into, as typed or chosen, which is remembered for the project. Until one is given it is a suggestion: a folder beside the game's, named after it and the platform (<c>My Game-linux-x64</c>), which
+    /// follows <see cref="Target"/>.
+    /// </summary>
     public string OutputFolder
     {
         get => _output;
@@ -112,6 +123,7 @@ public sealed class ExportDialogModel : IDisposable
             if (_output != value)
             {
                 _output = value ?? "";
+                _suggested = false;
                 _confirm = false;
                 Changed();
             }
@@ -232,7 +244,7 @@ public sealed class ExportDialogModel : IDisposable
             }
             else if (!_key.Available)
             {
-                list.Add(new ExportCheck(Warning, $"No pack key: the packs will not be encrypted. Start the editor with {Weft.Content.Packs.PackKey.EnvironmentVariable} set, or enter a key for this session."));
+                list.Add(new ExportCheck(Info, "The packs will not be encrypted: there is no key (see Encryption)."));
             }
             else if (!Encrypt)
             {
@@ -608,5 +620,8 @@ public sealed class ExportDialogModel : IDisposable
     }
 
     private void Remember() =>
-        _preferences.SetExport(_host.GameFolder, new ExportChoices(_target.Rid, _output, _cooked, _console, _runtime));
+        _preferences.SetExport(_host.GameFolder, new ExportChoices(_target.Rid, _suggested ? "" : _output, _cooked, _console, _runtime));
+
+    // Beside the game's folder, where a person looks for it, and one for each platform: they do not replace each other.
+    private string Suggestion() => Path.TrimEndingDirectorySeparator(Path.GetFullPath(_host.GameFolder)) + "-" + _target.Rid;
 }

@@ -6,6 +6,7 @@ using Weft.DevTools;
 using Weft.Editor.Editing;
 using Weft.Editor.Exporting;
 using Weft.Editor.Icons;
+using Weft.Content.Packs;
 using Weft.Export;
 using Weft.Interop;
 using Weft.Native.CImGui;
@@ -31,6 +32,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
     private static Vector4 Red => EditorTheme.Error.ToVector4();
     private static Vector4 Yellow => EditorTheme.Warning.ToVector4();
     private static Vector4 Grey => EditorTheme.TextMutedColor.ToVector4();
+    private static Vector4 Green => EditorTheme.Good.ToVector4();
 
     private readonly byte[] _keyBuffer = new byte[KeyBufferSize];
     private string? _keyProblem;
@@ -94,8 +96,9 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
 
     private void DrawForm()
     {
-        Wrapped("Exports the game as a folder that runs on its own: the NativeAOT runtime of the target, the game's pack and its manifest. The game's own folder is not changed (a cooked export may add to imported/.cooked, a cache).", Grey);
-        Ui.Separator();
+        ImGui.Dummy(new ImVec2 { X = Gui.Scaled(560f), Y = 0f });     // wide enough for the paths of folders
+        Wrapped("Makes a folder with the game in it, that runs on its own.", Grey);
+        Ui.Spacing();
 
         int target = Array.IndexOf([.. ExportDialogModel.Targets], model.Target);
         if (Ui.Combo(Gui.Field("Platform"), ref target, [.. ExportDialogModel.Targets.Select(t => t.Rid)]) && target >= 0)
@@ -131,15 +134,25 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
             }
         }
 
-        DrawRuntime();
-        DrawKey();
-        Ui.Separator();
+        // What most exports leave as it is, with how it is on the bar; open where it is in use.
+        Ui.Spacing();
+        if (EditorUi.Section(model.Encrypt ? "Encryption: on###encryption" : "Encryption: off###encryption", open: model.Key.Source != ExportKeySource.None))
+        {
+            DrawKey();
+        }
+
+        if (EditorUi.Section(model.ResolvedRuntime is null ? "Runtime: none###runtime" : "Runtime: found###runtime", open: model.RuntimeOverride.Length > 0))
+        {
+            DrawRuntime();
+        }
+
+        Ui.Spacing();
         DrawChecks();
 
         if (model.NeedsConfirmation)
         {
             bool confirm = model.ConfirmOverwrite;
-            if (Ui.Checkbox("Replace the earlier export in the output folder", ref confirm))
+            if (Gui.Checkbox("Replace the earlier export in the output folder", ref confirm))
             {
                 model.ConfirmOverwrite = confirm;
             }
@@ -183,7 +196,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
 
     private void DrawRuntime()
     {
-        Ui.Text("Runtime: " + (model.ResolvedRuntime is { } runtime ? Shown(runtime) : "none found"));
+        Wrapped(model.ResolvedRuntime is { } runtime ? Shown(runtime) : "The program that runs the game, which the export copies: none was found for this platform.", Grey);
         string folder = model.RuntimeOverride;
         if (Gui.InputText(Gui.Field("Runtime folder", ButtonRoom("Browse...##runtime", IconId.FolderOpen)), ref folder))
         {
@@ -201,7 +214,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
     private void DrawKey()
     {
         ExportKey key = model.Key;
-        Ui.TextColored(key.Available ? Grey : Yellow, "Pack encryption: " + key.Status);
+        Wrapped(key.Source == ExportKeySource.None ? $"The packs of the game can be encrypted. Start the editor with {PackKey.EnvironmentVariable} set, or enter a key here." : "Encryption: " + key.Status, Grey);
         bool encrypt = model.Encrypt;
         Gui.Disabled(!key.Available, () =>
         {
@@ -262,8 +275,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
                 ExportCheckLevel.Warning => IconId.Warning,
                 _ => IconId.Info,
             };
-            IconUi.Inline(Icons, icon, tint: ImGui.GetColorU32Vec4(Vector(colour)));
-            Wrapped((check.Level == ExportCheckLevel.Error ? "Cannot export: " : check.Level == ExportCheckLevel.Warning ? "Note: " : "") + Shown(check.Text), colour);
+            Line(icon, colour, Shown(check.Text), colour);
             if (check.Action == ExportCheckAction.SaveScene)
             {
                 Gui.PushId(check.Text);
@@ -311,11 +323,14 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         else
         {
             ExportJobReport report = job.Report;
-            Wrapped(Shown(model.Summary ?? ""), report.Success ? Grey : report.Cancelled ? Yellow : Red);
+            (IconId icon, Vector4 colour) = report.Success ? (IconId.Check, Green) : report.Cancelled ? (IconId.Warning, Yellow) : (IconId.Error, Red);
+            Line(icon, colour, Shown(model.Summary ?? ""), report.Success ? EditorTheme.Text.ToVector4() : colour);
             foreach (string warning in report.Warnings)
             {
-                Wrapped("Warning: " + Shown(warning), Yellow);
+                Line(IconId.Warning, Yellow, Shown(warning), Yellow);
             }
+
+            Ui.Spacing();
 
             if (IconUi.Button(Icons, IconId.OpenExternal, "Open folder"))
             {
@@ -374,9 +389,16 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
 
     private static ImVec4 Vector(Vector4 colour) => new() { X = colour.X, Y = colour.Y, Z = colour.Z, W = colour.W };
 
+    // A line with an icon before it, and the text wrapped beside it.
+    private void Line(IconId icon, Vector4 tint, string text, Vector4 colour)
+    {
+        IconUi.Inline(Icons, icon, tint: ImGui.GetColorU32Vec4(Vector(tint)));
+        Wrapped(text, colour);
+    }
+
     private static void Wrapped(string text, Vector4 colour)
     {
-        ImGui.PushTextWrapPos(520f);
+        ImGui.PushTextWrapPos(Gui.Scaled(520f));
         Ui.TextColored(colour, text);
         ImGui.PopTextWrapPos();
     }
