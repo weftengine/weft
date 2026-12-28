@@ -1,6 +1,8 @@
 using System.Numerics;
 using Weft.Core.Diagnostics;
 using Weft.DevTools;
+using Weft.Editor.Icons;
+using Weft.Native.CImGui;
 
 namespace Weft.Editor.Panels;
 
@@ -29,14 +31,16 @@ public static class ProfilerPanel
     {
         if (Ui.Begin("Profiler"))
         {
-            Ui.TextColored(Profiler.Connected ? new Vector4(0.45f, 0.85f, 0.45f, 1f) : new Vector4(0.62f, 0.62f, 0.62f, 1f), TracyStatus);
+            ImGui.AlignTextToFramePadding();
+            IconUi.Inline(ctx.Icons, IconId.Speed, field: true);
+            Ui.Text(ctx.ProfilerData.GpuName);
+            EditorUi.ToolbarSeparator();
+            ImGui.AlignTextToFramePadding();
+            EditorUi.State(ctx.Icons, Profiler.Connected ? IconId.Check : IconId.Info, !Profiler.Enabled ? "Tracy is not built in" : Profiler.Connected ? "Tracy is connected" : "Tracy is not connected", Profiler.Connected ? EditorTheme.Good.ToAbgr() : EditorTheme.TextMuted);
+            Gui.Tooltip(TracyStatus);
+            Ui.Separator();
 
-            if (ctx.ProfilerData.GpuName.Length > 0)
-            {
-                Ui.Text(ctx.ProfilerData.GpuName);
-            }
-
-            ctx.Profiler.FrameTimeColor = EditorTheme.Palette.IsLight ? EditorTheme.Palette.Accent.ToVector4() : new System.Numerics.Vector4(0.35f, 0.75f, 1f, 1f);
+            ctx.Profiler.FrameTimeColor = EditorTheme.Palette.IsLight ? EditorTheme.Palette.Accent.ToVector4() : new Vector4(0.35f, 0.75f, 1f, 1f);
             ctx.Profiler.DrawProfiler(ctx.ProfilerData);
         }
 

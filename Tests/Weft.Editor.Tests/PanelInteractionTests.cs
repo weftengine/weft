@@ -224,7 +224,7 @@ public sealed unsafe class PanelInteractionTests : IDisposable
         ref ImGuiInputTextState state = ref context->InputTextState;
         for (float y = 60; y < 600 && !(context->ActiveId != 0 && context->ActiveId == state.Id && (state.Flags & ImGuiInputTextFlags.Password) != 0); y += 8)
         {
-            Click(Draw, 300, y);
+            Click(Draw, 400, y);
         }
 
         Type("0123456789abcdef", Draw);

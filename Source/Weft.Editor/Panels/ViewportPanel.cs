@@ -41,6 +41,7 @@ public sealed unsafe class ViewportPanel
     private bool _overlayBusy;              // the gizmo or the view cube had the pointer in the last frame
     private readonly GamePointer _gamePointer = new();
     private Vector2 _pressAt;
+    private Vector2? _rightPressAt;
     private Vector2? _boxFrom;      // where a selection box was started, while the left button is held
     private Vector2? _surfaceFrom;  // where a Ctrl+Shift drag of the selection was started
 
@@ -70,14 +71,33 @@ public sealed unsafe class ViewportPanel
     private static Double3 Place(EditorContext ctx, ViewportRenderer renderer, Vector2 local, Vector2 size) =>
         Picking.Placement(Picking.RayThrough(renderer.Camera, local, size), ctx.Camera);
 
-    public void Draw(EditorContext ctx, Frame? frame, float density, float deltaSeconds)
+    /// <summary>Draws the panel.</summary>
+    /// <param name="ctx">The editor.</param>
+    /// <param name="frame">The frame being recorded, or null while there is nothing to draw on (a minimized window).</param>
+    /// <param name="density">The pixels of the display to the point.</param>
+    /// <param name="deltaSeconds">The time since the last frame.</param>
+    /// <param name="alone">It takes the whole room between the bars, over the other panels, which are not drawn; its place among them is kept.</param>
+    public void Draw(EditorContext ctx, Frame? frame, float density, float deltaSeconds, bool alone = false)
     {
         Wanted = false;
         WindowRect = null;
         ImGui.PushStyleVarVec2(ImGuiStyleVar.WindowPadding, new ImVec2());
-        bool visible = Ui.Begin("Viewport", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+        ImGuiWindowFlags flags = ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
+        if (alone)
+        {
+            ImGuiViewport* main = ImGui.GetMainViewport();
+            ImGui.SetNextWindowPos(main->WorkPos, ImGuiCond.Always, default);
+            ImGui.SetNextWindowSize(main->WorkSize, ImGuiCond.Always);
+            flags |= ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoSavedSettings;
+        }
+
+        bool visible = Ui.Begin(alone ? "Viewport##alone" : "Viewport", flags);
         ImGui.PopStyleVar(1);
-        ctx.CentralDockId = ImGui.GetWindowDockID();
+        if (!alone)
+        {
+            ctx.CentralDockId = ImGui.GetWindowDockID();
+        }
+
         if (!visible)
         {
             ctx.ViewportHovered = false;
@@ -88,7 +108,7 @@ public sealed unsafe class ViewportPanel
 
         WindowRect = (Gui.N(ImGui.GetWindowPos()), Gui.N(ImGui.GetWindowSize()));
         PrefabBreadcrumb.Draw(ctx, "viewport_crumb");
-        DrawOptions(ctx);
+        DrawBar(ctx, alone);
 
         Vector2 size = Gui.Available;
         Vector2 min = Gui.CursorScreen;
@@ -111,11 +131,13 @@ public sealed unsafe class ViewportPanel
             return;
         }
 
+        renderer.Settings.Debug = ctx.Gizmo.View;
         uint index = renderer.Acquire(frame, (uint)(size.X * density), (uint)(size.Y * density));
         Wanted = true;
         ImGui.Image(new ImTextureRef { TexID = index }, Gui.V(size), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 });
         bool hovered = ImGui.IsItemHovered(ImGuiHoveredFlags.None);
         DrawEmptyHint(ctx.Project, min, size);
+        DrawPlayBorder(ctx.Project, min, size);
         ctx.ViewportHovered = hovered;
         ctx.ViewportFocused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
         HandleDrop(ctx, renderer, min, size);
@@ -167,6 +189,8 @@ public sealed unsafe class ViewportPanel
 
                 Interact(ctx, hovered, _overlayBusy, size, min);
             }
+
+            HandleContextMenu(ctx, hovered && !_overlayBusy, project);
         }
         else
         {
@@ -176,246 +200,202 @@ public sealed unsafe class ViewportPanel
         Ui.End();
     }
 
-    private static void DrawOptions(EditorContext ctx)
+    // The bar over the picture: how it is looked at, what is drawn over it, and at the right how fast the camera flies.
+    private void DrawBar(EditorContext ctx, bool alone)
     {
-        ImDrawList* draw = ImGui.GetWindowDrawList();
-        ImVec2 barMin = ImGui.GetCursorScreenPos();
-        float barWidth = Gui.Available.X;
-        ImGuiStyle* style = ImGui.GetStyle();
-        float barHeight = ImGui.GetFrameHeight() + (style->FramePadding.Y * 2f);
-
-        // The bar's background is drawn last, behind the tools (channel 0), because how many lines the tools take is known only when they have been laid out: what does not fit goes on a second line, and the bar grows to hold it.
-        ImGui.ImDrawListChannelsSplit(draw, 2);
-        ImGui.ImDrawListChannelsSetCurrent(draw, 1);
-        ImGui.SetCursorScreenPos(new ImVec2 { X = barMin.X + style->FramePadding.X, Y = barMin.Y + style->FramePadding.Y });
-
         GizmoSettings g = ctx.Gizmo;
-        float frame = ImGui.GetFrameHeight();
-        float spacing = ImGui.GetStyle()->ItemInnerSpacing.X;
-        float field = Gui.Scaled(76f);
-        float button = frame + 6f;
-        float gap = ImGui.GetStyle()->ItemSpacing.X;
-        float separator = 1f + (2f * gap);                                   // a Separate() takes this much room
-        float Combo(string longest) => IconUi.TextWidth(longest) + (ImGui.GetStyle()->FramePadding.X * 2f) + ImGui.GetFrameHeight();
+        ImGuiStyle* style = ImGui.GetStyle();
+        Vector2 at = Gui.CursorScreen;
+        float width = Gui.Available.X;
+        float height = ImGui.GetFrameHeight() + Gui.Scaled(4f);
+        ImDrawList* draw = ImGui.GetWindowDrawList();
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + new Vector2(width, height)), ImGui.GetColorU32Vec4(EditorTheme.ToolbarBg), 0f, ImDrawFlags.None);
+        ImGui.ImDrawListAddLine(draw, new ImVec2 { X = at.X, Y = at.Y + height - 1f }, new ImVec2 { X = at.X + width, Y = at.Y + height - 1f }, ImGui.GetColorU32Col(ImGuiCol.Border, 1f), 1f, ImDrawFlags.None);
+        ImGui.SetCursorScreenPos(new ImVec2 { X = at.X + Gui.Scaled(4f), Y = at.Y + Gui.Scaled(2f) });
 
-        // What does not fit on the line goes on the next, which starts where the first did.
-        bool wrapped = false;
-        void Next(float width)
+        // The window has no padding, for the picture: the menus of the bar have the usual one.
+        string camera = ctx.Camera.Axis is { } axis ? axis.ToString() : ctx.Camera.Orthographic ? "Orthographic" : "Perspective";
+        if (EditorUi.ToolButton(ctx.Icons, IconId.Camera, "vp_camera", "The projection, and views along an axis", text: camera, menu: true))
         {
-            Gui.SameLine();
-            wrapped = Gui.Available.X < width;
-            if (wrapped)
-            {
-                ImGui.NewLine();
-                ImGui.SetCursorScreenPos(new ImVec2 { X = barMin.X + style->FramePadding.X, Y = ImGui.GetCursorScreenPos().Y });
-            }
+            Gui.OpenMenu("vp_camera_menu");
         }
 
-        // A thin line between the groups of tools (none at the start of a line).
-        void Separate()
+        if (Gui.BeginPopup("vp_camera_menu"))
         {
-            if (wrapped)
-            {
-                wrapped = false;
-                return;
-            }
-
-            Gui.SameLine();
-            Vector2 at = Gui.CursorScreen;
-            ImGui.Dummy(new ImVec2 { X = 1f, Y = frame });
-            ImGui.ImDrawListAddLine(draw, new ImVec2 { X = at.X, Y = at.Y + 2f }, new ImVec2 { X = at.X, Y = at.Y + frame - 2f }, ImGui.GetColorU32Col(ImGuiCol.Border, 1f), 1f, ImDrawFlags.None);
-            Gui.SameLine();
+            DrawCameraMenu(ctx);
+            Gui.EndPopup();
         }
 
-        bool Mode(IconId icon, string name, string action, AgzOperation op)
+        Gui.SameLine(0f);
+        (DebugView view, string viewName, _) = Array.Find(s_views, v => v.View == g.View);
+        if (EditorUi.ToolButton(ctx.Icons, IconId.Sun, "vp_view", "What the picture shows: the scene as it is, or one part of how it is made", active: view != DebugView.None, text: viewName, menu: true))
         {
-            bool pressed = ToggleButton(ctx, icon, action, name, ctx.Shortcut(action), g.Operation == (int)op); // the shortcut follows a rebinding
-            if (pressed)
-            {
-                g.Operation = (int)op;
-            }
-
-            Gui.SameLine();
-            return pressed;
+            Gui.OpenMenu("vp_view_menu");
         }
 
-        // The transform tools.
-        Mode(IconId.Move, "Move", "gizmo.move", AgzOperation.Translate);
-        Mode(IconId.Rotate, "Rotate", "gizmo.rotate", AgzOperation.Rotate);
-        Mode(IconId.Scale, "Scale", "gizmo.scale", AgzOperation.Scale);
-
-        // The terrain tool, for a selected terrain: sculpting and painting with a brush in the viewport (the brush is set in the inspector).
-        TerrainTool terrainTool = ctx.Project.TerrainTool;
-        if (!ctx.Project.IsPlaying && terrainTool.Available)
+        if (Gui.BeginPopup("vp_view_menu"))
         {
-            Next(separator + button);
-            Separate();
-            if (ToggleButton(ctx, IconId.Body, "terrain.tool", terrainTool.Active ? "Terrain tool on: drag over the terrain to sculpt or paint with the brush (click to switch it off)" : "Terrain tool: sculpt and paint the selected terrain with a brush", null, terrainTool.Active))
+            foreach ((DebugView one, string name, string what) in s_views)
             {
-                terrainTool.Active = !terrainTool.Active;
-                if (!terrainTool.Active)
+                if (Gui.MenuItem(name, null, g.View == one))
                 {
-                    terrainTool.Cancel();
+                    g.View = one;
                 }
+
+                Gui.Tooltip(what);
             }
+
+            Gui.EndPopup();
         }
 
-        // The space of the gizmo and its pivot.
-        Next(separator + button + gap + Combo("Pivot: Individual"));
-        Separate();
-        if (ToggleButton(ctx, IconId.World, "gizmo.world", g.World ? "World axes (click for the object's own)" : "Local axes (click for the world's)", null, g.World))
+        Gui.SameLine(0f);
+        if (EditorUi.ToolButton(ctx.Icons, g.ShowHelpers ? IconId.Visible : IconId.Hidden, "vp_show", "What is drawn over the scene", text: "Show", menu: true))
         {
-            g.World = !g.World;
+            Gui.OpenMenu("vp_show_menu");
         }
 
-        Gui.SameLine();
-        int pivot = (int)g.Pivot;
-        ImGui.SetNextItemWidth(IconUi.TextWidth("Pivot: Individual") + (ImGui.GetStyle()->FramePadding.X * 2f) + ImGui.GetFrameHeight()); // the longest choice and the arrow
-        if (Ui.Combo("##pivot", ref pivot, "Pivot: Center", "Pivot: Active", "Pivot: Individual"))
+        if (Gui.BeginPopup("vp_show_menu"))
         {
-            g.Pivot = (PivotMode)pivot;
-        }
-
-        Gui.Tooltip("What the gizmo turns and scales around when several entities are selected.");
-
-        // Snapping and its step.
-        Next(separator + button + spacing + field);
-        Separate();
-        if (ToggleButton(ctx, IconId.Snap, "gizmo.snap", g.Snap ? "Snap on (click to turn it off)" : "Snap off (click to snap to the step)", null, g.Snap))
-        {
-            g.Snap = !g.Snap;
-        }
-
-        Gui.SameLine(spacing);
-        float step = g.Step;
-        (float least, float most) = GizmoSettings.StepRange(g.Operation);
-        (float pace, string format, string what) = (AgzOperation)g.Operation switch
-        {
-            AgzOperation.Rotate => (0.5f, "%.4g deg", "Degrees a rotation snaps to"),
-            AgzOperation.Scale => (0.005f, "x %.4g", "The factor a scale snaps to"),
-            _ => (0.01f, "%.4g m", "Metres a move snaps to"),
-        };
-        ImGui.SetNextItemWidth(field);
-        if (Gui.DragFloat("##step", ref step, pace, least, most, format))
-        {
-            g.Step = step;
-        }
-
-        Gui.Tooltip(what + " (drag, or Ctrl+click to type). Each tool has its own.");
-
-        // The view.
-        Next(separator + button);
-        Separate();
-        if (ToggleButton(ctx, IconId.Visible, "view.helpers", g.ShowHelpers ? "Helpers shown: icons of lights and cameras, outlines (click to hide)" : "Helpers hidden (click to show icons of lights and cameras, outlines)", null, g.ShowHelpers))
-        {
-            g.ShowHelpers = !g.ShowHelpers;
-        }
-
-        Next(Combo("Colliders: Selected"));
-        int colliders = (int)g.Colliders;
-        ImGui.SetNextItemWidth(Combo("Colliders: Selected"));
-        if (Ui.Combo("##colliders", ref colliders, "Colliders: Off", "Colliders: Selected", "Colliders: All"))
-        {
-            g.Colliders = (ColliderGizmoMode)colliders;
-        }
-
-        Gui.Tooltip("Which colliders the viewport outlines: none, those of the selected entities (bright green; triggers yellow), or every collider of the scene (the others dim).");
-
-        Next(Combo("Show"));
-        DrawShowMenu(g);
-
-        Next(button);
-        bool ortho = ctx.Camera.Orthographic;
-        if (ToggleButton(ctx, IconId.Ortho, "view.ortho", ortho ? "Orthographic view (click for perspective)" : "Perspective view (click for orthographic)", ctx.Shortcut("view.ortho"), ortho))
-        {
-            ctx.Camera.Orthographic = !ortho;
+            DrawShowMenu(g);
+            Gui.EndPopup();
         }
 
         if (ctx.Project.IsPlaying)
         {
-            Next(button);
-            bool game = g.PreferGameCamera;
-            if (ToggleButton(ctx, IconId.MainCamera, "view.game_camera", game ? "Looking through the game's camera (click for the editor's)" : "Looking through the editor's camera (click for the game's)", null, game))
+            EditorUi.ToolbarSeparator();
+            if (EditorUi.ToolButton(ctx.Icons, g.PreferGameCamera ? IconId.MainCamera : IconId.Camera, "vp_game_camera", g.PreferGameCamera ? "The camera of the game. Click to fly with the editor's" : "The camera of the editor. Click to see through the game's", text: g.PreferGameCamera ? "Game camera" : "Editor camera"))
             {
-                g.PreferGameCamera = !game;
+                g.PreferGameCamera = !g.PreferGameCamera;
             }
         }
 
-        // How fast the camera flies.
-        Next(separator + frame + spacing + field);
-        Separate();
-        ImGui.AlignTextToFramePadding();
-        IconUi.Inline(ctx.Icons, IconId.Speed, field: true);
-        float fly = (float)ctx.Preferences.CameraSpeed;
-        ImGui.SetNextItemWidth(field);
-        if (Gui.DragFloat("##speed", ref fly, 0.1f, GizmoSettings.MinCameraSpeed, GizmoSettings.MaxCameraSpeed, "%.1f m/s") && float.IsFinite(fly))
+        float field = Gui.Scaled(64f);
+        float button = EditorUi.ToolButtonWidth(ctx.Icons, IconId.Maximize, null);
+        float block = IconUi.TextPoints + Gui.Scaled(4f) + field + Gui.Scaled(4f) + button + Gui.Scaled(4f);
+        Gui.SameLine(0f);
+        float x = at.X + width - block;
+        if (x > Gui.CursorScreen.X + Gui.Scaled(8f))
         {
-            ctx.Preferences.CameraSpeed = Math.Round(Math.Clamp(fly, GizmoSettings.MinCameraSpeed, GizmoSettings.MaxCameraSpeed), 3);
+            ImGui.SetCursorScreenPos(new ImVec2 { X = x, Y = at.Y + Gui.Scaled(2f) });
+            float points = IconUi.TextPoints;
+            Vector2 icon = Gui.CursorScreen;
+            ImGui.Dummy(new ImVec2 { X = points, Y = ImGui.GetFrameHeight() });
+            IconUi.Draw(draw, IconUi.Pick(ctx.Icons, IconId.Speed, points), icon + new Vector2(0f, style->FramePadding.Y), points, IconUi.TextTint);
+            Gui.Tooltip("How fast the camera flies");
+            Gui.SameLine(Gui.Scaled(4f));
+            float fly = (float)ctx.Preferences.CameraSpeed;
+            ImGui.SetNextItemWidth(field);
+            if (Gui.DragFloat("##speed", ref fly, 0.1f, GizmoSettings.MinCameraSpeed, GizmoSettings.MaxCameraSpeed, "%.4g m/s") && float.IsFinite(fly))
+            {
+                ctx.Preferences.CameraSpeed = Math.Round(Math.Clamp(fly, GizmoSettings.MinCameraSpeed, GizmoSettings.MaxCameraSpeed), 3);
+            }
+
+            Gui.Tooltip("How fast the camera flies while the right button is held. Shift flies three times as fast");
+            Gui.SameLine(Gui.Scaled(4f));
+            if (EditorUi.ToolButton(ctx.Icons, IconId.Maximize, "vp_alone", alone ? "Show the other panels again" : "The viewport alone", ctx.Shortcut("view.maximize"), active: alone))
+            {
+                ToggleAlone?.Invoke();
+            }
         }
 
-        Gui.Tooltip("Camera speed: how fast it flies (hold the right mouse button; Shift is three times as fast).");
-
-        // The background, now that the last line is known.
-        float bottom = Math.Max(barMin.Y + barHeight, ImGui.GetItemRectMax().Y + style->FramePadding.Y);
-        ImVec2 barMax = new() { X = barMin.X + barWidth, Y = bottom };
-        ImGui.ImDrawListChannelsSetCurrent(draw, 0);
-        ImGui.ImDrawListAddRectFilled(draw, barMin, barMax, ImGui.GetColorU32Col(ImGuiCol.MenuBarBg, 1f), 0f, ImDrawFlags.None);
-        ImGui.ImDrawListAddLine(draw, new ImVec2 { X = barMin.X, Y = barMax.Y }, barMax, ImGui.GetColorU32Col(ImGuiCol.Border, 1f), 1f, ImDrawFlags.None);
-        ImGui.ImDrawListChannelsMerge(draw);
+        ImGui.SetCursorScreenPos(new ImVec2 { X = at.X, Y = at.Y + height });
     }
 
-    /// <summary>
-    /// The <i>Show</i> list of the toolbar: what the viewport draws besides the scene that has three choices, each as a group of Off, Selected and All: the navigation meshes, and the particle effects that play while editing.
-    /// One list instead of one for each, so that the toolbar stays short (the Navigation menu and the Effects menu change the same settings).
-    /// </summary>
+    /// <summary>What the button at the right end of the bar does: the viewport takes the room of all the panels, or gives it back.</summary>
+    public Action? ToggleAlone { get; init; }
+
+    private static readonly (DebugView View, string Name, string What)[] s_views =
+    [
+        (DebugView.None, "Final picture", "The scene as the game shows it"),
+        (DebugView.ClusterLights, "Lights per cluster", "How many lights reach each part of the picture: blue none, green a few, red many"),
+        (DebugView.ShadowCascades, "Shadow cascades", "Which cascade of the sun's shadow each pixel uses"),
+        (DebugView.AmbientOcclusion, "Ambient occlusion", "Only how much ambient light corners and creases get"),
+        (DebugView.Clusters, "Mesh clusters", "Each cluster of a mesh in a color of its own"),
+        (DebugView.SingleScattering, "Single scattering", "Rough metals without the light that bounces more than once in them"),
+    ];
+
+    private static void DrawCameraMenu(EditorContext ctx)
+    {
+        if (Gui.MenuItem("Perspective", ctx.Shortcut("view.ortho"), !ctx.Camera.Orthographic))
+        {
+            ctx.Camera.Orthographic = false;
+        }
+
+        if (Gui.MenuItem("Orthographic", ctx.Shortcut("view.ortho"), ctx.Camera.Orthographic))
+        {
+            ctx.Camera.Orthographic = true;
+        }
+
+        Ui.Separator();
+        foreach ((string action, AxisView preset) in s_axisViews)
+        {
+            if (Gui.MenuItem(preset.ToString(), ctx.Shortcut(action), ctx.Camera.Axis == preset))
+            {
+                ctx.Camera.Look(preset);
+            }
+        }
+
+        Ui.Separator();
+        if (IconUi.MenuItem(ctx.Icons, IconId.Frame, "Show the selection", ctx.Shortcut("view.frame"), ctx.Project.Selection is not null))
+        {
+            ctx.FrameSelection();
+        }
+
+        if (IconUi.MenuItem(ctx.Icons, IconId.Refresh, "Back to where it started"))
+        {
+            ctx.Camera.Reset();
+        }
+    }
+
+    /// <summary>What is drawn over the scene: the grid, the icons and outlines, the shapes of colliders, the meshes of the navigation, and the effects that play while the scene is edited.</summary>
     private static void DrawShowMenu(GizmoSettings g)
     {
-        ImGui.SetNextItemWidth(IconUi.TextWidth("Show") + (ImGui.GetStyle()->FramePadding.X * 2f) + ImGui.GetFrameHeight());
-        fixed (byte* label = Weft.Interop.Utf8.ToZeroTerminated("##show"))
-        fixed (byte* shown = Weft.Interop.Utf8.ToZeroTerminated("Show"))
+        if (Gui.MenuItem("Grid", null, g.ShowGrid))
         {
-            if (ImGui.BeginCombo(label, shown, ImGuiComboFlags.HeightLargest))
-            {
-                Gui.SeparatorText("Navigation meshes");
-                foreach ((NavigationGizmoMode mode, string text) in new[] { (NavigationGizmoMode.Off, "Off"), (NavigationGizmoMode.Selected, "Selected"), (NavigationGizmoMode.All, "All") })
-                {
-                    if (Gui.MenuItem(text + "##navigation", null, g.Navigation == mode, true))
-                    {
-                        g.Navigation = mode;
-                    }
-                }
-
-                Gui.SeparatorText("Particle effects (preview)");
-                foreach ((EffectPreviewMode mode, string text) in new[] { (EffectPreviewMode.Off, "Off"), (EffectPreviewMode.Selected, "Selected"), (EffectPreviewMode.All, "All") })
-                {
-                    if (Gui.MenuItem(text + "##effects", null, g.Effects == mode, true))
-                    {
-                        g.Effects = mode;
-                    }
-                }
-
-                ImGui.EndCombo();
-            }
+            g.ShowGrid = !g.ShowGrid;
         }
 
-        Gui.Tooltip($"What the viewport shows besides the scene. Navigation meshes: {g.Navigation} (none, those of the selected volumes, or every volume's, with the boxes of every volume, area and obstacle). Particle effects: {g.Effects} (what plays while the scene is edited: nothing, the selected emitters, or every emitter).");
+        if (Gui.MenuItem("Icons and outlines", null, g.ShowHelpers))
+        {
+            g.ShowHelpers = !g.ShowHelpers;
+        }
+
+        Choice("Colliders", (int)g.Colliders, mode => g.Colliders = (ColliderGizmoMode)mode);
+        Choice("Navigation meshes", (int)g.Navigation, mode => g.Navigation = (NavigationGizmoMode)mode);
+        Choice("Particle effects", (int)g.Effects, mode => g.Effects = (EffectPreviewMode)mode);
+
+        // The three have the same choices, in the same order.
+        static void Choice(string name, int mode, Action<int> set)
+        {
+            if (!Gui.BeginMenu(name))
+            {
+                return;
+            }
+
+            for (int i = 0; i < s_modes.Length; i++)
+            {
+                if (Gui.MenuItem(s_modes[i], null, mode == i))
+                {
+                    set(i);
+                }
+            }
+
+            Gui.EndMenu();
+        }
     }
 
-    /// <summary>An icon button that stays lit in the accent colour while it is on, with a tooltip that names it and its shortcut. True when it was pressed.</summary>
-    private static bool ToggleButton(EditorContext ctx, IconId icon, string id, string name, string? shortcut, bool on)
+    private static readonly string[] s_modes = ["None", "Of what is selected", "All"];
+
+    private static void DrawPlayBorder(EditorProject project, Vector2 min, Vector2 size)
     {
-        if (on)
+        if (!project.IsPlaying)
         {
-            EditorTheme.PushAccentButton();
+            return;
         }
 
-        bool pressed = IconUi.IconButton(ctx.Icons, icon, id, name, shortcut);
-        if (on)
-        {
-            EditorTheme.PopAccentButton();
-        }
-
-        return pressed;
+        ImDrawList* draw = ImGui.GetWindowDrawList();
+        uint borderCol = ImGui.GetColorU32Vec4(project.IsPaused ? EditorTheme.PausedAmber : EditorTheme.PlayingGreen);
+        ImGui.ImDrawListAddRect(draw, Gui.V(min + Vector2.One), Gui.V(min + size - Vector2.One), borderCol, 0f, 2f, ImDrawFlags.None);
     }
 
     private static void HandleDrop(EditorContext ctx, ViewportRenderer renderer, Vector2 min, Vector2 size)
@@ -752,11 +732,18 @@ public sealed unsafe class ViewportPanel
         }
 
         string name = (axis?.ToString() ?? "User") + (ctx.Camera.Orthographic ? " orthographic" : " perspective");
+        ImDrawList* draw = ImGui.GetWindowDrawList();
+        float padX = Gui.Scaled(8f);
+        float padY = Gui.Scaled(4f);
+        float w = IconUi.TextWidth(name);
+        float h = ImGui.GetTextLineHeight();
+        Vector2 boxMin = min + new Vector2(Gui.Scaled(10f), Gui.Scaled(10f));
+        Vector2 boxMax = new(boxMin.X + w + (padX * 2f), boxMin.Y + h + (padY * 2f));
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(boxMin), Gui.V(boxMax), 0xCC16181D, Gui.Scaled(5f), ImDrawFlags.None);
+        ImGui.ImDrawListAddRect(draw, Gui.V(boxMin), Gui.V(boxMax), 0x55FFFFFF, Gui.Scaled(5f), 1f, ImDrawFlags.None);
         fixed (byte* text = Weft.Interop.Utf8.ToZeroTerminated(name))
         {
-            Vector2 at = min + new Vector2(8f, 6f);
-            ImGui.ImDrawListAddTextVec2(ImGui.GetWindowDrawList(), Gui.V(at + Vector2.One), 0xC0000000, text, null);
-            ImGui.ImDrawListAddTextVec2(ImGui.GetWindowDrawList(), Gui.V(at), 0xFFF0F0F0, text, null);
+            ImGui.ImDrawListAddTextVec2(draw, new ImVec2 { X = boxMin.X + padX, Y = boxMin.Y + padY }, 0xFFF2F4F8, text, null);
         }
     }
 
@@ -892,11 +879,7 @@ public sealed unsafe class ViewportPanel
 
         if (!ctx.Project.IsPlaying && ctx.Pressed("view.frame", keys))
         {
-            ModelLibrary models = ctx.Project.Session.Models;
-            if (Picking.Sphere(ctx.Project.World, ctx.Project.Selected.TopLevel(), id => models.BoundsOf(id)) is { } around)
-            {
-                camera.Frame(around.Center, around.Radius, size.X / MathF.Max(size.Y, 1f));
-            }
+            ctx.FrameSelection(size.X / MathF.Max(size.Y, 1f));
         }
     }
 
@@ -1099,5 +1082,93 @@ public sealed unsafe class ViewportPanel
     {
         _surface?.End();
         _surfaceFrom = null;
+    }
+
+    private void HandleContextMenu(EditorContext ctx, bool hovered, EditorProject project)
+    {
+        if (project.IsPlaying)
+        {
+            _rightPressAt = null;
+            return;
+        }
+
+        if (hovered && Gui.MouseClicked(ImGuiMouseButton.Right))
+        {
+            _rightPressAt = Gui.Mouse;
+        }
+
+        if (_rightPressAt is { } press && Gui.MouseReleased(ImGuiMouseButton.Right))
+        {
+            _rightPressAt = null;
+            if (hovered && Vector2.Distance(Gui.Mouse, press) < 4f && !Gui.AnyPopupOpen())
+            {
+                Gui.OpenPopup("##viewport_ctx");
+            }
+        }
+
+        if (!Gui.BeginPopup("##viewport_ctx"))
+        {
+            return;
+        }
+
+        bool hasSelection = project.Selection is not null;
+        if (hasSelection)
+        {
+            if (IconUi.MenuItem(ctx.Icons, IconId.Frame, "Show the selection", ctx.Shortcut("view.frame")))
+            {
+                ctx.FrameSelection();
+            }
+
+            if (IconUi.MenuItem(ctx.Icons, IconId.Duplicate, "Duplicate", ctx.Shortcut("edit.duplicate")))
+            {
+                project.Duplicate(project.Selected.TopLevel());
+            }
+
+            if (IconUi.MenuItem(ctx.Icons, IconId.Copy, "Copy", ctx.Shortcut("edit.copy")))
+            {
+                project.Copy(ctx.Clipboard);
+            }
+
+            if (IconUi.MenuItem(ctx.Icons, IconId.Cut, "Cut", ctx.Shortcut("edit.cut")))
+            {
+                project.Cut(ctx.Clipboard);
+            }
+
+            if (IconUi.MenuItem(ctx.Icons, IconId.Delete, "Delete", ctx.Shortcut("edit.delete")))
+            {
+                project.Delete(project.Selected.TopLevel());
+            }
+
+            if (project.Selected.Count == 1 && project.Selection is { } single && !project.World.IsPrefabInstance(single) && !project.World.IsPrefabMember(single))
+            {
+                if (IconUi.MenuItem(ctx.Icons, IconId.Prefab, "Create prefab..."))
+                {
+                    ctx.RequestCreatePrefab?.Invoke(single);
+                }
+            }
+
+            Ui.Separator();
+        }
+
+        bool canPaste = ClipboardScene.LooksLikeScene(ctx.Clipboard.GetText());
+        if (IconUi.MenuItem(ctx.Icons, IconId.Paste, "Paste", ctx.Shortcut("edit.paste"), canPaste))
+        {
+            project.Paste(ctx.Clipboard);
+        }
+
+        if (IconUi.BeginMenu(ctx.Icons, IconId.New, "Create"))
+        {
+            HierarchyPanel.CreateMenu(ctx.Icons, project, default)?.Invoke();
+            Gui.EndMenu();
+        }
+
+        Ui.Separator();
+        if (IconUi.BeginMenu(ctx.Icons, IconId.Camera, "Camera"))
+        {
+            DrawCameraMenu(ctx);
+            Gui.EndMenu();
+        }
+
+        Gui.EndPopup();
     }
 }

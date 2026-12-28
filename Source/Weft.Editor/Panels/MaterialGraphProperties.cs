@@ -229,7 +229,7 @@ internal static unsafe class MaterialGraphProperties
         string popup = id + "_popup";
         if (pressed)
         {
-            Gui.OpenPopup(popup);
+            Gui.OpenMenu(popup);
         }
 
         if (Gui.BeginPopup(popup))

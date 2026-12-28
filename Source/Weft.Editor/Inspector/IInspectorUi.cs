@@ -92,8 +92,9 @@ public interface IInspectorUi
 
     /// <summary>
     /// A text field: one line, or with <paramref name="multiline"/> a box of several. Returns true when the person changed the text this frame (and has written it into <paramref name="value"/>).
+    /// While a line is empty <paramref name="hint"/> is shown in it, in grey: what it means to leave it so.
     /// </summary>
-    bool TextInput(string label, ref string value, bool multiline);
+    bool TextInput(string label, ref string value, bool multiline, string hint = "");
 
     /// <summary>A small button, with <paramref name="icon"/> before its text when there is one and the editor has it; true when it was pressed this frame. Give buttons of the same label their own id scope (<see cref="PushId"/>).</summary>
     bool Button(string label, IconId? icon = null);
@@ -109,6 +110,12 @@ public interface IInspectorUi
 
     /// <summary>Marks a field as overridden from a prefab (accent bar and text tint).</summary>
     void BeginOverridden(bool overridden) { }
+
+    /// <summary>Begins a field whose value can be put back to its default: with <paramref name="changed"/> it is not the default, and the row has an arrow for that.</summary>
+    void BeginResettable(bool changed) { }
+
+    /// <summary>Ends <see cref="BeginResettable"/>; true when the arrow was pressed.</summary>
+    bool EndResettable() => false;
 
     /// <summary>Ends <see cref="BeginOverridden"/>.</summary>
     void EndOverridden(bool overridden) { }

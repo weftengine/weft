@@ -23,6 +23,8 @@ Located in `Docs/assets/brand/`. SVGs are hand-written `path`-only files (< 2 Ki
 | --- | --- |
 | README header | A (`weft-mark-light.svg` / `-dark.svg` via `<picture>` `prefers-color-scheme`) |
 | Documentation site | A (`weft-mark-dark.svg`) `theme.logo`; C `theme.favicon` in `mkdocs.yml` (shared by DocFX pages) |
+| Editor's menu bar | B without its square, and the letters of the wordmark, 64 px wide in the color of quiet text (`Source/Weft.Editor/Resources/icons/source/weft/weft-wordmark.svg`) |
+| Editor's start screen | A (`weft-mark-dark.svg`) at 64 px in the color of text |
 | Editor & dev runtime window | B at `256, 128, 64, 32` px (`Source/Weft.Host/Resources/weft-icon-<n>.png`, via `EngineIcon` / `Window.SetIcon` when game has no `Icon`) |
 | Exported game | None (keeps OS default when game sets no `Icon`) |
 
@@ -39,7 +41,7 @@ Keep **32 units** (12.5% of the 256 box width, or 32 units of wordmark height) c
 - **≥ 48 px:** Full mark (A).
 - **24–47 px (and app icons/banners at any size):** Compact mark without orbit (B).
 - **< 24 px (16 px favicons):** Thread behind body (C).
-- **Wordmark:** ≥ 96 px high.
+- **Wordmark:** ≥ 96 px high; below that without the orbit, as in the editor's menu bar.
 
 ## Rendering the PNGs
 

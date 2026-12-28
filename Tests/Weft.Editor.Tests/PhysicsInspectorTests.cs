@@ -148,7 +148,7 @@ public sealed class PhysicsInspectorTests
         rig.DrawCollider(e, keep: true);
 
         DrawnWidget row = rig.Ui.Single("drag", "Rotation");
-        Assert.Contains("deg", row.Format, StringComparison.Ordinal);
+        Assert.Contains("°", row.Format, StringComparison.Ordinal);
         Assert.Equal([0, 0, 90], row.Numbers);
         Assert.Equal(new Vector3(10, 20, 30), rig.World.Get<Collider>(e).Rotation);
     }

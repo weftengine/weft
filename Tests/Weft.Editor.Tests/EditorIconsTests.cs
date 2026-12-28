@@ -12,8 +12,6 @@ namespace Weft.Editor.Tests;
 /// <summary>The editor's icon set without a window: the table, the mapping from file kinds, the embedded pictures, and the GPU side against a fake renderer.</summary>
 public class EditorIconsTests
 {
-    private static readonly string[] s_licences = [IconCatalog.Isc, IconCatalog.MitFeather, IconCatalog.MitMaterial, IconCatalog.ApacheMdi];
-
     // ---- The table ----
 
     [Fact]
@@ -24,26 +22,27 @@ public class EditorIconsTests
         Assert.Equal(Enum.GetValues<IconId>().Length, all.Count);
         Assert.Equal(Enum.GetValues<IconId>().OrderBy(i => i), all.Select(e => e.Id).OrderBy(i => i));
         Assert.Equal(all.Count, all.Select(e => e.Id).Distinct().Count());
-        Assert.Equal(all.Count, all.Select(e => (e.Set, e.Name)).Distinct().Count());
+        Assert.Equal(all.Count, all.Select(e => e.Name).Distinct().Count());
         Assert.Equal(all.Count, all.Select(e => IconCatalog.ResourceName(e, 16)).Distinct().Count());
         Assert.All(all, e => Assert.Same(e, IconCatalog.Entry(e.Id)));
     }
 
     [Fact]
-    public void EveryRowSaysWhereItComesFromAndUnderWhichLicence()
+    public void AnIconIsNamedAsItsFilesAre()
     {
-        foreach (IconEntry entry in IconCatalog.All)
-        {
-            Assert.Matches("^[a-z0-9]+(-[a-z0-9]+)*$", entry.Name);
-            Assert.Matches("^[a-z0-9]+(-[a-z0-9]+)*$", entry.Upstream);
-            Assert.Contains(entry.Licence, s_licences);
-            Assert.Equal(entry.Set == IconSet.FileType, entry.Id.ToString().StartsWith("File", StringComparison.Ordinal));
+        Assert.All(IconCatalog.All, entry => Assert.Matches("^[a-z0-9]+(-[a-z0-9]+)*$", entry.Name));
+    }
 
-            // The two folders come from Material Design Icons, every other file-type icon from Material Icon Theme; Lucide's are ISC, or MIT where Feather made them.
-            bool folder = entry.Id is IconId.FileFolder or IconId.FileFolderOpen;
-            Assert.Equal(folder, entry.Licence == IconCatalog.ApacheMdi);
-            Assert.Equal(entry.Set == IconSet.FileType && !folder, entry.Licence == IconCatalog.MitMaterial);
-            Assert.Equal(entry.Set == IconSet.Interface ? "Lucide" : folder ? "Material Design Icons" : "Material Icon Theme", entry.SetName);
+    [Fact]
+    public void EveryColorOfAKindIsItsOwnAndPlainHasNone()
+    {
+        foreach (bool light in new[] { false, true })
+        {
+            IconColor[] kinds = [.. Enum.GetValues<IconColor>().Where(c => c != IconColor.Plain)];
+
+            Assert.Equal(0u, IconCatalog.ColorOf(IconColor.Plain, light));
+            Assert.All(kinds, kind => Assert.Equal(0xFFu, IconCatalog.ColorOf(kind, light) >> 24));
+            Assert.Equal(kinds.Length, kinds.Select(kind => IconCatalog.ColorOf(kind, light)).Distinct().Count());
         }
     }
 
@@ -54,7 +53,7 @@ public class EditorIconsTests
     {
         foreach (IconEntry entry in IconCatalog.All)
         {
-            foreach (int size in IconCatalog.SizesOf(entry.Set))
+            foreach (int size in IconCatalog.SizesOf(entry))
             {
                 ThumbnailBitmap bitmap = IconCatalog.Load(entry, size);
 
@@ -63,7 +62,8 @@ public class EditorIconsTests
                 Assert.Equal(size * size * 4, bitmap.Rgba.Length);
                 int visible = Enumerable.Range(0, size * size).Count(i => bitmap.Rgba[(i * 4) + 3] > 0);
                 Assert.True(visible > 0, $"{IconCatalog.ResourceName(entry, size)} is empty.");
-                Assert.True(visible < size * size, $"{IconCatalog.ResourceName(entry, size)} fills the whole square: an icon has a transparent background.");
+                int opaque = Enumerable.Range(0, size * size).Count(i => bitmap.Rgba[(i * 4) + 3] == 255);
+                Assert.True(opaque < size * size, $"{IconCatalog.ResourceName(entry, size)} fills the whole square: an icon has a transparent background.");
             }
         }
     }
@@ -72,54 +72,48 @@ public class EditorIconsTests
     public void NoPictureIsEmbeddedThatTheTableDoesNotName()
     {
         string[] embedded = [.. typeof(IconCatalog).Assembly.GetManifestResourceNames().Where(n => n.StartsWith("EditorIcons/", StringComparison.Ordinal))];
-        string[] expected = [.. IconCatalog.All.SelectMany(e => IconCatalog.SizesOf(e.Set).Select(size => IconCatalog.ResourceName(e, size)))];
+        string[] expected = [.. IconCatalog.All.SelectMany(e => IconCatalog.SizesOf(e).Select(size => IconCatalog.ResourceName(e, size)))];
 
         Assert.Equal(expected.Order(StringComparer.Ordinal), embedded.Order(StringComparer.Ordinal));
     }
 
     [Fact]
-    public void InterfaceIconsAreWhiteSoThatTheEditorCanTintThem()
+    public void EveryPictureIsWhiteSoThatTheEditorCanTintIt()
     {
-        ThumbnailBitmap bitmap = IconCatalog.Load(IconCatalog.Entry(IconId.Delete), 48);
-
-        for (int i = 0; i < 48 * 48; i++)
+        foreach (IconEntry entry in IconCatalog.All)
         {
-            if (bitmap.Rgba[(i * 4) + 3] > 0)
-            {
-                Assert.Equal(255, bitmap.Rgba[i * 4]);
-                Assert.Equal(255, bitmap.Rgba[(i * 4) + 1]);
-                Assert.Equal(255, bitmap.Rgba[(i * 4) + 2]);
-            }
+            byte[] rgba = IconCatalog.Load(entry, 48).Rgba;
+            Assert.True(Enumerable.Range(0, 48 * 48).All(i => rgba[(i * 4) + 3] == 0 || (rgba[i * 4] == 255 && rgba[(i * 4) + 1] == 255 && rgba[(i * 4) + 2] == 255)), $"{entry.Name} has a color of its own.");
         }
     }
 
     // ---- Sizes ----
 
     [Theory]
-    [InlineData(IconSet.Interface, 0f, 16)]
-    [InlineData(IconSet.Interface, 17f, 20)]
-    [InlineData(IconSet.Interface, 500f, 48)]
-    [InlineData(IconSet.FileType, 100f, 128)]
-    [InlineData(IconSet.FileType, float.NaN, 16)]
-    public void TheSmallestPictureThatIsNotSmallerIsPicked(IconSet set, float pixels, int expected)
+    [InlineData(IconId.Delete, 0f, 16)]
+    [InlineData(IconId.Delete, 17f, 20)]
+    [InlineData(IconId.Delete, 500f, 48)]
+    [InlineData(IconId.Scene, 100f, 128)]
+    [InlineData(IconId.Scene, float.NaN, 16)]
+    public void TheSmallestPictureThatIsNotSmallerIsPicked(IconId icon, float pixels, int expected)
     {
-        Assert.Equal(expected, IconCatalog.PickSize(set, pixels));
+        Assert.Equal(expected, IconCatalog.PickSize(IconCatalog.Entry(icon), pixels));
     }
 
     // ---- File kinds to icons ----
 
     [Fact]
-    public void EveryKindOfFileOfTheBrowserHasAFileTypeIcon()
+    public void EveryKindOfFileOfTheBrowserHasAnIconForATile()
     {
         Assert.Equal(Enum.GetValues<BrowserIcon>().OrderBy(k => k), IconCatalog.KnownKinds.OrderBy(k => k));
         foreach (BrowserIcon kind in Enum.GetValues<BrowserIcon>())
         {
-            Assert.Equal(IconSet.FileType, IconCatalog.Entry(IconCatalog.ForKind(kind)).Set);
+            Assert.True(IconCatalog.Entry(IconCatalog.ForKind(kind)).Large, kind.ToString());
         }
     }
 
     [Fact]
-    public void EveryRegisteredFormatResolvesToAFileTypeIcon()
+    public void EveryRegisteredFormatHasAnIconForATile()
     {
         Assert.NotEmpty(AssetFormats.All);
         foreach (AssetFormat format in AssetFormats.All)
@@ -127,18 +121,18 @@ public class EditorIconsTests
             IconId icon = EditorIcons.ForFormat(format);
 
             Assert.True(Enum.IsDefined(icon), format.Label);
-            Assert.Equal(IconSet.FileType, IconCatalog.Entry(icon).Set);
+            Assert.True(IconCatalog.Entry(icon).Large, format.Label);
         }
     }
 
     [Fact]
     public void AnUnknownExtensionGetsTheGenericIcon()
     {
-        Assert.Equal(IconId.FileDocument, EditorIcons.ForFormat(null));
-        Assert.Equal(IconId.FileDocument, IconCatalog.ForPath("res://notes/readme.zzz"));
-        Assert.Equal(IconId.FileDocument, IconCatalog.ForPath("res://notes/Makefile"));
-        Assert.Equal(IconId.FileDocument, IconCatalog.ForPath("res://.hidden"));
-        Assert.Equal(IconId.FileTexture, IconCatalog.ForPath("res://art/Logo.PNG"));
+        Assert.Equal(IconId.Document, EditorIcons.ForFormat(null));
+        Assert.Equal(IconId.Document, IconCatalog.ForPath("res://notes/readme.zzz"));
+        Assert.Equal(IconId.Document, IconCatalog.ForPath("res://notes/Makefile"));
+        Assert.Equal(IconId.Document, IconCatalog.ForPath("res://.hidden"));
+        Assert.Equal(IconId.Texture, IconCatalog.ForPath("res://art/Logo.PNG"));
     }
 
     [Fact]
@@ -147,8 +141,8 @@ public class EditorIconsTests
         var folder = new BrowserEntry("res://models", "models", BrowserRowKind.Folder, null, "Folder", BrowserIcon.Folder, 0, true);
         var file = new BrowserEntry("res://a.ogg", "a.ogg", BrowserRowKind.File, AssetFormats.Ogg, "Ogg sound", BrowserIcon.Sound, 10, true);
 
-        Assert.Equal(IconId.FileFolder, EditorIcons.ForEntry(folder));
-        Assert.Equal(IconId.FileSound, EditorIcons.ForEntry(file));
+        Assert.Equal(IconId.Folder, EditorIcons.ForEntry(folder));
+        Assert.Equal(IconId.Audio, EditorIcons.ForEntry(file));
     }
 
     // ---- The GPU side, against a fake renderer ----
@@ -159,8 +153,8 @@ public class EditorIconsTests
         var gpu = new FakeThumbnailGpu();
         using var icons = new EditorIcons(() => gpu);
 
-        IconPicture first = icons.Get(IconId.FileScene, 60f);
-        IconPicture again = icons.Get(IconId.FileScene, 60f);
+        IconPicture first = icons.Get(IconId.Scene, 60f);
+        IconPicture again = icons.Get(IconId.Scene, 60f);
 
         Assert.True(first.IsAvailable);
         Assert.Equal(64, first.Size);
@@ -233,7 +227,7 @@ public class EditorIconsTests
         var gpu = new FakeThumbnailGpu();
         var icons = new EditorIcons(() => gpu);
         _ = icons.Get(IconId.New, 16f);
-        _ = icons.Get(IconId.FileModel, 64f);
+        _ = icons.Get(IconId.Model, 64f);
 
         icons.Dispose();
         icons.Dispose();

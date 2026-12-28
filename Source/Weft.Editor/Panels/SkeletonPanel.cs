@@ -181,8 +181,8 @@ public sealed unsafe class SkeletonPanel
     private void DrawTree(EditorContext ctx, SkeletonEditorModel model)
     {
         SkeletonAsset skeleton = model.Skeleton!;
-        ImGui.SetNextItemWidth(-1f);
-        _ = Gui.InputText("##filter", ref _filter, hint: "Find a joint or a socket");
+        _ = EditorUi.SearchField(ctx.Icons, "##filter", ref _filter, Gui.Available.X, "Find a joint or a socket");
+        ReadNames(skeleton);
         if (_filter.Trim() is { Length: > 0 } wanted)
         {
             // What is looked for, one under the other: where it hangs is in the picture.
@@ -277,10 +277,16 @@ public sealed unsafe class SkeletonPanel
         }
 
         Gui.SameLine();
-        Ui.Text(one.Name); // beside the row and not its label: a name with ## in it is none
-        if (one.Role is { } role)
+        string shown = _shortNames ? ShortName(one.Name) : one.Name;
+        Ui.Text(shown); // beside the row and not its label: a name with ## in it is none
+        if (shown.Length < one.Name.Length)
         {
-            Aside(SkeletonInspectorView.NameOf(role));
+            Gui.Tooltip(one.Name);
+        }
+
+        if (one.Role is { } role && SkeletonInspectorView.NameOf(role) is var part && !part.Replace(" ", "", StringComparison.Ordinal).Equals(shown, StringComparison.OrdinalIgnoreCase))
+        {
+            Aside(part);
         }
 
         foreach (SkeletonConstraint constraint in model.Skeleton.Constraints)
@@ -299,6 +305,26 @@ public sealed unsafe class SkeletonPanel
         Gui.PopId();
         return open;
     }
+
+    /// <summary>The name of a joint without the namespace that an animation program puts before every one: <c>Spine</c> of <c>mixamorig:Spine</c>.</summary>
+    internal static string ShortName(string name)
+    {
+        int colon = name.LastIndexOf(':');
+        return colon >= 0 && colon < name.Length - 1 ? name[(colon + 1)..] : name;
+    }
+
+    // Whether the list can do with the short names: no two joints have the same one.
+    private void ReadNames(SkeletonAsset skeleton)
+    {
+        if (!ReferenceEquals(_namesOf, skeleton))
+        {
+            _namesOf = skeleton;
+            _shortNames = skeleton.Joints.Select(j => ShortName(j.Name)).Distinct(StringComparer.Ordinal).Count() == skeleton.Joints.Count;
+        }
+    }
+
+    private SkeletonAsset? _namesOf;
+    private bool _shortNames;
 
     private static void Aside(string text)
     {

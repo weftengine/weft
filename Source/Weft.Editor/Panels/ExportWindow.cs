@@ -71,6 +71,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
             return;
         }
 
+        EditorUi.PlaceDialog(0f, 0f);
         if (Ui.Begin("Export game", ref _open, ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.AlwaysAutoResize))
         {
             if (model.Job is not null)
@@ -83,6 +84,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
             }
         }
 
+        EditorUi.EscapeCloses(ref _open);
         Ui.End();
         if (!_open && model.IsRunning)
         {
@@ -147,10 +149,15 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         string? whyNot = model.WhyNot;
         Gui.Disabled(whyNot is not null, () =>
         {
+            EditorTheme.PushAccentButton();
+            bool expBold = EditorFonts.PushBold();
             if (IconUi.Button(Icons, IconId.Export, "Export") && !model.Start(out string? problem) && problem is not null)
             {
                 Wrapped(problem, Red);
             }
+
+            EditorFonts.Pop(expBold);
+            EditorTheme.PopAccentButton();
         });
         if (whyNot is not null)
         {

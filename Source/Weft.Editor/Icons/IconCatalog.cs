@@ -2,210 +2,292 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Weft.Audio;
 using Weft.Content;
 using Weft.Content.Assets;
 using Weft.Ecs;
 using Weft.Editor.Assets;
 using Weft.Editor.Thumbnails;
+using Weft.Navigation;
+using Weft.Network.Replication;
+using Weft.Physics;
 using Weft.Reflection;
 using Weft.Rendering;
 
 namespace Weft.Editor.Icons;
 
-/// <summary>One row of <see cref="IconCatalog"/>: an icon, the files of its pictures and where it comes from.</summary>
-/// <param name="Id">The icon.</param>
-/// <param name="Name">The name of its pictures: <c>ui-&lt;Name&gt;-&lt;size&gt;.png</c> for an interface icon, <c>file-&lt;Name&gt;-&lt;size&gt;.png</c> for a file-type icon.</param>
-/// <param name="Set">The set it comes from.</param>
-/// <param name="Upstream">The icon's name in the upstream set (the file <c>&lt;Upstream&gt;.svg</c> under <c>Resources/icons/source</c>).</param>
-/// <param name="Licence">The licence it is used under (<see cref="IconCatalog.Isc"/>, <see cref="IconCatalog.MitFeather"/>, <see cref="IconCatalog.MitMaterial"/>, <see cref="IconCatalog.ApacheMdi"/>).</param>
-public sealed record IconEntry(IconId Id, string Name, IconSet Set, string Upstream, string Licence)
+/// <summary>What an icon's color says: the kind of thing it stands for. The colors are the same everywhere (the hierarchy, the inspector, the asset browser, menus), so a kind is found by its color as well as by its shape.</summary>
+public enum IconColor
 {
-    /// <summary>The upstream set's name (the licence tells the two sets of file-type icons apart).</summary>
-    public string SetName => Set == IconSet.Interface ? IconCatalog.LucideName : Licence == IconCatalog.ApacheMdi ? IconCatalog.MdiName : IconCatalog.MaterialName;
+    /// <summary>The color of text: a command, or a thing of no kind of its own.</summary>
+    Plain,
+
+    /// <summary>Lights: yellow.</summary>
+    Light,
+
+    /// <summary>Cameras and what they do to the picture: cyan.</summary>
+    Camera,
+
+    /// <summary>Models: blue-grey.</summary>
+    Model,
+
+    /// <summary>Prefabs: blue.</summary>
+    Prefab,
+
+    /// <summary>Physics: green.</summary>
+    Physics,
+
+    /// <summary>Sound: violet.</summary>
+    Audio,
+
+    /// <summary>Animation and characters: orange.</summary>
+    Animation,
+
+    /// <summary>Navigation: teal.</summary>
+    Navigation,
+
+    /// <summary>Particle effects: pink.</summary>
+    Effect,
+
+    /// <summary>Terrain and sky: leaf green.</summary>
+    Nature,
+
+    /// <summary>Materials: rose.</summary>
+    Material,
+
+    /// <summary>Shaders: purple.</summary>
+    Shader,
+
+    /// <summary>Images: turquoise.</summary>
+    Texture,
+
+    /// <summary>Scripts: sky blue.</summary>
+    Script,
+
+    /// <summary>Data and curves: sand.</summary>
+    Data,
+
+    /// <summary>Fonts and texts: light grey-blue.</summary>
+    Text,
+
+    /// <summary>Scenes: amber.</summary>
+    Scene,
+
+    /// <summary>What goes over the network: azure.</summary>
+    Network,
+
+    /// <summary>Folders: tan.</summary>
+    Folder,
+
+    /// <summary>Files of no kind of their own: grey.</summary>
+    Document,
+
+    /// <summary>Information: blue.</summary>
+    Info,
+
+    /// <summary>Warnings: amber.</summary>
+    Warning,
+
+    /// <summary>Errors: red.</summary>
+    Error,
 }
 
+/// <summary>One row of <see cref="IconCatalog"/>: an icon, its picture and its color.</summary>
+/// <param name="Id">The icon.</param>
+/// <param name="Name">The name of its pictures: <c>&lt;Name&gt;-&lt;size&gt;.png</c>, and of the drawing they are made from, <c>&lt;Name&gt;.svg</c>.</param>
+/// <param name="Color">What its color says.</param>
+/// <param name="Large">It is shown on the tiles of the asset browser too: it has pictures up to 256 pixels.</param>
+public sealed record IconEntry(IconId Id, string Name, IconColor Color, bool Large = false);
+
 /// <summary>
-/// The table of the editor's icons: for each <see cref="IconId"/> the picture it is, the set and the licence it comes from, and the one table that says which file-type icon each kind of file has (<see cref="ForKind"/>,
-/// which goes by the browser's kind of a format: <see cref="BrowserEntry.IconOf"/>, which goes by <see cref="AssetFormats"/>). Pure code: the pictures are PNG files embedded in the editor, rendered from the SVG
-/// files under <c>Source/Weft.Editor/Resources/icons/source</c> as <c>Docs/contributing/icons.md</c> says; <see cref="Load"/> decodes one.
+/// The table of the editor's icons: for each <see cref="IconId"/> the picture it is and its color, and which icon a kind of file (<see cref="ForKind"/>, which goes by the browser's kind of a format:
+/// <see cref="BrowserEntry.IconOf"/>), an entity (<see cref="ForEntity"/>) and a component (<see cref="ForComponent"/>) has. Pure code: the pictures are white PNG files embedded in the editor, rendered from the
+/// SVG files under <c>Source/Weft.Editor/Resources/icons/source</c> as <c>Docs/contributing/icons.md</c> says; <see cref="Load"/> decodes one, and it is given its color when it is drawn.
 /// </summary>
 public static class IconCatalog
 {
-    /// <summary>The licence of the interface icons Lucide made itself.</summary>
-    public const string Isc = "ISC";
-
-    /// <summary>The licence of the interface icons derived from Feather (Lucide's <c>LICENSE</c> lists them): MIT.</summary>
-    public const string MitFeather = "MIT (Feather)";
-
-    /// <summary>The licence of the file-type icons of Material Icon Theme.</summary>
-    public const string MitMaterial = "MIT";
-
-    /// <summary>The licence of the folder icons of Material Design Icons (its Pictogrammers Free License puts them under Apache-2.0).</summary>
-    public const string ApacheMdi = "Apache-2.0";
-
-    /// <summary>The name of the set of the folder icons.</summary>
-    public const string MdiName = "Material Design Icons";
-
-    /// <summary>The name of the set of the interface icons.</summary>
-    public const string LucideName = "Lucide";
-
-    /// <summary>The name of the set of the file-type icons (all but the folders).</summary>
-    public const string MaterialName = "Material Icon Theme";
-
     private static readonly IconEntry[] s_all =
     [
-        UiIcon(IconId.New, "new", "plus", MitFeather),
-        UiIcon(IconId.NewFile, "new-file", "file-plus", Isc),
-        UiIcon(IconId.NewFolder, "new-folder", "folder-plus", Isc),
-        UiIcon(IconId.Delete, "delete", "trash", MitFeather),
-        UiIcon(IconId.Rename, "rename", "pencil", Isc),
-        UiIcon(IconId.Refresh, "refresh", "refresh-cw", Isc),
-        UiIcon(IconId.Search, "search", "search", MitFeather),
-        UiIcon(IconId.Filter, "filter", "funnel", Isc),
-        UiIcon(IconId.Folder, "folder", "folder", Isc),
-        UiIcon(IconId.FolderOpen, "folder-open", "folder-open", Isc),
-        UiIcon(IconId.GridView, "grid-view", "layout-grid", Isc),
-        UiIcon(IconId.ListView, "list-view", "list", Isc),
-        UiIcon(IconId.Play, "play", "play", Isc),
-        UiIcon(IconId.Stop, "stop", "square", MitFeather),
-        UiIcon(IconId.Pause, "pause", "pause", Isc),
-        UiIcon(IconId.Settings, "settings", "settings", Isc),
-        UiIcon(IconId.Save, "save", "save", Isc),
-        UiIcon(IconId.Undo, "undo", "undo-2", Isc),
-        UiIcon(IconId.Redo, "redo", "redo-2", Isc),
-        UiIcon(IconId.Export, "export", "upload", MitFeather),
-        UiIcon(IconId.Import, "import", "download", MitFeather),
-        UiIcon(IconId.Copy, "copy", "copy", Isc),
-        UiIcon(IconId.Duplicate, "duplicate", "copy-plus", Isc),
-        UiIcon(IconId.Cut, "cut", "scissors", Isc),
-        UiIcon(IconId.Paste, "paste", "clipboard-paste", Isc),
-        UiIcon(IconId.Close, "close", "x", MitFeather),
-        UiIcon(IconId.Check, "check", "check", MitFeather),
-        UiIcon(IconId.Expand, "expand", "chevron-down", MitFeather),
-        UiIcon(IconId.Next, "next", "chevron-right", MitFeather),
-        UiIcon(IconId.Up, "up", "arrow-up", MitFeather),
-        UiIcon(IconId.Back, "back", "arrow-left", MitFeather),
-        UiIcon(IconId.Forward, "forward", "arrow-right", MitFeather),
-        UiIcon(IconId.Visible, "visible", "eye", Isc),
-        UiIcon(IconId.Hidden, "hidden", "eye-off", Isc),
-        UiIcon(IconId.Sort, "sort", "arrow-up-down", Isc),
-        UiIcon(IconId.Info, "info", "info", MitFeather),
-        UiIcon(IconId.Warning, "warning", "triangle-exclamation-point", MitFeather),
-        UiIcon(IconId.Locked, "locked", "lock", MitFeather),
-        UiIcon(IconId.OpenExternal, "open-external", "external-link", MitFeather),
-        UiIcon(IconId.SaveAs, "save-as", "save-all", Isc),
-        UiIcon(IconId.OpenProject, "open-project", "folder-input", Isc),
-        UiIcon(IconId.History, "history", "rotate-ccw-clock", Isc),
-        UiIcon(IconId.Quit, "quit", "log-out", MitFeather),
-        UiIcon(IconId.PasteChild, "paste-child", "clipboard-plus", Isc),
-        UiIcon(IconId.Preferences, "preferences", "sliders-horizontal", Isc),
-        UiIcon(IconId.EntityEmpty, "entity", "square-dashed", Isc),
-        UiIcon(IconId.Light, "light", "lightbulb", Isc),
-        UiIcon(IconId.Sun, "sun", "sun", Isc),
-        UiIcon(IconId.Camera, "camera", "camera", Isc),
-        UiIcon(IconId.Model, "model", "box", Isc),
-        UiIcon(IconId.Component, "component", "component", Isc),
-        UiIcon(IconId.Move, "move", "move", MitFeather),
-        UiIcon(IconId.Rotate, "rotate", "rotate-3d", Isc),
-        UiIcon(IconId.Scale, "scale", "scale-3d", Isc),
-        UiIcon(IconId.Transform, "transform", "move-3d", Isc),
-        UiIcon(IconId.Step, "step", "step-forward", Isc),
-        UiIcon(IconId.Debugger, "debugger", "bug", Isc),
-        UiIcon(IconId.Shapes, "shapes", "shapes", Isc),
-        UiIcon(IconId.EngineObjects, "engine-objects", "boxes", Isc),
-        UiIcon(IconId.Keys, "keys", "keyboard", Isc),
-        UiIcon(IconId.Key, "key", "key-round", Isc),
-        UiIcon(IconId.Error, "error", "circle-x", MitFeather),
-        UiIcon(IconId.MainCamera, "main-camera", "video", Isc),
-        UiIcon(IconId.Body, "body", "weight", Isc),
-        UiIcon(IconId.Listener, "listener", "ear", Isc),
-        UiIcon(IconId.Reverb, "reverb", "audio-waveform", Isc),
-        UiIcon(IconId.Prefab, "prefab", "package", Isc),
-        UiIcon(IconId.World, "world", "globe", Isc),
-        UiIcon(IconId.Snap, "snap", "magnet", Isc),
-        UiIcon(IconId.Speed, "speed", "gauge", Isc),
-        UiIcon(IconId.Ortho, "ortho", "grid-3x3", Isc),
-        FolderIcon(IconId.FileFolder, "folder", "folder"),
-        FolderIcon(IconId.FileFolderOpen, "folder-open", "folder-open"),
-        FileIcon(IconId.FileScene, "scene", "tree"),
-        FileIcon(IconId.FilePrefab, "prefab", "template"),
-        FileIcon(IconId.FileMaterial, "material", "palette"),
-        FileIcon(IconId.FileData, "data", "database"),
-        FileIcon(IconId.FileCurve, "curve", "tune"),
-        FileIcon(IconId.FileStrings, "strings", "i18n"),
-        FileIcon(IconId.FileFont, "font", "font"),
-        FileIcon(IconId.FilePhysicsMaterial, "physics-material", "architecture"),
-        FileIcon(IconId.FileModel, "model", "3d"),
-        FileIcon(IconId.FileTexture, "texture", "image"),
-        FileIcon(IconId.FileSound, "sound", "audio"),
-        FileIcon(IconId.FileSoundEvent, "sound-event", "lilypond"),
-        FileIcon(IconId.FileEffect, "effect", "firebase"),
-        FileIcon(IconId.FileShader, "shader", "shader"),
-        FileIcon(IconId.FileScript, "script", "luau"),
-        FileIcon(IconId.FileXml, "xml", "xml"),
-        FileIcon(IconId.FileDocument, "document", "document"),
-        FileIcon(IconId.FileManifest, "manifest", "settings"),
-        FileIcon(IconId.FilePack, "pack", "zip"),
-        FileIcon(IconId.FileImported, "imported", "installation"),
-        FileIcon(IconId.FileVisualShader, "visual-shader", "pipeline"),
-        FileIcon(IconId.FileAnimationGraph, "animation-graph", "video"),
-        FileIcon(IconId.FileSkeleton, "skeleton", "robot"),
+        new(IconId.New, "new", IconColor.Plain),
+        new(IconId.NewFile, "new-file", IconColor.Plain),
+        new(IconId.NewFolder, "new-folder", IconColor.Plain),
+        new(IconId.Delete, "delete", IconColor.Plain),
+        new(IconId.Rename, "rename", IconColor.Plain),
+        new(IconId.Refresh, "refresh", IconColor.Plain),
+        new(IconId.Search, "search", IconColor.Plain),
+        new(IconId.Filter, "filter", IconColor.Plain),
+        new(IconId.Folder, "folder", IconColor.Folder, Large: true),
+        new(IconId.FolderOpen, "folder-open", IconColor.Folder, Large: true),
+        new(IconId.GridView, "grid-view", IconColor.Plain),
+        new(IconId.ListView, "list-view", IconColor.Plain),
+        new(IconId.Play, "play", IconColor.Plain),
+        new(IconId.Stop, "stop", IconColor.Plain),
+        new(IconId.Pause, "pause", IconColor.Plain),
+        new(IconId.Step, "step", IconColor.Plain),
+        new(IconId.Settings, "settings", IconColor.Plain, Large: true),
+        new(IconId.Save, "save", IconColor.Plain),
+        new(IconId.SaveAs, "save-as", IconColor.Plain),
+        new(IconId.Undo, "undo", IconColor.Plain),
+        new(IconId.Redo, "redo", IconColor.Plain),
+        new(IconId.Export, "export", IconColor.Plain),
+        new(IconId.Import, "import", IconColor.Plain, Large: true),
+        new(IconId.Copy, "copy", IconColor.Plain),
+        new(IconId.Duplicate, "duplicate", IconColor.Plain),
+        new(IconId.Cut, "cut", IconColor.Plain),
+        new(IconId.Paste, "paste", IconColor.Plain),
+        new(IconId.PasteChild, "paste-child", IconColor.Plain),
+        new(IconId.Close, "close", IconColor.Plain),
+        new(IconId.Check, "check", IconColor.Plain),
+        new(IconId.Expand, "expand", IconColor.Plain),
+        new(IconId.Next, "next", IconColor.Plain),
+        new(IconId.Collapse, "collapse", IconColor.Plain),
+        new(IconId.ExpandAll, "expand-all", IconColor.Plain),
+        new(IconId.CollapseAll, "collapse-all", IconColor.Plain),
+        new(IconId.Up, "up", IconColor.Plain),
+        new(IconId.Back, "back", IconColor.Plain),
+        new(IconId.Forward, "forward", IconColor.Plain),
+        new(IconId.Visible, "visible", IconColor.Plain),
+        new(IconId.Hidden, "hidden", IconColor.Plain),
+        new(IconId.Sort, "sort", IconColor.Plain),
+        new(IconId.Info, "info", IconColor.Info),
+        new(IconId.Warning, "warning", IconColor.Warning),
+        new(IconId.Error, "error", IconColor.Error),
+        new(IconId.Locked, "locked", IconColor.Plain),
+        new(IconId.OpenExternal, "open-external", IconColor.Plain),
+        new(IconId.History, "history", IconColor.Plain),
+        new(IconId.Quit, "quit", IconColor.Plain),
+        new(IconId.Preferences, "preferences", IconColor.Plain),
+        new(IconId.Keys, "keys", IconColor.Plain),
+        new(IconId.Key, "key", IconColor.Plain),
+        new(IconId.More, "more", IconColor.Plain),
+        new(IconId.Move, "move", IconColor.Plain),
+        new(IconId.Rotate, "rotate", IconColor.Plain),
+        new(IconId.Scale, "scale", IconColor.Plain),
+        new(IconId.World, "world", IconColor.Plain),
+        new(IconId.Local, "local", IconColor.Plain),
+        new(IconId.Snap, "snap", IconColor.Plain),
+        new(IconId.Speed, "speed", IconColor.Plain),
+        new(IconId.Maximize, "maximize", IconColor.Plain),
+        new(IconId.Frame, "frame", IconColor.Plain),
+        new(IconId.Console, "console", IconColor.Plain),
+        new(IconId.Hierarchy, "hierarchy", IconColor.Plain),
+        new(IconId.Inspector, "inspector", IconColor.Plain),
+        new(IconId.Layout, "layout", IconColor.Plain),
+        new(IconId.Debugger, "debugger", IconColor.Plain),
+        new(IconId.EntityEmpty, "entity", IconColor.Plain),
+        new(IconId.Light, "light", IconColor.Light),
+        new(IconId.Sun, "sun", IconColor.Light),
+        new(IconId.Camera, "camera", IconColor.Camera),
+        new(IconId.MainCamera, "main-camera", IconColor.Camera),
+        new(IconId.Model, "model", IconColor.Model, Large: true),
+        new(IconId.Component, "component", IconColor.Plain),
+        new(IconId.Transform, "transform", IconColor.Plain),
+        new(IconId.Shapes, "shapes", IconColor.Physics),
+        new(IconId.Body, "body", IconColor.Physics),
+        new(IconId.Joint, "joint", IconColor.Physics),
+        new(IconId.Character, "character", IconColor.Animation),
+        new(IconId.Ragdoll, "ragdoll", IconColor.Physics),
+        new(IconId.Listener, "listener", IconColor.Audio),
+        new(IconId.Reverb, "reverb", IconColor.Audio),
+        new(IconId.Audio, "audio", IconColor.Audio, Large: true),
+        new(IconId.SoundEvent, "sound-event", IconColor.Audio, Large: true),
+        new(IconId.Prefab, "prefab", IconColor.Prefab, Large: true),
+        new(IconId.Particles, "particles", IconColor.Effect, Large: true),
+        new(IconId.Terrain, "terrain", IconColor.Nature, Large: true),
+        new(IconId.Sky, "sky", IconColor.Nature),
+        new(IconId.Navigation, "navigation", IconColor.Navigation),
+        new(IconId.NavArea, "nav-area", IconColor.Navigation),
+        new(IconId.NavObstacle, "nav-obstacle", IconColor.Navigation),
+        new(IconId.Animation, "animation", IconColor.Animation, Large: true),
+        new(IconId.AnimationGraph, "animation-graph", IconColor.Animation, Large: true),
+        new(IconId.Bone, "bone", IconColor.Animation, Large: true),
+        new(IconId.Footsteps, "footsteps", IconColor.Animation),
+        new(IconId.RootMotion, "root-motion", IconColor.Animation),
+        new(IconId.LookAt, "look-at", IconColor.Animation),
+        new(IconId.Target, "target", IconColor.Animation),
+        new(IconId.Attachment, "attachment", IconColor.Animation),
+        new(IconId.Link, "link", IconColor.Plain),
+        new(IconId.Network, "network", IconColor.Network),
+        new(IconId.PostProcess, "post-process", IconColor.Camera),
+        new(IconId.Probe, "probe", IconColor.Light),
+        new(IconId.Layers, "layers", IconColor.Plain),
+        new(IconId.Script, "script", IconColor.Script, Large: true),
+        new(IconId.VisualShader, "visual-shader", IconColor.Shader, Large: true),
+        new(IconId.PhysicsMaterial, "physics-material", IconColor.Physics, Large: true),
+        new(IconId.Shader, "shader", IconColor.Shader, Large: true),
+        new(IconId.Material, "material", IconColor.Material, Large: true),
+        new(IconId.Texture, "texture", IconColor.Texture, Large: true),
+        new(IconId.Font, "font", IconColor.Text, Large: true),
+        new(IconId.Strings, "strings", IconColor.Text, Large: true),
+        new(IconId.Data, "data", IconColor.Data, Large: true),
+        new(IconId.Curve, "curve", IconColor.Data, Large: true),
+        new(IconId.Xml, "xml", IconColor.Document, Large: true),
+        new(IconId.Document, "document", IconColor.Document, Large: true),
+        new(IconId.Pack, "pack", IconColor.Document, Large: true),
+        new(IconId.Scene, "scene", IconColor.Scene, Large: true),
+        new(IconId.WeftMark, "weft-mark", IconColor.Plain, Large: true),
+        new(IconId.WeftWordmark, "weft-wordmark", IconColor.Plain, Large: true),
     ];
 
-    /// <summary>The icon of each kind of file of the browser: the one table from kinds to file-type icons. A kind that is not here has no icon (a test checks that every kind is).</summary>
+    /// <summary>The icon of each kind of file of the browser: the one table from kinds to icons. A kind that is not here has no icon (a test checks that every kind is).</summary>
     private static readonly (BrowserIcon Kind, IconId Icon)[] s_kinds =
     [
-        (BrowserIcon.Folder, IconId.FileFolder),
-        (BrowserIcon.Scene, IconId.FileScene),
-        (BrowserIcon.Prefab, IconId.FilePrefab),
-        (BrowserIcon.Material, IconId.FileMaterial),
-        (BrowserIcon.Data, IconId.FileData),
-        (BrowserIcon.Curve, IconId.FileCurve),
-        (BrowserIcon.Strings, IconId.FileStrings),
-        (BrowserIcon.Font, IconId.FileFont),
-        (BrowserIcon.PhysicsMaterial, IconId.FilePhysicsMaterial),
-        (BrowserIcon.Model, IconId.FileModel),
-        (BrowserIcon.Texture, IconId.FileTexture),
-        (BrowserIcon.Sound, IconId.FileSound),
-        (BrowserIcon.SoundEvent, IconId.FileSoundEvent),
-        (BrowserIcon.Effect, IconId.FileEffect),
-        (BrowserIcon.Shader, IconId.FileShader),
-        (BrowserIcon.Script, IconId.FileScript),
-        (BrowserIcon.Document, IconId.FileXml),
-        (BrowserIcon.Manifest, IconId.FileManifest),
-        (BrowserIcon.Pack, IconId.FilePack),
-        (BrowserIcon.Imported, IconId.FileImported),
-        (BrowserIcon.VisualShader, IconId.FileVisualShader),
-        (BrowserIcon.AnimationGraph, IconId.FileAnimationGraph),
-        (BrowserIcon.Skeleton, IconId.FileSkeleton),
-        (BrowserIcon.Other, IconId.FileDocument),
+        (BrowserIcon.Folder, IconId.Folder),
+        (BrowserIcon.Scene, IconId.Scene),
+        (BrowserIcon.Prefab, IconId.Prefab),
+        (BrowserIcon.Material, IconId.Material),
+        (BrowserIcon.Data, IconId.Data),
+        (BrowserIcon.Curve, IconId.Curve),
+        (BrowserIcon.Strings, IconId.Strings),
+        (BrowserIcon.Font, IconId.Font),
+        (BrowserIcon.PhysicsMaterial, IconId.PhysicsMaterial),
+        (BrowserIcon.Model, IconId.Model),
+        (BrowserIcon.Texture, IconId.Texture),
+        (BrowserIcon.Sound, IconId.Audio),
+        (BrowserIcon.SoundEvent, IconId.SoundEvent),
+        (BrowserIcon.Effect, IconId.Particles),
+        (BrowserIcon.Shader, IconId.Shader),
+        (BrowserIcon.Script, IconId.Script),
+        (BrowserIcon.Document, IconId.Xml),
+        (BrowserIcon.Manifest, IconId.Settings),
+        (BrowserIcon.Pack, IconId.Pack),
+        (BrowserIcon.Imported, IconId.Import),
+        (BrowserIcon.VisualShader, IconId.VisualShader),
+        (BrowserIcon.AnimationGraph, IconId.AnimationGraph),
+        (BrowserIcon.Skeleton, IconId.Bone),
+        (BrowserIcon.Terrain, IconId.Terrain),
+        (BrowserIcon.Other, IconId.Document),
     ];
 
     private static readonly Dictionary<IconId, IconEntry> s_byId = s_all.ToDictionary(e => e.Id);
 
-    /// <summary>The pixel sizes the interface icons are rendered at (16 and 20 for a line of text, 24 and 32 for buttons, 48 for a high-density screen).</summary>
-    public static IReadOnlyList<int> InterfaceSizes { get; } = [16, 20, 24, 32, 48];
+    /// <summary>The pixel sizes every icon is rendered at (16 and 20 for a line of text, 24 and 32 for buttons, 48 for a high-density screen).</summary>
+    public static IReadOnlyList<int> SmallSizes { get; } = [16, 20, 24, 32, 48];
 
-    /// <summary>The pixel sizes the file-type icons are rendered at (16 to 32 for rows and menus, 48 to 256 for the tiles of the grid).</summary>
-    public static IReadOnlyList<int> FileTypeSizes { get; } = [16, 24, 32, 48, 64, 128, 256];
+    /// <summary>The pixel sizes of the icons that are shown on tiles too (<see cref="IconEntry.Large"/>).</summary>
+    public static IReadOnlyList<int> AllSizes { get; } = [16, 20, 24, 32, 48, 64, 128, 256];
 
-    /// <summary>Every icon, interface icons first.</summary>
+    /// <summary>Every icon.</summary>
     public static IReadOnlyList<IconEntry> All => s_all;
 
     /// <summary>The row of <paramref name="id"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The id is not an icon of the table.</exception>
     public static IconEntry Entry(IconId id) => s_byId.TryGetValue(id, out IconEntry? entry) ? entry : throw new ArgumentOutOfRangeException(nameof(id), id, "No such icon.");
 
-    /// <summary>The sizes the pictures of <paramref name="set"/> exist in, smallest first.</summary>
-    public static IReadOnlyList<int> SizesOf(IconSet set) => set == IconSet.Interface ? InterfaceSizes : FileTypeSizes;
+    /// <summary>The sizes the pictures of <paramref name="entry"/> exist in, smallest first.</summary>
+    public static IReadOnlyList<int> SizesOf(IconEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return entry.Large ? AllSizes : SmallSizes;
+    }
 
     /// <summary>
-    /// The size to draw an icon of <paramref name="set"/> that is <paramref name="pixels"/> pixels on the screen: the smallest picture that is not smaller (so it is scaled down, which stays sharp), or the largest
+    /// The size to draw <paramref name="entry"/> that is <paramref name="pixels"/> pixels on the screen: the smallest picture that is not smaller (so it is scaled down, which stays sharp), or the largest
     /// when none is big enough. A size that is not a number or is not positive gets the smallest.
     /// </summary>
-    public static int PickSize(IconSet set, float pixels)
+    public static int PickSize(IconEntry entry, float pixels)
     {
-        IReadOnlyList<int> sizes = SizesOf(set);
+        IReadOnlyList<int> sizes = SizesOf(entry);
         if (!float.IsFinite(pixels))
         {
             return sizes[0];
@@ -222,11 +304,11 @@ public static class IconCatalog
         return sizes[^1];
     }
 
-    /// <summary>The logical name of the embedded PNG of <paramref name="entry"/> at <paramref name="size"/> pixels (<c>EditorIcons/ui-new-16.png</c>).</summary>
+    /// <summary>The logical name of the embedded PNG of <paramref name="entry"/> at <paramref name="size"/> pixels (<c>EditorIcons/new-16.png</c>).</summary>
     public static string ResourceName(IconEntry entry, int size)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        return $"EditorIcons/{(entry.Set == IconSet.Interface ? "ui" : "file")}-{entry.Name}-{size}.png";
+        return $"EditorIcons/{entry.Name}-{size}.png";
     }
 
     /// <summary>The icon of a kind of file of the browser.</summary>
@@ -240,116 +322,147 @@ public static class IconCatalog
             }
         }
 
-        return IconId.FileDocument;
+        return IconId.Document;
     }
 
     /// <summary>The icon of a file with <paramref name="format"/> (null: no format knows its extension, so the generic one), by the kind the browser gives the format.</summary>
     public static IconId ForFormat(AssetFormat? format) => ForKind(BrowserEntry.IconOf(format));
 
     /// <summary>The icon of the file at <paramref name="path"/>, by its extension: the generic icon when no format has it. A clip in a model file has the one of animations.</summary>
-    public static IconId ForPath(string path) => AssetPart.TrySplit(path, out _, out _) ? IconId.FileAnimationGraph : ForFormat(AssetFormats.Find(path));
+    public static IconId ForPath(string path) => AssetPart.TrySplit(path, out _, out _) ? IconId.Animation : ForFormat(AssetFormats.Find(path));
 
     /// <summary>The icon of a row of the asset browser: a folder's, or its file's.</summary>
     public static IconId ForEntry(BrowserEntry row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        return row.IsFolder ? IconId.FileFolder : ForKind(row.Icon);
+        return row.IsFolder ? IconId.Folder : ForKind(row.Icon);
     }
-
-    private static readonly Dictionary<IconId, uint> s_tints = [];
 
     /// <summary>
-    /// The colour a file-type icon is known by, as <c>0xAABBGGRR</c> (alpha 255): the average of its pixels weighted by how opaque and how saturated they are, so the white highlights and grey outlines of a picture do not wash it out.
-    /// Read from the picture itself, so a new kind of file gets its colour with its icon. An icon that has no colour (all grey) gets the average grey.
+    /// The color of a kind of thing as <c>0xAABBGGRR</c>, for a dark or a light theme (<paramref name="isLight"/>: the same hue, deep enough to be read on a light ground). 0 for <see cref="IconColor.Plain"/>, which has
+    /// the color of the text around it.
     /// </summary>
-    public static uint TintOf(IconId id)
+    public static uint ColorOf(IconColor color, bool isLight)
     {
-        lock (s_tints)
+        uint rgb = color switch
         {
-            if (s_tints.TryGetValue(id, out uint known))
-            {
-                return known;
-            }
-
-            IconEntry entry = Entry(id);
-            ThumbnailBitmap bitmap = Load(entry, SizesOf(entry.Set)[0]);
-            double r = 0, g = 0, b = 0, weight = 0, plainR = 0, plainG = 0, plainB = 0, plain = 0;
-            for (int i = 0; i + 3 < bitmap.Rgba.Length; i += 4)
-            {
-                double alpha = bitmap.Rgba[i + 3] / 255.0;
-                if (alpha < 0.05)
-                {
-                    continue;
-                }
-
-                double pr = bitmap.Rgba[i], pg = bitmap.Rgba[i + 1], pb = bitmap.Rgba[i + 2];
-                double saturation = (Math.Max(pr, Math.Max(pg, pb)) - Math.Min(pr, Math.Min(pg, pb))) / 255.0;
-                double w = alpha * (0.05 + (saturation * saturation));
-                r += pr * w;
-                g += pg * w;
-                b += pb * w;
-                weight += w;
-                plainR += pr * alpha;
-                plainG += pg * alpha;
-                plainB += pb * alpha;
-                plain += alpha;
-            }
-
-            uint tint = 0xFF9AA0A6;
-            if (plain > 0)
-            {
-                double w = weight > 0.5 ? weight : plain;
-                (double tr, double tg, double tb) = weight > 0.5 ? (r, g, b) : (plainR, plainG, plainB);
-                tint = 0xFF000000 | ((uint)Math.Round(tb / w) << 16) | ((uint)Math.Round(tg / w) << 8) | (uint)Math.Round(tr / w);
-            }
-
-            s_tints[id] = tint;
-            return tint;
+            IconColor.Light => 0xF2C44Fu,
+            IconColor.Camera => 0x63CFDDu,
+            IconColor.Model => 0x9CB9DAu,
+            IconColor.Prefab => 0x5AA9F8u,
+            IconColor.Physics => 0x8CCB5Eu,
+            IconColor.Audio => 0xB99AF5u,
+            IconColor.Animation => 0xF2935Cu,
+            IconColor.Navigation => 0x4ACBA8u,
+            IconColor.Effect => 0xF27FA8u,
+            IconColor.Nature => 0x86C98Au,
+            IconColor.Material => 0xE58BB9u,
+            IconColor.Shader => 0xCB8CF0u,
+            IconColor.Texture => 0x5CC6C2u,
+            IconColor.Script => 0x6FB4F2u,
+            IconColor.Data => 0xD3BD84u,
+            IconColor.Text => 0xB8C4D6u,
+            IconColor.Scene => 0xF0A94Bu,
+            IconColor.Network => 0x7AB8F5u,
+            IconColor.Folder => 0xCDAF72u,
+            IconColor.Document => 0xB4B4B8u,
+            IconColor.Info => 0x6CB2F0u,
+            IconColor.Warning => 0xF2B63Cu,
+            IconColor.Error => 0xF06A62u,
+            _ => 0u,
+        };
+        if (rgb == 0)
+        {
+            return 0;
         }
-    }
 
-    /// <summary>The colour of the kind of file of a row of the browser (see <see cref="TintOf"/>): the bar under its tile and its type label.</summary>
-    public static uint TintOf(BrowserEntry row) => TintOf(ForEntry(row));
+        double depth = isLight ? 0.56 : 1.0;
+        static uint Channel(uint value, double by) => (uint)Math.Round((value & 0xFF) * by);
+        return 0xFF000000 | (Channel(rgb, depth) << 16) | (Channel(rgb >> 8, depth) << 8) | Channel(rgb >> 16, depth);
+    }
 
     /// <summary>The kinds that <see cref="ForKind"/> knows (for the test that every kind has an icon).</summary>
     internal static IEnumerable<BrowserIcon> KnownKinds => s_kinds.Select(k => k.Kind);
 
     /// <summary>
-    /// The icon of an entity's row: what the entity is, by its components. A camera comes first (it is what the person looks for), then a light (a directional one is a sun), a model and an instance of a prefab;
-    /// an entity with none of them is empty.
+    /// The icon of an entity's row: what the entity is, by its components, the first of <see cref="s_entityKinds"/> that it has. A directional light is a sun; an entity with none of them is empty.
     /// </summary>
-    public static IconId ForEntity(World world, Entity entity)
+    public static IconId ForEntity(World world, Entity entity) => KindOf(world, entity).Icon;
+
+    /// <summary>What <see cref="ForEntity"/> goes by, with its name for a list of entities: <i>Sun</i>, <i>Model</i>; no name for an entity with none of them.</summary>
+    public static (IconId Icon, string Name) KindOf(World world, Entity entity)
     {
         ArgumentNullException.ThrowIfNull(world);
-        if (world.Has<CameraComponent>(entity))
+        if (world.TryGet(entity, out Light light) && !world.Has<CameraComponent>(entity))
         {
-            return IconId.Camera;
+            return (LightKind)light.Kind switch
+            {
+                LightKind.Directional => (IconId.Sun, "Sun"),
+                LightKind.Spot => (IconId.Light, "Spot light"),
+                _ => (IconId.Light, "Point light"),
+            };
         }
 
-        if (world.TryGet(entity, out Light light))
+        foreach ((Func<World, Entity, bool> has, IconId icon, string name) in s_entityKinds)
         {
-            return light.Kind == (byte)LightKind.Directional ? IconId.Sun : IconId.Light;
+            if (has(world, entity))
+            {
+                return (icon, name);
+            }
         }
 
-        if (world.Has<ModelRenderer>(entity))
-        {
-            return IconId.Model;
-        }
-
-        return world.Has<PrefabInstance>(entity) ? IconId.Prefab : IconId.EntityEmpty;
+        return (IconId.EntityEmpty, "");
     }
+
+    // What a person looks for first comes first: the camera, then what is one of a kind in a scene, then what stands in it, and last what is only made of other things.
+    private static readonly (Func<World, Entity, bool> Has, IconId Icon, string Name)[] s_entityKinds =
+    [
+        (static (w, e) => w.Has<CameraComponent>(e), IconId.Camera, "Camera"),
+        (static (w, e) => w.Has<SkyEnvironment>(e), IconId.Sky, "Sky"),
+        (static (w, e) => w.Has<PostProcess>(e), IconId.PostProcess, "Post process"),
+        (static (w, e) => w.Has<Terrain>(e), IconId.Terrain, "Terrain"),
+        (static (w, e) => w.Has<ParticleEmitter>(e), IconId.Particles, "Particles"),
+        (static (w, e) => w.Has<GiVolume>(e), IconId.Probe, "GI volume"),
+        (static (w, e) => w.Has<NavMeshVolume>(e) || w.Has<NavArea>(e), IconId.NavArea, "Navigation"),
+        (static (w, e) => w.Has<ReverbZone>(e), IconId.Reverb, "Reverb"),
+        (static (w, e) => w.Has<Animator>(e), IconId.Character, "Character"),
+        (static (w, e) => w.Has<ModelRenderer>(e), IconId.Model, "Model"),
+        (static (w, e) => w.Has<PrefabInstance>(e), IconId.Prefab, "Prefab"),
+        (static (w, e) => w.Has<AudioListener>(e), IconId.Listener, "Listener"),
+        (static (w, e) => w.Has<Collider>(e), IconId.Shapes, "Collider"),
+    ];
 
     /// <summary>The icon of a component's heading and of its line in <i>Add component</i>, by the component's name; any component without one of its own (a game's) has <see cref="IconId.Component"/>.</summary>
     public static IconId ForComponent(string name) => name switch
     {
         nameof(Transform) or nameof(WorldTransform) => IconId.Transform,
         nameof(ModelRenderer) => IconId.Model,
+        nameof(MaterialSlots) => IconId.Material,
         nameof(Light) => IconId.Light,
         nameof(CameraComponent) => IconId.Camera,
         nameof(MainCamera) => IconId.MainCamera,
-        "Body" => IconId.Body,
-        "AudioListener" => IconId.Listener,
-        "ReverbZone" => IconId.Reverb,
+        nameof(PostProcess) => IconId.PostProcess,
+        nameof(SkyEnvironment) => IconId.Sky,
+        nameof(GiVolume) => IconId.Probe,
+        nameof(Terrain) => IconId.Terrain,
+        nameof(ParticleEmitter) => IconId.Particles,
+        nameof(Animator) => IconId.Animation,
+        nameof(RootMotion) => IconId.RootMotion,
+        nameof(FootIk) => IconId.Footsteps,
+        nameof(IkGoal) => IconId.Target,
+        nameof(LookAt) => IconId.LookAt,
+        nameof(Attachment) => IconId.Attachment,
+        nameof(Ragdoll) => IconId.Ragdoll,
+        nameof(Rigidbody) or nameof(Body) => IconId.Body,
+        nameof(Collider) => IconId.Shapes,
+        nameof(Joint) => IconId.Joint,
+        nameof(NavAgent) => IconId.Navigation,
+        nameof(NavArea) or nameof(NavMeshVolume) => IconId.NavArea,
+        nameof(NavObstacle) => IconId.NavObstacle,
+        nameof(AudioListener) => IconId.Listener,
+        nameof(ReverbZone) => IconId.Reverb,
+        nameof(Replicated) => IconId.Network,
+        nameof(ParentAnchor) => IconId.Link,
         nameof(PrefabInstance) or nameof(PrefabMember) => IconId.Prefab,
         _ => IconId.Component,
     };
@@ -371,10 +484,4 @@ public static class IconCatalog
 
         return new ThumbnailBitmap(size, size, decoded.Mips[0]);
     }
-
-    private static IconEntry UiIcon(IconId id, string name, string upstream, string licence) => new(id, name, IconSet.Interface, upstream, licence);
-
-    private static IconEntry FileIcon(IconId id, string name, string upstream) => new(id, name, IconSet.FileType, upstream, MitMaterial);
-
-    private static IconEntry FolderIcon(IconId id, string name, string upstream) => new(id, name, IconSet.FileType, upstream, ApacheMdi);
 }

@@ -78,7 +78,7 @@ public sealed class ObjectInspectorTests
         Assert.True(rig.Has("toggle", "Flag"));
         Assert.True(rig.Has("drag", "Position"));
         Assert.True(rig.Has("color", "Tint"));
-        Assert.Equal("%.1f deg", rig.Widget("drag", "Turn").Format);
+        Assert.Equal("%.1f°", rig.Widget("drag", "Turn").Format);
         Assert.Equal(["Idle", "Walk", "Run"], rig.Widget("combo", "Gait").Items);
         Assert.Equal("Idle", rig.Widget("combo", "Gait").Text);
         Assert.Equal("Parts: Head", rig.Widget("node", "parts").Text);

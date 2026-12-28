@@ -35,8 +35,8 @@ public static unsafe class IconUi
     public static IconPicture Pick(EditorIcons? icons, IconId id, float points) => icons is null ? IconPicture.None : icons.Get(id, points, Density);
 
     /// <summary>
-    /// Draws <paramref name="picture"/> in a square of <paramref name="points"/> points at <paramref name="min"/>, in <paramref name="draw"/>. An interface icon is white and is tinted with <paramref name="tint"/>
-    /// (the text color, say); a file-type icon is drawn as it is (<c>0xFFFFFFFF</c>). Nothing is drawn for a picture that is not available.
+    /// Draws <paramref name="picture"/> in a square of <paramref name="points"/> points at <paramref name="min"/>, in <paramref name="draw"/>. The pictures are white: <paramref name="tint"/> (<see cref="TintOf"/>,
+    /// say) is their color. Nothing is drawn for a picture that is not available.
     /// </summary>
     /// <param name="draw">The draw list of the window being drawn.</param>
     /// <param name="picture">The picture.</param>
@@ -56,14 +56,15 @@ public static unsafe class IconUi
         ImGui.ImDrawListAddImage(draw, new ImTextureRef { TexID = picture.Texture }, Gui.V(min), Gui.V(min + new Vector2(points, points)), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 }, tint);
     }
 
-    /// <summary>The color of the text of the widgets (for an interface icon), with the style's alpha.</summary>
+    /// <summary>The color of the text of the widgets, with the style's alpha.</summary>
     public static uint TextTint => ImGui.GetColorU32Col(ImGuiCol.Text, 1f);
 
-    /// <summary>White with the style's alpha: the tint of a file-type icon.</summary>
-    public static uint WhiteTint => ImGui.GetColorU32U32(0xFFFFFFFF, 1f);
-
-    /// <summary>The tint <paramref name="id"/> is drawn with: the text color for an interface icon (it is white), none for a file-type icon (it has its own colors).</summary>
-    public static uint TintOf(IconId id) => IconCatalog.Entry(id).Set == IconSet.Interface ? TextTint : WhiteTint;
+    /// <summary>The tint <paramref name="id"/> is drawn with, with the style's alpha: the color of its kind of thing (<see cref="IconCatalog.ColorOf"/>) in the theme in use, the text's for a command.</summary>
+    public static uint TintOf(IconId id)
+    {
+        uint color = IconCatalog.ColorOf(IconCatalog.Entry(id).Color, EditorTheme.Palette.IsLight);
+        return color == 0u ? TextTint : ImGui.GetColorU32U32(color, 1f);
+    }
 
     /// <summary>
     /// Spaces that are about as wide as an icon of <paramref name="points"/> points and a small gap: put at the start of a label, they leave room for the picture.
@@ -204,7 +205,8 @@ public static unsafe class IconUi
 
         Vector2 at = Gui.CursorScreen;
         bool pressed = Gui.MenuItem(Compose(Gap(points), label), shortcut, selected, enabled);
-        uint tint = enabled ? TintOf(icon) : ImGui.GetColorU32U32(TintOf(icon), ImGui.GetStyle()->DisabledAlpha);
+        uint baseTint = TintOf(icon);
+        uint tint = enabled ? baseTint : ImGui.GetColorU32U32(baseTint, ImGui.GetStyle()->DisabledAlpha);
         Draw(ImGui.GetWindowDrawList(), picture, at, points, tint);
         return pressed;
     }
@@ -221,7 +223,8 @@ public static unsafe class IconUi
 
         Vector2 at = Gui.CursorScreen;
         ImDrawList* draw = ImGui.GetWindowDrawList(); // the menu that holds the entry: after BeginMenu the current window is the submenu
-        uint tint = enabled ? TintOf(icon) : ImGui.GetColorU32U32(TintOf(icon), ImGui.GetStyle()->DisabledAlpha);
+        uint baseTint = TintOf(icon);
+        uint tint = enabled ? baseTint : ImGui.GetColorU32U32(baseTint, ImGui.GetStyle()->DisabledAlpha);
         bool open = Gui.BeginMenu(Compose(Gap(points), label), enabled);
         Draw(draw, picture, at, points, tint);
         return open;

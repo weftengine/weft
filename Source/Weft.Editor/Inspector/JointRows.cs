@@ -52,8 +52,8 @@ internal static class JointRows
         table.RegisterField(Name, nameof(Joint.Kind), DrawKind);
         table.RegisterField(Name, nameof(Joint.LowerLimit), static (in FieldEdit edit) => DrawLimit(in edit, upper: false));
         table.RegisterField(Name, nameof(Joint.UpperLimit), static (in FieldEdit edit) => DrawLimit(in edit, upper: true));
-        table.RegisterField(Name, nameof(Joint.SwingLimit), static (in FieldEdit edit) => DrawUnit(in edit, KindOf(edit) == JointKind.Cone ? "Half angle" : "Swing about Y", "%.1f deg"));
-        table.RegisterField(Name, nameof(Joint.SwingLimit2), static (in FieldEdit edit) => DrawUnit(in edit, "Swing about Z", "%.1f deg"));
+        table.RegisterField(Name, nameof(Joint.SwingLimit), static (in FieldEdit edit) => DrawUnit(in edit, KindOf(edit) == JointKind.Cone ? "Half angle" : "Swing about Y", "%.1f°"));
+        table.RegisterField(Name, nameof(Joint.SwingLimit2), static (in FieldEdit edit) => DrawUnit(in edit, "Swing about Z", "%.1f°"));
         table.RegisterField(Name, nameof(Joint.LimitSpring), static (in FieldEdit edit) => DrawUnit(in edit, "Limit spring", "%.2f Hz"));
         table.RegisterField(Name, nameof(Joint.MotorTarget), DrawTarget);
         table.RegisterField(Name, nameof(Joint.MotorMaxForce), static (in FieldEdit edit) => DrawUnit(in edit, KindOf(edit) == JointKind.Slider ? "Max force" : "Max torque", KindOf(edit) == JointKind.Slider ? "%.1f N" : "%.1f N m"));
@@ -115,8 +115,8 @@ internal static class JointRows
         JointKind kind = KindOf(edit);
         (string label, string format) = kind switch
         {
-            JointKind.Hinge => (upper ? "Highest angle" : "Lowest angle", "%.1f deg"),
-            JointKind.SwingTwist => (upper ? "Highest twist" : "Lowest twist", "%.1f deg"),
+            JointKind.Hinge => (upper ? "Highest angle" : "Lowest angle", "%.1f°"),
+            JointKind.SwingTwist => (upper ? "Highest twist" : "Lowest twist", "%.1f°"),
             JointKind.Slider => (upper ? "Highest position" : "Lowest position", "%.2f m"),
             _ => (upper ? "Longest" : "Shortest", "%.2f m"),
         };
@@ -136,7 +136,7 @@ internal static class JointRows
         bool slider = KindOf(edit) == JointKind.Slider;
         bool speed = Alive(edit.Project, edit.Entity) && edit.Project.World.TryGet(edit.Entity, out Joint joint) && joint.MotorMode == JointMotorMode.Velocity;
         string label = speed ? "Target speed" : slider ? "Target position" : "Target angle";
-        string format = speed ? (slider ? "%.2f m/s" : "%.1f deg/s") : (slider ? "%.2f m" : "%.1f deg");
+        string format = speed ? (slider ? "%.2f m/s" : "%.1f°/s") : (slider ? "%.2f m" : "%.1f°");
         return DrawNumber(in edit, label, format, slider ? 0.05 : 1);
     }
 

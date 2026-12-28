@@ -24,6 +24,9 @@ public static unsafe class EditorTheme
     /// <summary>The Pause button while the game is paused.</summary>
     public static readonly ImVec4 PausedAmber = Rgba(0xD9, 0x95, 0x2B, 1.00f);
 
+    /// <summary>The Stop button highlight when stopping a running session.</summary>
+    public static readonly ImVec4 StopRed = Rgba(0xC9, 0x44, 0x44, 1.00f);
+
     /// <summary>The palette in use.</summary>
     public static ThemePalette Palette => s_palette;
 
@@ -66,6 +69,32 @@ public static unsafe class EditorTheme
 
     /// <summary>The accent as <c>0xAABBGGRR</c>, for draw lists and the node editor.</summary>
     public static uint AccentPacked => U(ThemeSlot.Accent);
+
+    /// <summary>Foreground colour drawn on top of <see cref="Accent"/>, as <c>0xAABBGGRR</c>.</summary>
+    public static uint OnAccentPacked => U(ThemeSlot.OnAccent);
+
+    // ---- Studio chrome (toolbar, status bar, cards, switches, pills, axis caps) ----------------------------------------------------
+
+    /// <summary>Background of the dedicated main editor toolbar.</summary>
+    public static ImVec4 ToolbarBg => V(ThemeSlot.ToolbarBg);
+
+    /// <summary>Background of the bottom status bar.</summary>
+    public static ImVec4 StatusBarBg => V(ThemeSlot.StatusBarBg);
+
+    /// <summary>Subtle alternating row tint for lists and trees.</summary>
+    public static uint RowAlt => U(ThemeSlot.RowAlt);
+
+    /// <summary>X axis cap colour for vector inputs.</summary>
+    public static uint AxisX => U(ThemeSlot.AxisX);
+
+    /// <summary>Y axis cap colour for vector inputs.</summary>
+    public static uint AxisY => U(ThemeSlot.AxisY);
+
+    /// <summary>Z axis cap colour for vector inputs.</summary>
+    public static uint AxisZ => U(ThemeSlot.AxisZ);
+
+    /// <summary>W axis cap colour for 4-component vector inputs.</summary>
+    public static uint AxisW => U(ThemeSlot.AxisW);
 
     // ---- Rows: the selected, hovered and pressed states of a row (a tree node, a list entry) ----------------------------------------
     // One accent family: a hovered row is a light wash, a selected row is the accent, and a selected row under the pointer is a brighter accent, so that the selection is never lost to the hover.
@@ -253,36 +282,38 @@ public static unsafe class EditorTheme
     {
         ImGuiStyle* style = ImGui.GetStyle();
 
-        // Geometry & spacing
+        // Square and dense, like the desktop tools an editor stands beside: panels meet in a dark line, and only what can be pressed or typed in is a little rounded.
         style->WindowRounding = 0f;
-        style->ChildRounding = 3f;
-        style->FrameRounding = 3f;
-        style->PopupRounding = 4f;
-        style->ScrollbarRounding = 6f;
+        style->ChildRounding = 0f;
+        style->TabRounding = 0f;
+        style->FrameRounding = 2f;
+        style->PopupRounding = 2f;
+        style->ScrollbarRounding = 2f;
         style->GrabRounding = 2f;
-        style->TabRounding = 3f;
 
         style->WindowBorderSize = 1f;
         style->ChildBorderSize = 1f;
         style->PopupBorderSize = 1f;
         style->FrameBorderSize = 1f;
         style->TabBorderSize = 0f;
-        style->TabBarBorderSize = 1f;
+        style->TabBarBorderSize = 0f;
         style->TabBarOverlineSize = 2f;
-        style->DockingSeparatorSize = 2f;
+        style->DockingSeparatorSize = 3f;
 
-        style->WindowPadding = new ImVec2 { X = 8f, Y = 8f };
-        style->FramePadding = new ImVec2 { X = 6f, Y = 4f };
-        style->CellPadding = new ImVec2 { X = 5f, Y = 3f };
-        style->ItemSpacing = new ImVec2 { X = 6f, Y = 5f };
+        style->WindowPadding = new ImVec2 { X = 6f, Y = 6f };
+        style->FramePadding = new ImVec2 { X = 6f, Y = 3f };
+        style->CellPadding = new ImVec2 { X = 4f, Y = 2f };
+        style->ItemSpacing = new ImVec2 { X = 6f, Y = 4f };
         style->ItemInnerSpacing = new ImVec2 { X = 4f, Y = 4f };
         style->IndentSpacing = 14f;
         style->ScrollbarSize = 12f;
-        style->GrabMinSize = 8f;
+        style->ScrollbarPadding = 2f;
+        style->GrabMinSize = 10f;
 
         style->WindowMenuButtonPosition = ImGuiDir.None;
+        style->DockingNodeHasCloseButton = false; // the tab has one
         style->SeparatorTextBorderSize = 1f;
-        style->SeparatorTextPadding = new ImVec2 { X = 12f, Y = 3f };
+        style->SeparatorTextPadding = new ImVec2 { X = 0f, Y = 3f };
 
         ApplyColors();
     }
@@ -319,10 +350,10 @@ public static unsafe class EditorTheme
         Set(ref colors, ImGuiCol.ScrollbarGrabHovered, p, ThemeSlot.ScrollbarGrabHovered);
         Set(ref colors, ImGuiCol.ScrollbarGrabActive, p, ThemeSlot.ScrollbarGrabActive);
 
-        Set(ref colors, ImGuiCol.CheckMark, p, ThemeSlot.Accent);
+        Set(ref colors, ImGuiCol.CheckMark, p, ThemeSlot.OnAccent);
         Set(ref colors, ImGuiCol.CheckboxSelectedBg, p, ThemeSlot.CheckboxSelectedBg);
-        Set(ref colors, ImGuiCol.SliderGrab, p, ThemeSlot.Accent);
-        Set(ref colors, ImGuiCol.SliderGrabActive, p, ThemeSlot.AccentHovered);
+        Set(ref colors, ImGuiCol.SliderGrab, p, ThemeSlot.ScrollbarGrabHovered);
+        Set(ref colors, ImGuiCol.SliderGrabActive, p, ThemeSlot.Accent);
 
         Set(ref colors, ImGuiCol.Button, p, ThemeSlot.Button);
         Set(ref colors, ImGuiCol.ButtonHovered, p, ThemeSlot.ButtonHovered);

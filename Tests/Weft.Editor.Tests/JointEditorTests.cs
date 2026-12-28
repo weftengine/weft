@@ -112,7 +112,7 @@ public sealed class JointEditorTests
         using var rig = new Rig();
         Entity hinge = rig.WithJoint(new Joint { Kind = JointKind.Hinge, UpperLimit = 90 });
         rig.Redraw(hinge);
-        Assert.Equal("%.1f deg", rig.Ui.Single("drag", "Highest angle").Format);
+        Assert.Equal("%.1f°", rig.Ui.Single("drag", "Highest angle").Format);
         Assert.Equal(90, rig.Ui.Single("drag", "Highest angle").Numbers[0]);
 
         Entity slider = rig.WithJoint(new Joint { Kind = JointKind.Slider });
@@ -145,7 +145,7 @@ public sealed class JointEditorTests
         rig.Change(e, j => { j.MotorMode = JointMotorMode.Velocity; return j; });
         rig.Redraw(e);
         Assert.Contains("Target speed", Labels(rig));
-        Assert.Equal("%.1f deg/s", rig.Ui.Single("drag", "Target speed").Format);
+        Assert.Equal("%.1f°/s", rig.Ui.Single("drag", "Target speed").Format);
         Assert.Equal("%.1f N m", rig.Ui.Single("drag", "Max torque").Format);
         Assert.DoesNotContain("Motor spring", Labels(rig));
 

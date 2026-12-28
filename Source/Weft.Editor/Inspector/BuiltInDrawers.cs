@@ -47,7 +47,7 @@ public static class BuiltInDrawers
                 changed = edit.Ui.Drag(edit.Label, values, meta is { Step: > 0 } ? meta.Step : 1, meta?.Min ?? double.NaN, meta?.Max ?? double.NaN, "%.0f", edit.Mixed);
                 break;
             case FieldWidget.Rotation:
-                changed = edit.Ui.Drag(edit.Label, values, meta is { Step: > 0 } ? meta.Step : 0.5, double.NaN, double.NaN, "%.1f deg", edit.Mixed);
+                changed = edit.Ui.Drag(edit.Label, values, meta is { Step: > 0 } ? meta.Step : 0.5, double.NaN, double.NaN, "%.1f°", edit.Mixed);
                 break;
             default:
                 changed = edit.Ui.Drag(edit.Label, values, meta is { Step: > 0 } ? meta.Step : 0.05, meta?.Min ?? double.NaN, meta?.Max ?? double.NaN, "%.3f", edit.Mixed);

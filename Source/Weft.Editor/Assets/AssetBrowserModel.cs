@@ -47,6 +47,7 @@ public sealed partial class AssetBrowserModel(EditorProject project)
     private Dictionary<string, string> _ownerOf = new(StringComparer.Ordinal);
     private string _folder = "res://";
     private string _filter = "";
+    private BrowserKind? _kind;
     private BrowserSort _sort = BrowserSort.Name;
     private bool _descending;
     private float _tile = 96f;
@@ -207,7 +208,7 @@ public sealed partial class AssetBrowserModel(EditorProject project)
     public bool CanGoUp => !IsRoot(Folder);
 
     /// <summary>
-    /// Opens the folder that holds <paramref name="path"/> and selects it, and has the panel scroll to it (<see cref="TakeReveal"/>): <i>Show in assets</i>. False when the file is not one the browser lists (it is gone, or in the import cache).
+    /// Opens the folder that holds <paramref name="path"/> and selects it, and has the panel scroll to it (<see cref="TakeReveal"/>): <i>Show in assets</i>. A filter that hides it is cleared. False when the file is not one the browser lists (it is gone, or in the import cache).
     /// </summary>
     public bool Reveal(string path)
     {
@@ -218,6 +219,14 @@ public sealed partial class AssetBrowserModel(EditorProject project)
         }
 
         Refresh();
+        if (!_entries.Any(e => e.Path == canonical))
+        {
+            // The text or the kind the folder is narrowed to hides it: it was asked for by name, so it is shown.
+            Filter = "";
+            Kind = null;
+            Refresh();
+        }
+
         if (_entries.Any(e => e.Path == canonical))
         {
             Select([canonical]);
@@ -276,6 +285,20 @@ public sealed partial class AssetBrowserModel(EditorProject project)
         }
     }
 
+    /// <summary>The kind of file that is listed (folders always are, to go into them); null lists every kind.</summary>
+    public BrowserKind? Kind
+    {
+        get => _kind;
+        set
+        {
+            if (value != _kind)
+            {
+                _kind = value;
+                Touch();
+            }
+        }
+    }
+
     /// <summary>What the files are ordered by.</summary>
     public BrowserSort Sort
     {
@@ -312,7 +335,7 @@ public sealed partial class AssetBrowserModel(EditorProject project)
 
     // ---- The rows ------------------------------------------------------------------------------------------------------------------
 
-    /// <summary>The rows of <see cref="Folder"/>: folders first (by name), then the files in the order of <see cref="Sort"/>, each file followed by its sub-assets when it is expanded (<see cref="Expand"/>); only the names that contain <see cref="Filter"/>.</summary>
+    /// <summary>The rows of <see cref="Folder"/>: folders first (by name), then the files in the order of <see cref="Sort"/>, each file followed by its sub-assets when it is expanded (<see cref="Expand"/>); only the names that contain <see cref="Filter"/>, and only files of the <see cref="Kind"/> that is chosen.</summary>
     public IReadOnlyList<BrowserEntry> Entries
     {
         get
@@ -476,6 +499,11 @@ public sealed partial class AssetBrowserModel(EditorProject project)
             }
 
             AssetFormat? format = AssetFormats.Find(file);
+            if (_kind is { } only && !BrowserKinds.Has(only, BrowserEntry.IconOf(format)))
+            {
+                continue;
+            }
+
             bool terrainMap = terrainMaps.IsMap(file);   // a map of a terrain is a PNG that no importer takes
             found.Add(new BrowserEntry(file, name, BrowserRowKind.File, format, terrainMap ? "Terrain map" : BrowserEntry.KindLabelOf(format, name), BrowserEntry.IconOf(format), SizeOf(files, file), CanWriteAt(file)) { Modified = ModifiedOf(file) });
         }

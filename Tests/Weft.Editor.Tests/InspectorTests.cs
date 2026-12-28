@@ -265,7 +265,7 @@ public sealed class InspectorTests
         Assert.Equal([7.0], count.Numbers);
         Assert.Equal((1.0, "%.0f"), (count.Speed, count.Format));
         Assert.Equal([1.0], rig.Ui.Single("toggle", "On").Numbers);
-        Assert.Equal(("%.1f deg", 0.5), (rig.Ui.Single("drag", "Turn").Format, rig.Ui.Single("drag", "Turn").Speed));
+        Assert.Equal(("%.1f°", 0.5), (rig.Ui.Single("drag", "Turn").Format, rig.Ui.Single("drag", "Turn").Speed));
         Assert.Equal([2.5, 0, 0], rig.Ui.Single("drag", "Where").Numbers);
         DrawnWidget handle = rig.Ui.Single("drag", "Handle");        // an asset handle with no asset type has no picker to draw it: a plain number
         Assert.Equal([9.0], handle.Numbers);
@@ -764,6 +764,32 @@ public sealed class InspectorTests
         Assert.Equal(["Reset Light.Intensity"], rig.Project.History.Steps);
         rig.Project.History.Undo();
         Assert.Equal([5f, 6f], new[] { a, b }.Select(e => rig.LightOf(e).Intensity));
+    }
+
+    [Fact]
+    public void AFieldThatIsNotItsDefaultHasAnArrowThatPutsItBack()
+    {
+        using var rig = new InspectorRig();
+        Entity a = rig.MakeLight("a", 5, 12);
+        Entity b = rig.MakeLight("b", 80, 12);
+        rig.Select([a]);
+        rig.DrawKeeping(a);
+        Assert.Contains("Intensity", rig.Ui.Arrows);
+        Assert.DoesNotContain("Range", rig.Ui.Arrows);   // 12 is what a light starts with
+
+        // Of several entities the field that differs has it, whichever is looked at.
+        rig.Select([a, b], b);
+        rig.ForgetHistory();
+        rig.Ui.NextFrame();
+        rig.Ui.ArrowOn.Add("Intensity");
+        rig.DrawKeeping(b);
+        Assert.Contains("Intensity", rig.Ui.Arrows);
+        Assert.Equal([80f, 80f], new[] { a, b }.Select(e => rig.LightOf(e).Intensity));
+        Assert.Equal(["Reset Light.Intensity"], rig.Project.History.Steps);
+
+        rig.Ui.NextFrame();
+        rig.DrawKeeping(b);
+        Assert.DoesNotContain("Intensity", rig.Ui.Arrows);
     }
 
     [Fact]

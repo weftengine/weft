@@ -111,6 +111,7 @@ public sealed unsafe class ProjectSettingsWindow
             ImGui.PopTextWrapPos();
         }
 
+        EditorUi.EscapeCloses(ref _open);
         Ui.End();
     }
 }

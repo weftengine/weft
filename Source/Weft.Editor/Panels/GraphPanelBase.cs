@@ -265,7 +265,9 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
             Gui.PushId(i);
             if (i == levels.Count - 1)
             {
+                bool lvlBold = EditorFonts.PushBold();
                 Ui.Text(name);
+                EditorFonts.Pop(lvlBold);
             }
             else if (Gui.SmallButton(name))
             {
@@ -301,61 +303,57 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
     private void DrawToolbar(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas)
     {
         EditorIcons? icons = ctx.Icons;
-        ImGui.BeginDisabled(model.ReadOnly || !model.Dirty);
-        if (IconUi.IconButton(icons, IconId.Save, $"{id}_save", model.ReadOnly ? "Save (this graph is read-only)" : "Save", ctx.Shortcut("graph.save")))
+        bool some = canvas.SelectedNodes.Count > 0;
+        if (Tool(IconId.Save, "save", model.ReadOnly ? "Save (this graph is read-only)" : "Save", "graph.save", !model.ReadOnly && model.Dirty))
         {
             _ = ctx.Project.SaveGraph(model);
         }
 
-        ImGui.EndDisabled();
-        Ui.SameLine();
-        ImGui.BeginDisabled(!model.CanUndo);
-        if (IconUi.IconButton(icons, IconId.Undo, $"{id}_undo", "Undo", ctx.Shortcut("graph.undo")))
+        if (Tool(IconId.Undo, "undo", "Undo", "graph.undo", model.CanUndo))
         {
             Undo(model);
         }
 
-        ImGui.EndDisabled();
-        Ui.SameLine();
-        ImGui.BeginDisabled(!model.CanRedo);
-        if (IconUi.IconButton(icons, IconId.Redo, $"{id}_redo", "Redo", ctx.Shortcut("graph.redo")))
+        if (Tool(IconId.Redo, "redo", "Redo", "graph.redo", model.CanRedo))
         {
             Redo(model);
         }
 
-        ImGui.EndDisabled();
-        Ui.SameLine();
+        EditorUi.ToolbarSeparator();
         ImGui.BeginDisabled(model.ReadOnly);
-        if (IconUi.IconButton(icons, IconId.New, $"{id}_add", "Add node", "Space"))
+        if (EditorUi.ToolButton(icons, IconId.New, $"{id}_add", "Add a node", "Space", text: "Add"))
         {
             canvas.OpenAddMenu();
         }
 
         ImGui.EndDisabled();
-        Ui.SameLine();
-        ImGui.BeginDisabled(model.ReadOnly || canvas.SelectedNodes.Count == 0);
-        if (IconUi.IconButton(icons, IconId.Shapes, $"{id}_frame", "Frame the selected nodes"))
-        {
-            canvas.FrameSelection(model);
-        }
-
-        ImGui.EndDisabled();
-        Ui.SameLine();
-        ImGui.BeginDisabled(model.ReadOnly || canvas.SelectedNodes.Count == 0);
-        if (IconUi.IconButton(icons, IconId.Duplicate, $"{id}_dup", "Duplicate the selected nodes", ctx.Shortcut("graph.duplicate")))
+        Gui.SameLine(0f);
+        if (Tool(IconId.Duplicate, "dup", "Duplicate the selected nodes", "graph.duplicate", !model.ReadOnly && some))
         {
             canvas.Duplicate(model, canvas.SelectedNodes);
         }
 
-        ImGui.EndDisabled();
-        Ui.SameLine();
-        bool minimap = ctx.Preferences.GraphMinimap;
-        if (Gui.Checkbox("Minimap", ref minimap))
+        if (Tool(IconId.Layers, "frame", "Put the selected nodes in a frame", null, !model.ReadOnly && some))
         {
-            ctx.Preferences.GraphMinimap = minimap;     // kept in the editor's preferences: one switch for every graph editor
+            canvas.FrameSelection(model);
         }
 
-        Gui.Tooltip("Shows a small map of the whole graph in the bottom-left corner of the canvas. It is off by default: it is drawn over the nodes under it.");
+        EditorUi.ToolbarSeparator();
+        bool minimap = ctx.Preferences.GraphMinimap;
+        if (EditorUi.ToolButton(icons, IconId.Frame, $"{id}_minimap", "The small map of the whole graph, at the bottom left", active: minimap, text: "Map"))
+        {
+            ctx.Preferences.GraphMinimap = !minimap;     // kept in the editor's preferences: one switch for every graph editor
+        }
+
+        bool Tool(IconId icon, string name, string says, string? action, bool enabled)
+        {
+            ImGui.BeginDisabled(!enabled);
+            bool pressed = EditorUi.ToolButton(icons, icon, $"{id}_{name}", says, action is null ? null : ctx.Shortcut(action));
+            ImGui.EndDisabled();
+            Gui.SameLine(0f);
+            return pressed;
+        }
+
         DrawToolbarExtras(ctx, model);
         if (model.ChangedOnDisk)
         {
@@ -453,22 +451,22 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         IReadOnlyList<GraphProblem> problems = model.Problems;
         bool good = problems.Count == 0;
         uint color = good ? GraphStyle.Good : GraphStyle.Bad;
-        IconUi.Inline(ctx.Icons, good ? IconId.Check : IconId.Error, tint: color);
         if (good)
         {
-            ImGui.PushStyleColorU32(ImGuiCol.Text, color);
-            Ui.Text(model.Document.Format == Weft.Content.Assets.AssetFormats.VisualShader ? "Compiles" : "Valid");
-            ImGui.PopStyleColor(1);
+            string okLabel = model.Document.Format == Weft.Content.Assets.AssetFormats.VisualShader ? "Compiles" : "Valid";
+            EditorUi.State(ctx.Icons, IconId.Check, okLabel, color);
         }
         else
         {
-            DrawProblem(model, problems[0], Math.Min(Gui.Scaled(520f), Gui.Available.X * 0.6f));
+            EditorUi.State(ctx.Icons, IconId.Error, problems.Count == 1 ? "1 error" : $"{problems.Count} errors", color);
+            Gui.SameLine(Gui.Scaled(8f));
+            DrawProblem(model, problems[0], Math.Min(Gui.Scaled(520f), Gui.Available.X * 0.55f));
             if (problems.Count > 1)
             {
                 Gui.SameLine();
                 if (Gui.SmallButton($"{problems.Count - 1} more...###more_problems"))
                 {
-                    Gui.OpenPopup("problems");
+                    Gui.OpenMenu("problems");
                 }
             }
         }
@@ -486,6 +484,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         }
 
         Gui.SameLine(Gui.Scaled(16f));
+        ImGui.AlignTextToFramePadding();
         ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
         Ui.Text(SizeOf(model));
         if (model.SaveProblem is { } saveProblem)

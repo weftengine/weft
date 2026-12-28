@@ -42,7 +42,7 @@ public sealed class GiVolumeGizmoTests
         return e;
     }
 
-    private static void Draw(ProjectRig rig, DebugDraw debug) => EditorHelpers.Draw(rig.World, rig.Project.Session.Models, debug, rig.Project.Selected, default);
+    private static void Draw(ProjectRig rig, DebugDraw debug) => EditorHelpers.Draw(rig.World, rig.Project.Session.Models, debug, rig.Project.Selected);
 
     [Fact]
     public void ASelectedVolumeIsOutlinedByItsBoxAroundTheEntityWhateverTheEntityTurnsAndScalesTo()

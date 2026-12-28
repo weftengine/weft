@@ -45,7 +45,7 @@ echo "=== The runtime beside the editor runs a game, and exports it with the one
 [ -n "$(find export -name game.wpak)" ] || fail "nothing was exported"
 
 for file in LICENSE README.txt licenses/THIRD_PARTY_NOTICES.md licenses/openal-soft/COPYING licenses/dotnet/LICENSE.TXT \
-  licenses/weft/NOTICE licenses/slang/LICENSE licenses/icons/lucide-LICENSE.txt runtime/licenses/dotnet/LICENSE.TXT; do
+  licenses/weft/NOTICE licenses/slang/LICENSE licenses/icons/o3de-LICENSE.txt runtime/licenses/dotnet/LICENSE.TXT; do
   [ -s "$release/$file" ] || fail "the archive has no $file"
 done
 echo "$name is fine."

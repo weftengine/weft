@@ -178,18 +178,12 @@ from `Weft.UI.dll`: there is one copy.
 
 ## Editor icons
 
-The editor (a tool, never part of an exported game) shows icons from three open icon sets, rendered to PNG files and embedded in `Weft.Editor.dll` (`Source/Weft.Editor/Resources/icons`; which icon is which, the upstream
-commits they were taken from and how they were rendered are in `Docs/contributing/icons.md`). The full license texts are in `Legal/icons`, and travel with any copy of the editor that includes the icons.
+The editor (a tool, never part of an exported game) shows icons that are rendered to PNG files and embedded in `Weft.Editor.dll` (`Source/Weft.Editor/Resources/icons`). Part of them come from the **Open 3D Engine**
+(https://github.com/o3de/o3de, commit `cf5e2366e78bcb6bd9ca0a4d6e378c8f6c9738af`), whose files may be used under the Apache License 2.0 or the MIT License. They are used here under the MIT License, "Copyright Contributors to the
+Open 3D Engine" (`Legal/icons/o3de-LICENSE.txt`, which travels with any copy of the editor that includes the icons).
 
-- **Material Icon Theme** (https://github.com/material-extensions/vscode-material-icon-theme, commit `fc676cab6b20f7db908c22bebc518a51349bf8e0`, tag `v5.41.0`): the file-type icons. MIT License, "Copyright (c) 2025 Material Extensions"
-  (`Legal/icons/material-icon-theme-LICENSE.txt`). Its README names Material Design Icons (Pictogrammers) and Material Symbols (Google) as the sources of the shapes; both are Apache-2.0.
-- **Lucide** (https://github.com/lucide-icons/lucide, commit `2f44fd7ca3943a86f73de4416ab316c8261eb232`): the interface icons. ISC License, "Copyright (c) 2026 Lucide Icons and Contributors", and, for the icons
-  derived from Feather that its `LICENSE` lists, the MIT License, "Copyright (c) 2013-present Cole Bemis" (both in `Legal/icons/lucide-LICENSE.txt`). The table in `Docs/contributing/icons.md` says which of the icons used is
-  under which: the ISC and MIT notices permit redistribution and modification as long as the copyright and permission notices are kept with copies.
-- **Material Design Icons** (https://github.com/Templarian/MaterialDesign, commit `2424e748e0cc63ab7b9c095a099b9fe239b737c0`), by the Pictogrammers: the two folder icons (`folder`, `folder-open`). Its Pictogrammers Free
-  License (`Legal/icons/material-design-icons-LICENSE.txt`) puts the icons under the Apache License 2.0, whose full text is in the `LICENSE` file at the root of the repository.
-
-The SVG sources under `Source/Weft.Editor/Resources/icons/source` are the upstream files, unmodified; the PNGs are renderings of them.
+They are modified: colors, backgrounds and editor data were removed, what is left was made white, and the picture was cut to the drawing. The files are in `Source/Weft.Editor/Resources/icons/source/o3de`;
+`Docs/contributing/icons.md` says which file of the Open 3D Engine each one is. The icons in `source/weft` were drawn for Weft and are under Weft's own license.
 
 ## GT7 tone mapping
 

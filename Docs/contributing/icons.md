@@ -1,198 +1,135 @@
 # The editor's icons
 
-Editor icons come from three open icon sets, pre-rendered to PNGs and embedded in `Weft.Editor` (see [Assets panel](../manual/editor/assets-panel.md)).
+The icons are white drawings that the editor gives a color when it draws them. The color says what kind of thing an icon stands for (`IconColor`), so a light is yellow and everything of animation is orange in the
+hierarchy, in the assets and in the menus, and each theme has its own shade of it. What a button does (save, undo, search) has the color of the text.
 
-| Set | Role | Licence | Notice file |
-| --- | --- | --- | --- |
-| [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) | File-type icons (from Apache-2.0 Material icons/symbols) | MIT, Copyright (c) 2025 Material Extensions | `Legal/icons/material-icon-theme-LICENSE.txt` |
-| [Lucide](https://github.com/lucide-icons/lucide) | Interface icons (buttons, menus) | ISC, Copyright (c) 2026 Lucide Icons and Contributors; MIT, Copyright (c) 2013-present Cole Bemis (Feather) | `Legal/icons/lucide-LICENSE.txt` |
-| [Material Design Icons](https://github.com/Templarian/MaterialDesign) | Closed/open folders (`#90A4AE`) | Apache-2.0 (Pictogrammers Free License) | `Legal/icons/material-design-icons-LICENSE.txt` |
-
-All licences are Apache-2.0-compatible; attributions live in `Legal/THIRD_PARTY_NOTICES.md` and `NOTICE`.
-
-## Upstream sources and verification
-
-Icons are fetched from pinned commits into an empty scratch folder and validated as untrusted data before copying:
-
-| Set | Tag | Commit |
+| Set | Where | License |
 | --- | --- | --- |
-| Material Icon Theme | `v5.41.0` | `fc676cab6b20f7db908c22bebc518a51349bf8e0` |
-| Lucide | — | `2f44fd7ca3943a86f73de4416ab316c8261eb232` (2026-12-06) |
-| Material Design Icons | — | `2424e748e0cc63ab7b9c095a099b9fe239b737c0` (2025-01-20) |
+| [Open 3D Engine](https://github.com/o3de/o3de), commit `cf5e2366e78bcb6bd9ca0a4d6e378c8f6c9738af` | `source/o3de` | Apache-2.0 or MIT, used under MIT: `Legal/icons/o3de-LICENSE.txt` |
+| Drawn for Weft, for what that set has no picture of | `source/weft` | Weft's own (Apache-2.0) |
 
-```sh
-# Material Icon Theme: icons/<name>.svg
-curl -sSfL -o tree.svg https://raw.githubusercontent.com/material-extensions/vscode-material-icon-theme/fc676cab6b20f7db908c22bebc518a51349bf8e0/icons/tree.svg
-# Lucide: icons/<name>.svg, metadata (aliases), and LICENSE
-curl -sSfL -o plus.svg  https://raw.githubusercontent.com/lucide-icons/lucide/2f44fd7ca3943a86f73de4416ab316c8261eb232/icons/plus.svg
-curl -sSfL -o plus.meta https://raw.githubusercontent.com/lucide-icons/lucide/2f44fd7ca3943a86f73de4416ab316c8261eb232/icons/plus.json
-curl -sSfL -o LICENSE   https://raw.githubusercontent.com/lucide-icons/lucide/2f44fd7ca3943a86f73de4416ab316c8261eb232/LICENSE
-# Material Design Icons: svg/<name>.svg and LICENSE
-curl -sSfL -o folder.svg https://raw.githubusercontent.com/Templarian/MaterialDesign/2424e748e0cc63ab7b9c095a099b9fe239b737c0/svg/folder.svg
-```
+The notices are in `Legal/THIRD_PARTY_NOTICES.md` and `NOTICE`.
 
-- **SVG check:** Plain geometry only (`svg`, `path`, `rect`, `circle`, `line`, `polyline`, `g`). Reject `script`, `style`, `use`, `image`, `foreignObject`, event attributes, `href`, external URLs, `DOCTYPE`, and entities.
-- **Lucide licence check:** Check name *and* `.json` aliases against the Feather list in Lucide's `LICENSE` (e.g. `trash` -> `trash-2`, `triangle-exclamation-point` -> `alert-triangle`). Matches are `MIT (Feather)`; others are `ISC`.
-
-## Files and sizes
+## Files
 
 Under `Source/Weft.Editor/Resources/icons/`:
 
 | Path | Contents |
 | --- | --- |
-| `source/{lucide,material-icon-theme,material-design-icons}/<upstream>.svg` | Unmodified upstream SVGs (24-, 16-, and 24-grid) |
-| `source/lucide.css`, `source/material-design-icons.css` | `svg { color: #ffffff; }` and `svg { fill: #90a4ae; }` |
-| `png/ui-<slug>-<size>.png`, `png/file-<slug>-<size>.png` | Embedded PNGs (`Weft.Editor.csproj`: `EditorIcons/<file name>`) |
+| `source/{o3de,weft}/<name>.svg` | The drawings: white shapes on nothing, in a square `viewBox` that ends where the drawing does |
+| `png/<name>-<size>.png` | What is embedded in the editor (`EditorIcons/<file name>`) |
 
-SVGs are source-only. The editor picks the smallest PNG `>=` physical screen size (downscaling only):
-
-- **UI (`ui-*`):** `16, 20, 24, 32, 48` px (text, buttons, 2× HiDPI).
-- **File-type (`file-*`):** `16, 24, 32, 48, 64, 128, 256` px (tree/list/menus and 36–148 pt grid tiles).
+Every icon has the sizes 16, 20, 24, 32 and 48. The ones that stand for a file have 64, 128 and 256 too, for the tiles of the Assets panel (`Large` in `IconCatalog`). The editor takes the smallest picture that is not
+smaller than what it draws.
 
 ## Rendering the PNGs
 
-Requires `rsvg-convert` (`pacman -S librsvg`, `apt install librsvg2-bin`, `brew install librsvg`); produces 530 PNGs (71 × 5 + 25 × 7, ~390 KB):
+It takes `rsvg-convert` (`pacman -S librsvg`, `apt install librsvg2-bin`, `brew install librsvg`) and `optipng`:
 
 ```sh
 cd Source/Weft.Editor/Resources/icons
-
-# Interface icons (Lucide), white
-for pair in new=plus new-file=file-plus new-folder=folder-plus delete=trash rename=pencil refresh=refresh-cw search=search filter=funnel folder=folder folder-open=folder-open grid-view=layout-grid list-view=list play=play stop=square pause=pause settings=settings save=save undo=undo-2 redo=redo-2 export=upload import=download copy=copy duplicate=copy-plus cut=scissors paste=clipboard-paste close=x check=check expand=chevron-down next=chevron-right up=arrow-up back=arrow-left forward=arrow-right visible=eye hidden=eye-off sort=arrow-up-down info=info warning=triangle-exclamation-point locked=lock open-external=external-link save-as=save-all open-project=folder-input history=rotate-ccw-clock quit=log-out paste-child=clipboard-plus preferences=sliders-horizontal entity=square-dashed light=lightbulb sun=sun camera=camera model=box component=component move=move rotate=rotate-3d scale=scale-3d transform=move-3d step=step-forward debugger=bug shapes=shapes engine-objects=boxes keys=keyboard key=key-round error=circle-x main-camera=video body=weight listener=ear reverb=audio-waveform prefab=package world=globe snap=magnet speed=gauge ortho=grid-3x3; do
-  for n in 16 20 24 32 48; do
-    rsvg-convert -s source/lucide.css -w $n -h $n source/lucide/${pair#*=}.svg -o png/ui-${pair%%=*}-$n.png
-  done
+large=" folder folder-open settings import model audio sound-event prefab particles terrain animation animation-graph bone script visual-shader physics-material shader material texture font strings data curve xml document pack scene weft-mark weft-wordmark "
+for svg in source/o3de/*.svg source/weft/*.svg; do
+  name=$(basename "$svg" .svg)
+  sizes="16 20 24 32 48"
+  case "$large" in *" $name "*) sizes="$sizes 64 128 256" ;; esac
+  for n in $sizes; do rsvg-convert -w "$n" -h "$n" "$svg" -o "png/$name-$n.png"; done
 done
-
-# File-type icons (Material Icon Theme)
-for pair in scene=tree prefab=template material=palette data=database curve=tune strings=i18n font=font physics-material=architecture model=3d texture=image sound=audio sound-event=lilypond shader=shader script=luau xml=xml document=document manifest=settings pack=zip imported=installation visual-shader=pipeline animation-graph=video skeleton=robot effect=firebase; do
-  for n in 16 24 32 48 64 128 256; do
-    rsvg-convert -w $n -h $n source/material-icon-theme/${pair#*=}.svg -o png/file-${pair%%=*}-$n.png
-  done
-done
-
-# Folders (Material Design Icons), blue-grey
-for name in folder folder-open; do
-  for n in 16 24 32 48 64 128 256; do
-    rsvg-convert -s source/material-design-icons.css -w $n -h $n source/material-design-icons/$name.svg -o png/file-$name-$n.png
-  done
-done
+optipng -quiet -strip all png/*.png
 ```
 
 ## Adding or changing an icon
 
-1. Fetch from the pinned commit (or update it above), verify plain SVG shapes, and check Lucide `.json` aliases against the Feather list. New sets require notices in `Legal/icons/`, `Legal/THIRD_PARTY_NOTICES.md`, and `NOTICE`.
-2. Copy the SVG to `source/`, update the loop above, and render PNGs.
-3. Update `IconId`, `IconCatalog` (`IconCatalog.ForKind` for file kinds), and the tables below.
-4. Run `./build.sh test` (`Tests/Weft.Editor.Tests` / `EditorIconsTests`).
+1. Take it from the Open 3D Engine at the commit above, or draw it. A file from the network is not trusted: open it in a text editor first, and keep plain shapes only (`path`, `rect`, `circle`, `ellipse`, `line`,
+   `polyline`, `polygon`, `g`); no scripts, styles, links or images.
+2. Make it white (`fill="#fff"` on the `svg`), remove its background, and set the `viewBox` to a square around the drawing with a margin of about a twentieth. Lines are as thick as those of the others at 16 pixels,
+   which is about one pixel and a half.
+3. Put it in `source/o3de` or `source/weft`, render it, and look at the 16 pixel picture: that is the one people see.
+4. Add an `IconId` with a comment that says what is drawn, and its row in `IconCatalog`. For a kind of file, an entity or a component there is a table below that one.
+5. Add it to the table here, and run `./build.sh test` (`EditorIconsTests` looks for missing pictures, wrong sizes and unreadable colors).
 
-## Icon catalog
+An icon from anywhere else needs a license that allows redistribution, its text in `Legal/icons`, and a notice.
 
-### Interface icons — Lucide (`png/ui-<slug>-<size>.png`)
+## Where each one comes from
 
-| `IconId` | Slug (upstream if different) | Licence |
+### From the Open 3D Engine
+
+| `IconId` | Name | File there (`.svg`) |
 | --- | --- | --- |
-| `New` | `new` (`plus`) | MIT (Feather) |
-| `NewFile` | `new-file` (`file-plus`) | ISC |
-| `NewFolder` | `new-folder` (`folder-plus`) | ISC |
-| `Delete` | `delete` (`trash`) | MIT (Feather) |
-| `Rename` | `rename` (`pencil`) | ISC |
-| `Refresh` | `refresh` (`refresh-cw`) | ISC |
-| `Search` | `search` | MIT (Feather) |
-| `Filter` | `filter` (`funnel`) | ISC |
-| `Folder` | `folder` | ISC |
-| `FolderOpen` | `folder-open` | ISC |
-| `GridView` | `grid-view` (`layout-grid`) | ISC |
-| `ListView` | `list-view` (`list`) | ISC |
-| `Play` | `play` | ISC |
-| `Stop` | `stop` (`square`) | MIT (Feather) |
-| `Pause` | `pause` | ISC |
-| `Settings` | `settings` | ISC |
-| `Save` | `save` | ISC |
-| `Undo` | `undo` (`undo-2`) | ISC |
-| `Redo` | `redo` (`redo-2`) | ISC |
-| `Export` | `export` (`upload`) | MIT (Feather) |
-| `Import` | `import` (`download`) | MIT (Feather) |
-| `Copy` | `copy` | ISC |
-| `Duplicate` | `duplicate` (`copy-plus`) | ISC |
-| `Cut` | `cut` (`scissors`) | ISC |
-| `Paste` | `paste` (`clipboard-paste`) | ISC |
-| `Close` | `close` (`x`) | MIT (Feather) |
-| `Check` | `check` | MIT (Feather) |
-| `Expand` | `expand` (`chevron-down`) | MIT (Feather) |
-| `Next` | `next` (`chevron-right`) | MIT (Feather) |
-| `Up` | `up` (`arrow-up`) | MIT (Feather) |
-| `Back` | `back` (`arrow-left`) | MIT (Feather) |
-| `Forward` | `forward` (`arrow-right`) | MIT (Feather) |
-| `Visible` | `visible` (`eye`) | ISC |
-| `Hidden` | `hidden` (`eye-off`) | ISC |
-| `Sort` | `sort` (`arrow-up-down`) | ISC |
-| `Info` | `info` | MIT (Feather) |
-| `Warning` | `warning` (`triangle-exclamation-point`) | MIT (Feather) |
-| `Locked` | `locked` (`lock`) | MIT (Feather) |
-| `OpenExternal` | `open-external` (`external-link`) | MIT (Feather) |
-| `SaveAs` | `save-as` (`save-all`) | ISC |
-| `OpenProject` | `open-project` (`folder-input`) | ISC |
-| `History` | `history` (`rotate-ccw-clock`) | ISC |
-| `Quit` | `quit` (`log-out`) | MIT (Feather) |
-| `PasteChild` | `paste-child` (`clipboard-plus`) | ISC |
-| `Preferences` | `preferences` (`sliders-horizontal`) | ISC |
-| `EntityEmpty` | `entity` (`square-dashed`) | ISC |
-| `Light` | `light` (`lightbulb`) | ISC |
-| `Sun` | `sun` | ISC |
-| `Camera` | `camera` | ISC |
-| `Model` | `model` (`box`) | ISC |
-| `Component` | `component` | ISC |
-| `Move` | `move` | MIT (Feather) |
-| `Rotate` | `rotate` (`rotate-3d`) | ISC |
-| `Scale` | `scale` (`scale-3d`) | ISC |
-| `Transform` | `transform` (`move-3d`) | ISC |
-| `Step` | `step` (`step-forward`) | ISC |
-| `Debugger` | `debugger` (`bug`) | ISC |
-| `Shapes` | `shapes` | ISC |
-| `EngineObjects` | `engine-objects` (`boxes`) | ISC |
-| `Keys` | `keys` (`keyboard`) | ISC |
-| `Key` | `key` (`key-round`) | ISC |
-| `Error` | `error` (`circle-x`) | MIT (Feather) |
-| `MainCamera` | `main-camera` (`video`) | ISC |
-| `Body` | `body` (`weight`) | ISC |
-| `Listener` | `listener` (`ear`) | ISC |
-| `Reverb` | `reverb` (`audio-waveform`) | ISC |
-| `Prefab` | `prefab` (`package`) | ISC |
-| `World` | `world` (`globe`) | ISC |
-| `Snap` | `snap` (`magnet`) | ISC |
-| `Speed` | `speed` (`gauge`) | ISC |
-| `Ortho` | `ortho` (`grid-3x3`) | ISC |
+| `NewFile` | `new-file` | `Code/Editor/res/db_library_additem` |
+| `Delete` | `delete` | `Gems/EMotionFX/Assets/Editor/Images/Icons/Trash` |
+| `Rename` | `rename` | `Gems/EMotionFX/Assets/Editor/Images/Icons/Rename` |
+| `Refresh` | `refresh` | `Code/Tools/ProjectManager/Resources/Refresh` |
+| `Search` | `search` | `Code/Framework/AzToolsFramework/AzToolsFramework/AssetBrowser/Search/search` |
+| `Filter` | `filter` | `Code/Framework/AzToolsFramework/AzToolsFramework/AssetBrowser/Search/filter` |
+| `Folder` | `folder` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/Folder` |
+| `FolderOpen` | `folder-open` | `Gems/EMotionFX/Assets/Editor/Images/Icons/Open` |
+| `GridView` | `grid-view` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/Grid-large` |
+| `ListView` | `list-view` | `Gems/EMotionFX/Assets/Editor/Images/Icons/List` |
+| `Play` | `play` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/toolbar/Play` |
+| `Stop` | `stop` | `Gems/EMotionFX/Assets/Editor/Images/Icons/Stop` |
+| `Pause` | `pause` | `Gems/EMotionFX/Assets/Editor/Images/Icons/Pause` |
+| `Settings` | `settings` | `Gems/EMotionFX/Assets/Editor/Images/Icons/Settings` |
+| `Save` | `save` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/toolbar/Save` |
+| `Undo` | `undo` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/toolbar/undo` |
+| `Redo` | `redo` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/toolbar/Redo` |
+| `Cut` | `cut` | `Gems/EMotionFX/Assets/Editor/Images/Icons/Cut` |
+| `Close` | `close` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/lineedit-close` |
+| `Check` | `check` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/checkmark` |
+| `Collapse` | `collapse` | `Code/Framework/AzToolsFramework/AzToolsFramework/UI/PropertyEditor/Resources/collapse_all` |
+| `Visible` | `visible` | `Gems/EMotionFX/Assets/Editor/Images/Icons/Visualization` |
+| `Hidden` | `hidden` | `Gems/EMotionFX/Assets/Editor/Images/Icons/VisualizationHidden` |
+| `Sort` | `sort` | `Code/Framework/AzQtComponents/AzQtComponents/Images/Outliner/sort_manually` |
+| `Info` | `info` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/Info` |
+| `Warning` | `warning` | `Gems/EMotionFX/Assets/Editor/Images/Icons/Warning` |
+| `Locked` | `locked` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/toolbar/Locked` |
+| `OpenExternal` | `open-external` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/open-in-internal-app` |
+| `More` | `more` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/more` |
+| `Move` | `move` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/toolbar/Move` |
+| `Rotate` | `rotate` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/toolbar/Rotate` |
+| `Scale` | `scale` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/toolbar/Scale` |
+| `World` | `world` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/toolbar/Material` |
+| `Frame` | `frame` | `Gems/EMotionFX/Assets/Editor/Images/Icons/ZoomSelected` |
+| `Debugger` | `debugger` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/toolbar/Debugging` |
+| `Camera` | `camera` | `Gems/Camera/Assets/Editor/Icons/Components/Camera` |
+| `Model` | `model` | `Code/Framework/AzQtComponents/AzQtComponents/Images/Entity/entity` |
+| `Transform` | `transform` | `Assets/Editor/Icons/Components/Transform` |
+| `Shapes` | `shapes` | `Assets/Editor/Icons/AssetBrowser/FBX_80` |
+| `Joint` | `joint` | `Assets/Editor/Icons/Components/PhysicsConstraint` |
+| `Character` | `character` | `Gems/EMotionFX/Assets/Editor/Images/Icons/Character` |
+| `Ragdoll` | `ragdoll` | `Assets/Editor/Icons/Components/PhysXRagdoll` |
+| `Listener` | `listener` | `Assets/Editor/Icons/AssetBrowser/BNK_80` |
+| `Audio` | `audio` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/Audio` |
+| `Prefab` | `prefab` | `Code/Framework/AzQtComponents/AzQtComponents/Images/Entity/prefab` |
+| `Particles` | `particles` | `Assets/Editor/Icons/Components/Particle` |
+| `Terrain` | `terrain` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/toolbar/Terrain` |
+| `Sky` | `sky` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/toolbar/Environment` |
+| `Navigation` | `navigation` | `Assets/Editor/Icons/Components/Navigation` |
+| `NavArea` | `nav-area` | `Assets/Editor/Icons/Components/NavigationArea` |
+| `Animation` | `animation` | `Assets/Editor/Icons/Components/Animation` |
+| `AnimationGraph` | `animation-graph` | `Assets/Editor/Icons/AssetBrowser/ScriptCanvas_80` |
+| `Bone` | `bone` | `Gems/EMotionFX/Assets/Editor/Images/Icons/Bone` |
+| `Footsteps` | `footsteps` | `Assets/Editor/Icons/Components/Footstep1` |
+| `RootMotion` | `root-motion` | `Assets/Editor/Icons/Components/SimpleMotion` |
+| `LookAt` | `look-at` | `Assets/Editor/Icons/Components/LookAt` |
+| `Target` | `target` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/picker` |
+| `Attachment` | `attachment` | `Assets/Editor/Icons/Components/Attachment` |
+| `Link` | `link` | `Code/Framework/AzQtComponents/AzQtComponents/Components/img/UI20/toolbar/add_link` |
+| `PostProcess` | `post-process` | `Assets/Editor/Icons/Components/LensFlare` |
+| `Probe` | `probe` | `Assets/Editor/Icons/Components/EnvironmentProbe` |
+| `Layers` | `layers` | `Assets/Editor/Icons/Components/Layers` |
+| `Script` | `script` | `Assets/Editor/Icons/Components/LuaScript` |
+| `VisualShader` | `visual-shader` | `Code/Framework/AzQtComponents/AzQtComponents/Images/AssetBrowser/MaterialGraph_80` |
+| `PhysicsMaterial` | `physics-material` | `Code/Framework/AzQtComponents/AzQtComponents/Images/AssetBrowser/PhysXMaterial_80` |
+| `Material` | `material` | `Assets/Editor/Icons/AssetBrowser/Shader_80` |
+| `Texture` | `texture` | `Assets/Editor/Icons/AssetBrowser/PNG_80` |
+| `Font` | `font` | `Assets/Editor/Icons/AssetBrowser/Font_80` |
+| `Strings` | `strings` | `Assets/Editor/Icons/Components/Comment` |
+| `Curve` | `curve` | `Gems/Atom/Tools/MaterialEditor/Code/Source/Window/Icons/toneMapping` |
+| `Scene` | `scene` | `Code/Framework/AzQtComponents/AzQtComponents/Images/Level/level` |
 
-### File-type icons (`png/file-<slug>-<size>.png`)
+### Drawn for Weft
 
-**Material Design Icons (Apache-2.0):** `FileFolder` (`folder`), `FileFolderOpen` (`folder-open`).
+`New` (`new`), `NewFolder` (`new-folder`), `Step` (`step`), `SaveAs` (`save-as`), `Export` (`export`), `Import` (`import`), `Copy` (`copy`), `Duplicate` (`duplicate`), `Paste` (`paste`), `PasteChild` (`paste-child`), `Expand` (`expand`), `Next` (`next`), `ExpandAll` (`expand-all`), `CollapseAll` (`collapse-all`), `Up` (`up`), `Back` (`back`), `Forward` (`forward`), `Error` (`error`), `History` (`history`), `Quit` (`quit`), `Preferences` (`preferences`), `Keys` (`keys`), `Key` (`key`), `Local` (`local`), `Snap` (`snap`), `Speed` (`speed`), `Maximize` (`maximize`), `Console` (`console`), `Hierarchy` (`hierarchy`), `Inspector` (`inspector`), `Layout` (`layout`), `EntityEmpty` (`entity`), `Light` (`light`), `Sun` (`sun`), `MainCamera` (`main-camera`), `Component` (`component`), `Body` (`body`), `Reverb` (`reverb`), `SoundEvent` (`sound-event`), `NavObstacle` (`nav-obstacle`), `Network` (`network`), `Shader` (`shader`), `Data` (`data`), `Xml` (`xml`), `Document` (`document`), `Pack` (`pack`).
 
-**Material Icon Theme (MIT):**
-
-| `IconId` | Slug (upstream if different) |
-| --- | --- |
-| `FileScene` | `scene` (`tree`) |
-| `FilePrefab` | `prefab` (`template`) |
-| `FileMaterial` | `material` (`palette`) |
-| `FileData` | `data` (`database`) |
-| `FileCurve` | `curve` (`tune`) |
-| `FileStrings` | `strings` (`i18n`) |
-| `FileFont` | `font` |
-| `FilePhysicsMaterial` | `physics-material` (`architecture`) |
-| `FileModel` | `model` (`3d`) |
-| `FileTexture` | `texture` (`image`) |
-| `FileSound` | `sound` (`audio`) |
-| `FileSoundEvent` | `sound-event` (`lilypond`) |
-| `FileShader` | `shader` |
-| `FileScript` | `script` (`luau`) |
-| `FileXml` | `xml` |
-| `FileDocument` | `document` |
-| `FileManifest` | `manifest` (`settings`) |
-| `FilePack` | `pack` (`zip`) |
-| `FileImported` | `imported` (`installation`) |
-| `FileVisualShader` | `visual-shader` (`pipeline`) |
-| `FileAnimationGraph` | `animation-graph` (`video`) |
-| `FileSkeleton` | `skeleton` (`robot`) |
-| `FileEffect` | `effect` (`firebase`) |
-
-`BrowserEntry.IconOf` maps formats via `AssetFormats` and `IconCatalog.ForKind`: unknown files fall back to `FileDocument`, folders to `FileFolder`/`FileFolderOpen`, and untyped engine XML documents (import settings, UI stylesheets) to `FileXml`.
+`WeftMark` (`weft-mark`) and `WeftWordmark` (`weft-wordmark`) are [the Weft mark](brand.md).

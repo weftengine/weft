@@ -75,6 +75,9 @@ public sealed class EditorPreferences
     /// <summary>Whether the viewport draws the helpers (lights, cameras).</summary>
     public const string HelpersKey = "editor.helpers";
 
+    /// <summary>Whether the viewport draws the grid of the ground.</summary>
+    public const string GridKey = "editor.grid";
+
     /// <summary>Which colliders the viewport outlines: off, selected or all.</summary>
     public const string CollidersKey = "editor.colliders";
 
@@ -253,6 +256,7 @@ public sealed class EditorPreferences
         _store.Define(SettingDef.OfNumber(SnapRotateKey, 15, min: 0.01, max: 180));
         _store.Define(SettingDef.OfNumber(SnapScaleKey, 0.1, min: 0.001, max: 100));
         _store.Define(SettingDef.OfBool(HelpersKey, true));
+        _store.Define(SettingDef.OfBool(GridKey, true));
         _store.Define(SettingDef.OfChoice(CollidersKey, "selected", ColliderModes, help: "Which colliders the viewport outlines: none, the selected entities' or all."));
         _store.Define(SettingDef.OfChoice(NavigationKey, "selected", NavigationModes, help: "Which navigation meshes the viewport draws: none, those of the selected volumes or all."));
         _store.Define(SettingDef.OfChoice(EffectsKey, "selected", EffectModes, help: "Which particle effects play in the viewport while editing: none, those of the selected entities or all."));
@@ -351,6 +355,7 @@ public sealed class EditorPreferences
         gizmo.RotateStep = (float)_store.GetNumber(SnapRotateKey);
         gizmo.ScaleStep = (float)_store.GetNumber(SnapScaleKey);
         gizmo.ShowHelpers = _store.GetBool(HelpersKey);
+        gizmo.ShowGrid = _store.GetBool(GridKey);
         gizmo.Colliders = _store.GetString(CollidersKey) switch
         {
             "off" => Editing.ColliderGizmoMode.Off,
@@ -395,6 +400,7 @@ public sealed class EditorPreferences
         SetSingle(SnapRotateKey, gizmo.RotateStep);
         SetSingle(SnapScaleKey, gizmo.ScaleStep);
         _store.Set(HelpersKey, Value.Bool(gizmo.ShowHelpers));
+        _store.Set(GridKey, Value.Bool(gizmo.ShowGrid));
         _store.Set(CollidersKey, Value.String(gizmo.Colliders switch
         {
             Editing.ColliderGizmoMode.Off => "off",

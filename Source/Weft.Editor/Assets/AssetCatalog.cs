@@ -96,6 +96,9 @@ public sealed class AssetCatalog : IDisposable
     /// <summary>How long a notice (see <see cref="PostNotice"/>) stays, in seconds.</summary>
     public const double NoticeSeconds = 8.0;
 
+    // What no field refers to, but a person looks for: scripts, documents of the interface, manifests.
+    private const string NoType = "";
+
     /// <summary>The asset type of the animation clips, which are not files: each model file has any number of them (<see cref="AssetPart"/>).</summary>
     public const string ClipType = "animation";
 
@@ -219,6 +222,9 @@ public sealed class AssetCatalog : IDisposable
         Listing listing = Current();
         return type == ClipType ? Clips(listing) : listing.ByType.TryGetValue(type, out CatalogEntry[]? entries) ? entries : [];
     }
+
+    /// <summary>Every file of the last listing, in the order of <see cref="Entries"/>: those of all asset types, and the others of a format the engine knows (scripts, documents). Starts a new listing when one is due.</summary>
+    public IEnumerable<CatalogEntry> AllEntries() => Current().ByType.Values.SelectMany(entries => entries).OrderBy(entry => entry.Order);
 
     private CatalogEntry[] Clips(Listing listing)
     {
@@ -688,7 +694,13 @@ public sealed class AssetCatalog : IDisposable
                 foreach (string file in List(() => _files.EnumerateFiles(folder)))
                 {
                     string name = VfsPath.FileName(file);
-                    if (name.StartsWith('.') || name.EndsWith(ImportSidecar.Suffix, StringComparison.OrdinalIgnoreCase) || AssetKinds.TypeOfPath(name) is not { } type)
+                    if (name.StartsWith('.') || name.EndsWith(ImportSidecar.Suffix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    string? type = AssetKinds.TypeOfPath(name) ?? (AssetFormats.Find(name) is null ? null : NoType);
+                    if (type is null)
                     {
                         continue;
                     }

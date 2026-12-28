@@ -26,11 +26,11 @@ public sealed unsafe partial class AssetBrowserPanel
     {
         public static TileLayout Of(float tile)
         {
-            float pad = Gui.Scaled(6f);
+            float pad = Gui.Scaled(4f);
             float thumb = tile - (pad * 2f);
-            float bar = Gui.Scaled(3f);
+            float bar = Gui.Scaled(2f);
             float line = ImGui.GetTextLineHeight();
-            float nameTop = pad + thumb + Gui.Scaled(5f) + bar + Gui.Scaled(4f);
+            float nameTop = pad + thumb + Gui.Scaled(2f) + bar + Gui.Scaled(3f);
             return new TileLayout(tile, pad, thumb, bar, nameTop, line, nameTop + (line * 2f) + pad);
         }
     }
@@ -43,7 +43,7 @@ public sealed unsafe partial class AssetBrowserPanel
     private void DrawGrid(EditorContext ctx, AssetBrowserModel model, IReadOnlyList<BrowserEntry> rows, bool locked)
     {
         TileLayout lay = TileLayout.Of(model.TileSize);
-        float gap = Gui.Scaled(8f);
+        float gap = Gui.Scaled(4f);
         int columns = Math.Max(1, (int)((Gui.Available.X + gap) / (lay.Tile + gap)));
         Vector2 start = Gui.CursorScreen;
         var size = new Vector2(lay.Tile, lay.Height);
@@ -89,19 +89,21 @@ public sealed unsafe partial class AssetBrowserPanel
         ImGui.Dummy(new ImVec2 { X = 1f, Y = 1f });
     }
 
-    /// <summary>Draws a card: its ground and border (hover and selection show there), the picture, the bar in the colour of the kind of file, and the name on up to two lines (the extension and the icon say what it is). True when the pointer is on the status dot.</summary>
+    /// <summary>Draws a tile: a ground while the pointer is on it or it is selected, the picture, and the name on up to two lines (the extension and the icon say what it is). True when the pointer is on the status dot.</summary>
     private bool DrawTile(EditorContext ctx, AssetBrowserModel model, BrowserEntry row, Vector2 min, TileLayout lay, bool selected, bool hovered, bool renaming)
     {
         ImDrawList* draw = ImGui.GetWindowDrawList();
         Vector2 max = min + new Vector2(lay.Tile, lay.Height);
-        float round = Gui.Scaled(6f);
-        ImGui.ImDrawListAddRectFilled(draw, Gui.V(min), Gui.V(max), hovered ? EditorTheme.TileCardHovered : EditorTheme.TileCard, round, ImDrawFlags.None);
-        if (selected)
+        float round = ImGui.GetStyle()->FrameRounding;
+        if (selected || hovered)
         {
-            ImGui.ImDrawListAddRectFilled(draw, Gui.V(min), Gui.V(max), EditorTheme.TileSelectedFill, round, ImDrawFlags.None);
+            ImGui.ImDrawListAddRectFilled(draw, Gui.V(min), Gui.V(max), selected ? EditorTheme.TileSelectedFill : EditorTheme.TileCardHovered, round, ImDrawFlags.None);
         }
 
-        ImGui.ImDrawListAddRect(draw, Gui.V(min), Gui.V(max), selected ? EditorTheme.TileSelectedBorder : hovered ? EditorTheme.TileBorderHovered : EditorTheme.TileBorder, round, selected ? 1.6f : 1f, ImDrawFlags.None);
+        if (selected)
+        {
+            ImGui.ImDrawListAddRect(draw, Gui.V(min), Gui.V(max), EditorTheme.TileSelectedBorder, round, 1f, ImDrawFlags.None);
+        }
 
         Vector2 well = min + new Vector2(lay.Pad, lay.Pad);
         ThumbnailPicture picture = ctx.Thumbnails is { } thumbnails ? thumbnails.PictureOf(row.Path, AssetThumbnails.KindOf(row), row.Icon) : ThumbnailPicture.Placeholder(row.Icon);
@@ -114,9 +116,12 @@ public sealed unsafe partial class AssetBrowserPanel
         DrawPicture(draw, row, picture, well, new Vector2(lay.Thumb, lay.Thumb));
         bool dot = DrawBadge(draw, model, row, new Vector2(max.X - lay.Pad - Gui.Scaled(7f), well.Y + Gui.Scaled(7f)), well + new Vector2(Gui.Scaled(3f), lay.Thumb - lay.Line));
 
-        float barY = well.Y + lay.Thumb + Gui.Scaled(5f);
-        uint tint = IconCatalog.TintOf(row);
-        ImGui.ImDrawListAddRectFilled(draw, new ImVec2 { X = well.X, Y = barY }, new ImVec2 { X = well.X + lay.Thumb, Y = barY + lay.BarHeight }, tint, lay.BarHeight * 0.5f, ImDrawFlags.None);
+        if (!picture.IsIcon)
+        {
+            // Under a picture of what is in the file, its kind as a line in the color of the kind; an icon says it itself.
+            float barY = well.Y + lay.Thumb + Gui.Scaled(2f);
+            ImGui.ImDrawListAddRectFilled(draw, new ImVec2 { X = well.X, Y = barY }, new ImVec2 { X = well.X + lay.Thumb, Y = barY + lay.BarHeight }, IconUi.TintOf(IconCatalog.ForEntry(row)), 0f, ImDrawFlags.None);
+        }
 
         float width = lay.Tile - (lay.Pad * 2f);
         float y = min.Y + lay.NameTop;
@@ -232,12 +237,12 @@ public sealed unsafe partial class AssetBrowserPanel
 
     private void DrawList(EditorContext ctx, AssetBrowserModel model, IReadOnlyList<BrowserEntry> rows, bool locked)
     {
-        if (!Ui.BeginTable("##assetlist", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.Resizable))
+        if (!Ui.BeginTable("##assetlist", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.Resizable))
         {
             return;
         }
 
-        Ui.TableHeader("Name", "Modified", "Status", "Size");   // no Type: the icon and the extension say it (the tooltip has it, and the sort menu sorts by it)
+        DrawListHeader(model);
         NamePrompt? renaming = InlinePrompt(model);
         foreach (BrowserEntry row in rows)
         {
@@ -257,12 +262,50 @@ public sealed unsafe partial class AssetBrowserPanel
             }
 
             Gui.PopId();
+            Ui.Cell(row.KindLabel);
             Ui.Cell(row.Modified == DateTime.MinValue || row.IsSubAsset ? "" : DateText(row.Modified));
             Ui.Cell(row.Kind == BrowserRowKind.File ? AssetBrowserModel.StatusText(model.StatusOf(row.Path)) : "");
             Ui.Cell(row.Kind == BrowserRowKind.File || row.IsSubAsset ? SizeText(row.Size) : "");
         }
 
         Ui.EndTable();
+    }
+
+    // The heads of the columns: a click sorts by that one, a second click turns the order around. The arrow is on the one in use.
+    private static void DrawListHeader(AssetBrowserModel model)
+    {
+        ReadOnlySpan<(string Name, BrowserSort? Sort, float Weight)> columns = [("Name", BrowserSort.Name, 3f), ("Type", BrowserSort.Kind, 1.2f), ("Modified", BrowserSort.Date, 1.2f), ("Status", null, 0.9f), ("Size", BrowserSort.Size, 0.7f)];
+        foreach ((string name, _, float weight) in columns)
+        {
+            fixed (byte* text = Utf8.ToZeroTerminated(name))
+            {
+                ImGui.TableSetupColumn(text, ImGuiTableColumnFlags.WidthStretch, weight, 0);
+            }
+        }
+
+        ImGui.TableSetupScrollFreeze(0, 1);
+        ImGui.TableNextRow(ImGuiTableRowFlags.Headers, 0f);
+        foreach ((string name, BrowserSort? sort, _) in columns)
+        {
+            ImGui.TableNextColumn();
+            bool used = sort is not null && model.Sort == sort;
+            fixed (byte* text = Utf8.ToZeroTerminated(name))
+            {
+                ImGui.TableHeader(text);
+            }
+
+            if (sort is { } by && ImGui.IsItemClicked(ImGuiMouseButton.Left))
+            {
+                model.Descending = used && !model.Descending;
+                model.Sort = by;
+            }
+
+            if (used)
+            {
+                Vector2 max = Gui.N(ImGui.GetItemRectMax());
+                EditorUi.MenuArrow(ImGui.GetWindowDrawList(), new Vector2(max.X - Gui.Scaled(9f), (Gui.N(ImGui.GetItemRectMin()).Y + max.Y) * 0.5f), EditorTheme.TextMuted, up: !model.Descending);
+            }
+        }
     }
 
     // ---- What a click, a drag and a right click do -----------------------------------------------------------------------------------
@@ -419,7 +462,7 @@ public sealed unsafe partial class AssetBrowserPanel
         }
 
         if (row.Icon == BrowserIcon.Model && row.Kind == BrowserRowKind.File && ctx.Project.Catalog.KnownJointsOf(row.Path) is { Count: > 0 }
-            && IconUi.MenuItem(icons, IconId.FileSkeleton, "New skeleton from this model", null, !locked))
+            && IconUi.MenuItem(icons, IconId.Bone, "New skeleton from this model", null, !locked))
         {
             _ = model.CreateSkeletonOf(row.Path);
         }
@@ -526,9 +569,9 @@ public sealed unsafe partial class AssetBrowserPanel
 
         if (picture.IsIcon)
         {
-            // The icon of the kind of file, as it is, in the middle of the card (it has its own colors and no ground).
+            // The icon of the kind of file, in the color of the kind, in the middle of the card.
             float side = Math.Min(size.X, size.Y) * 0.88f;
-            IconUi.Draw(draw, new IconPicture(picture.Texture, picture.Width), min + ((size - new Vector2(side, side)) * 0.5f), side, IconUi.WhiteTint);
+            IconUi.Draw(draw, new IconPicture(picture.Texture, picture.Width), min + ((size - new Vector2(side, side)) * 0.5f), side, IconUi.TintOf(IconCatalog.ForEntry(row)));
             if (row.IsSubAsset)
             {
                 ImGui.ImDrawListAddRect(draw, Gui.V(min), Gui.V(min + size), EditorTheme.DocOutline, 4f, 1f, ImDrawFlags.None);

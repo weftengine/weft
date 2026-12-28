@@ -470,7 +470,7 @@ public sealed class MaterialInspectorTests
             return _inner.AssetReference(label, in view, picker);
         }
 
-        public bool TextInput(string label, ref string value, bool multiline) => _inner.TextInput(label, ref value, multiline);
+        public bool TextInput(string label, ref string value, bool multiline, string hint = "") => _inner.TextInput(label, ref value, multiline, hint);
         public bool Button(string label, Weft.Editor.Icons.IconId? icon = null) => _inner.Button(label, icon);
         public void SameLine() => _inner.SameLine();
         public void ErrorText(string text) => _inner.ErrorText(text);

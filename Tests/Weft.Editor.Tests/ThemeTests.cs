@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Weft.Editor.Icons;
 using Weft.Editor.Panels;
 using Weft.Editor.Themes;
 using Weft.Native.CImGui;
@@ -41,21 +42,30 @@ public sealed class ThemeTests
         }
     }
 
-    [Fact]
-    public void DarkKeepsTheLookTheEditorStartedWith()
+    [Theory]
+    [InlineData("Dark")]
+    [InlineData("Light")]
+    public void ThePanelsAreANeutralGreySoThatOnlyWhatMattersHasAColor(string name)
     {
-        ThemePalette dark = Build("Dark");
-        Assert.Equal("#E4E6EB", dark[ThemeSlot.Text].ToHex());
-        Assert.Equal("#1E2025", dark[ThemeSlot.WindowBg].ToHex());
-        Assert.Equal("#15171B", dark[ThemeSlot.ChildBg].ToHex());
-        Assert.Equal("#4C8BF5", dark.Accent.ToHex());
-        Assert.Equal(0xFF2B2421u, dark[ThemeSlot.TileCard].ToAbgr()); // 0x21242B as 0xAABBGGRR
+        ThemePalette palette = Build(name);
+        foreach (ThemeSlot slot in new[] { ThemeSlot.WindowBg, ThemeSlot.ChildBg, ThemeSlot.FrameBg, ThemeSlot.MenuBarBg, ThemeSlot.ToolbarBg, ThemeSlot.StatusBarBg, ThemeSlot.PanelHeader, ThemeSlot.Border, ThemeSlot.TabSelected })
+        {
+            ThemeColor c = palette[slot];
+            Assert.True(Math.Max(c.R, Math.Max(c.G, c.B)) - Math.Min(c.R, Math.Min(c.G, c.B)) <= 0.03f, $"{name}: {slot} is {c.ToHex()}");
+        }
+    }
 
-        // The accent's hovered and pressed colours were two fixed blues, and are now made from the accent: close to them for the default one.
-        AssertNear(ThemeColor.Hex(0x629BF7), dark[ThemeSlot.AccentHovered], 18);
-        AssertNear(ThemeColor.Hex(0x3B79E0), dark[ThemeSlot.AccentActive], 18);
-        AssertNear(ThemeColor.Hex(0x6C9EF8), dark[ThemeSlot.Link], 12);
-        Assert.Equal(0.42f, dark[ThemeSlot.RowSelected].A);
+    [Theory]
+    [MemberData(nameof(Names))]
+    public void AFieldIsAWellInItsPanelAndTheLinesBetweenPanelsAreDarker(string name)
+    {
+        ThemePalette palette = Build(name);
+        Assert.True(palette[ThemeSlot.Border].Luminance < palette[ThemeSlot.WindowBg].Luminance);
+        Assert.NotEqual(palette[ThemeSlot.WindowBg], palette[ThemeSlot.FrameBg]);
+        if (!palette.IsLight)
+        {
+            Assert.True(palette[ThemeSlot.FrameBg].Luminance < palette[ThemeSlot.WindowBg].Luminance);
+        }
     }
 
     private static void AssertNear(ThemeColor expected, ThemeColor actual, int tolerance)
@@ -146,7 +156,7 @@ public sealed class ThemeTests
 
     // ---- Contrast of the palettes -------------------------------------------------------------------------------------------------
 
-    private static readonly ThemeSlot[] Grounds = [ThemeSlot.WindowBg, ThemeSlot.ChildBg, ThemeSlot.PopupBg, ThemeSlot.FrameBg, ThemeSlot.TileCard, ThemeSlot.PanelHeader, ThemeSlot.TableHeaderBg, ThemeSlot.MenuBarBg, ThemeSlot.TitleBgActive, ThemeSlot.TabSelected, ThemeSlot.TabDimmedSelected];
+    private static readonly ThemeSlot[] Grounds = [ThemeSlot.WindowBg, ThemeSlot.ChildBg, ThemeSlot.PopupBg, ThemeSlot.FrameBg, ThemeSlot.TileCard, ThemeSlot.PanelHeader, ThemeSlot.TableHeaderBg, ThemeSlot.MenuBarBg, ThemeSlot.ToolbarBg, ThemeSlot.StatusBarBg, ThemeSlot.TitleBgActive, ThemeSlot.TabSelected, ThemeSlot.TabDimmedSelected];
 
     [Theory]
     [MemberData(nameof(Names))]
@@ -277,6 +287,21 @@ public sealed class ThemeTests
     {
         ThemePalette p = Build(name);
         Assert.True(ThemeColor.Contrast(p[ThemeSlot.Border], p[ThemeSlot.WindowBg]) >= 1.15, $"{name}: border");
+        foreach (ThemeSlot axis in new[] { ThemeSlot.AxisX, ThemeSlot.AxisY, ThemeSlot.AxisZ, ThemeSlot.AxisW })
+        {
+            Assert.True(ThemeColor.Contrast(new ThemeColor(1f, 1f, 1f), p[axis]) >= 3.5, $"{name}: white label on {axis}");
+        }
+
+        foreach (IconColor kind in Enum.GetValues<IconColor>().Where(c => c != IconColor.Plain))
+        {
+            foreach (ThemeSlot ground in new[] { ThemeSlot.WindowBg, ThemeSlot.ChildBg, ThemeSlot.PanelHeader, ThemeSlot.TileCard, ThemeSlot.PopupBg })
+            {
+                double ratio = ThemeColor.Contrast(FromAbgr(IconCatalog.ColorOf(kind, p.IsLight)), p[ground].Over(p[ThemeSlot.WindowBg]));
+                Assert.True(ratio >= 3.0, $"{name}: icons of {kind} on {ground} are {ratio:0.00}:1");
+            }
+        }
+
+        static ThemeColor FromAbgr(uint abgr) => new((abgr & 0xFF) / 255f, ((abgr >> 8) & 0xFF) / 255f, ((abgr >> 16) & 0xFF) / 255f);
         Assert.True(ThemeColor.Contrast(p[ThemeSlot.TileBorder], p[ThemeSlot.TileCard]) >= 1.1, $"{name}: tile border");
         Assert.True(ThemeColor.Contrast(p[ThemeSlot.NodeOutline], p[ThemeSlot.GraphBackground]) >= 1.3, $"{name}: node outline");
         Assert.True(ThemeColor.Contrast(p[ThemeSlot.GridDot], p[ThemeSlot.GraphBackground]) >= 1.1, $"{name}: grid dot");
@@ -333,11 +358,10 @@ public sealed class ThemeTests
         {
             EditorTheme.Select(Build("Light"));
             Assert.Equal(ThemePreset.Light.Build(ThemePreset.DefaultAccent)[ThemeSlot.TileCard].ToAbgr(), EditorTheme.TileCard);
-            Assert.Equal(0xFFFFFFFFu, EditorTheme.TileCard);
             Assert.Equal("Light", EditorTheme.Palette.Name);
 
             EditorTheme.Select(Build("Dark"));
-            Assert.Equal(0xFF2B2421u, EditorTheme.TileCard);
+            Assert.Equal(ThemePreset.Dark.Build(ThemePreset.DefaultAccent)[ThemeSlot.TileCard].ToAbgr(), EditorTheme.TileCard);
             Assert.Equal(EditorTheme.Palette.Accent.ToImVec4().X, EditorTheme.Accent.X);
             Assert.Equal(EditorTheme.AccentPacked, EditorTheme.TileSelectedBorder);
         }
@@ -378,7 +402,7 @@ public sealed class ThemePreferencesTests : IDisposable
     {
         EditorPreferences prefs = Open();
         Assert.Equal("Dark", prefs.Theme);
-        Assert.Equal("#4C8BF5", prefs.AccentHex);
+        Assert.Equal("#4A90D9", prefs.AccentHex);
         Assert.Equal(ThemePreset.DefaultAccent, prefs.Accent);
         Assert.Equal("Dark", prefs.BuildPalette().Name);
 
@@ -422,7 +446,7 @@ public sealed class ThemePreferencesTests : IDisposable
         Assert.Equal(12, prefs.CameraSpeed);
         Assert.Equal(1.5, prefs.UiScale);
         Assert.Equal("Dark", prefs.Theme);
-        Assert.Equal("#4C8BF5", prefs.AccentHex);
+        Assert.Equal("#4A90D9", prefs.AccentHex);
 
         // Saving it again keeps what it had and adds only what changed.
         prefs.Theme = "Slate";
@@ -430,7 +454,7 @@ public sealed class ThemePreferencesTests : IDisposable
         EditorPreferences again = Open();
         Assert.Equal(12, again.CameraSpeed);
         Assert.Equal("Slate", again.Theme);
-        Assert.Equal("#4C8BF5", again.AccentHex);
+        Assert.Equal("#4A90D9", again.AccentHex);
     }
 
     [Theory]
@@ -460,7 +484,7 @@ public sealed class ThemePreferencesTests : IDisposable
             </settings>
             """);
         EditorPreferences prefs = Open();
-        Assert.Equal("#4C8BF5", prefs.AccentHex);
+        Assert.Equal("#4A90D9", prefs.AccentHex);
         Assert.Equal(ThemePreset.DefaultAccent, prefs.Accent);
     }
 
@@ -480,7 +504,7 @@ public sealed class ThemePreferencesTests : IDisposable
         prefs.Accent = ThemeColor.Hex(0xAABBCC);
         Assert.Equal("#AABBCC", prefs.AccentHex);
         prefs.ResetAccent();
-        Assert.Equal("#4C8BF5", prefs.AccentHex);
+        Assert.Equal("#4A90D9", prefs.AccentHex);
     }
 
     [Fact]
@@ -491,7 +515,7 @@ public sealed class ThemePreferencesTests : IDisposable
         prefs.Accent = ThemeColor.Hex(0x112233);
         prefs.ResetValues();
         Assert.Equal("Dark", prefs.Theme);
-        Assert.Equal("#4C8BF5", prefs.AccentHex);
+        Assert.Equal("#4A90D9", prefs.AccentHex);
     }
 }
 

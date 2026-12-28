@@ -1,19 +1,6 @@
 namespace Weft.Editor.Icons;
 
-/// <summary>Which icon set a picture comes from, which says what it is for (<c>Docs/contributing/icons.md</c>).</summary>
-public enum IconSet
-{
-    /// <summary>Interface icons for buttons and menus: Lucide, single-colour strokes drawn white, so the editor tints them.</summary>
-    Interface,
-
-    /// <summary>File-type icons for the asset browser: Material Icon Theme, flat coloured pictures drawn as they are.</summary>
-    FileType,
-}
-
-/// <summary>
-/// One icon of the editor: first the interface icons (<see cref="IconSet.Interface"/>), then the file-type icons (<see cref="IconSet.FileType"/>, their names start with <c>File</c>). Each has one row in
-/// <see cref="IconCatalog"/> that names its picture.
-/// </summary>
+/// <summary>One icon of the editor. Each has one row in <see cref="IconCatalog"/>, which names its picture and its color; the same thing has the same icon wherever it is shown.</summary>
 public enum IconId
 {
     /// <summary>A plus: make something new.</summary>
@@ -28,10 +15,10 @@ public enum IconId
     /// <summary>A bin: delete.</summary>
     Delete,
 
-    /// <summary>A pencil: rename or edit.</summary>
+    /// <summary>A pencil on a sheet: rename or edit.</summary>
     Rename,
 
-    /// <summary>Two arrows in a circle: refresh, re-import.</summary>
+    /// <summary>Two arrows in a circle: refresh, import again.</summary>
     Refresh,
 
     /// <summary>A magnifying glass: search.</summary>
@@ -40,10 +27,10 @@ public enum IconId
     /// <summary>A funnel: filter.</summary>
     Filter,
 
-    /// <summary>A folder (the outline, for buttons).</summary>
+    /// <summary>A folder.</summary>
     Folder,
 
-    /// <summary>An open folder (the outline, for buttons).</summary>
+    /// <summary>An open folder: open, browse.</summary>
     FolderOpen,
 
     /// <summary>Four tiles: the grid view.</summary>
@@ -61,13 +48,19 @@ public enum IconId
     /// <summary>Two bars: pause.</summary>
     Pause,
 
-    /// <summary>A cog: settings.</summary>
+    /// <summary>A triangle after a bar: one step of a paused game.</summary>
+    Step,
+
+    /// <summary>A cog: settings, or a game's manifest.</summary>
     Settings,
 
     /// <summary>A floppy disk: save.</summary>
     Save,
 
-    /// <summary>An arrow turning back: undo.</summary>
+    /// <summary>Two floppy disks: save under another name, or save all.</summary>
+    SaveAs,
+
+    /// <summary>An arrow turning back: undo, or go back to the default.</summary>
     Undo,
 
     /// <summary>An arrow turning forward: redo.</summary>
@@ -76,7 +69,7 @@ public enum IconId
     /// <summary>A tray with an arrow going up: export.</summary>
     Export,
 
-    /// <summary>A tray with an arrow going down: import.</summary>
+    /// <summary>A tray with an arrow going down: import, or what an import made.</summary>
     Import,
 
     /// <summary>Two sheets: copy.</summary>
@@ -88,8 +81,11 @@ public enum IconId
     /// <summary>Scissors: cut.</summary>
     Cut,
 
-    /// <summary>A clipboard with an arrow: paste.</summary>
+    /// <summary>A clipboard: paste.</summary>
     Paste,
+
+    /// <summary>A clipboard with a plus: paste under the selected entity.</summary>
+    PasteChild,
 
     /// <summary>A cross: close or clear.</summary>
     Close,
@@ -103,10 +99,19 @@ public enum IconId
     /// <summary>A chevron pointing right: next, or collapsed.</summary>
     Next,
 
+    /// <summary>Two arrows that meet: put together what is repeated.</summary>
+    Collapse,
+
+    /// <summary>Two chevrons pointing down: open every branch of a tree.</summary>
+    ExpandAll,
+
+    /// <summary>Two chevrons that meet: close every branch of a tree.</summary>
+    CollapseAll,
+
     /// <summary>An arrow pointing up: go to the parent folder.</summary>
     Up,
 
-    /// <summary>An arrow pointing left: back to the folder shown before.</summary>
+    /// <summary>An arrow pointing left: back to what was shown before.</summary>
     Back,
 
     /// <summary>An arrow pointing right: forward again, after going back.</summary>
@@ -118,7 +123,7 @@ public enum IconId
     /// <summary>A crossed-out eye: hidden.</summary>
     Hidden,
 
-    /// <summary>Two arrows, up and down: sort.</summary>
+    /// <summary>An arrow beside lines: sort.</summary>
     Sort,
 
     /// <summary>An <c>i</c> in a circle: information.</summary>
@@ -127,31 +132,76 @@ public enum IconId
     /// <summary>An exclamation mark in a triangle: a warning.</summary>
     Warning,
 
-    /// <summary>A padlock: locked or read-only.</summary>
+    /// <summary>A cross in a circle: an error.</summary>
+    Error,
+
+    /// <summary>A closed padlock: locked or read-only.</summary>
     Locked,
 
-    /// <summary>An arrow leaving a square: open outside the editor.</summary>
+    /// <summary>An arrow in a window: open in a window of its own or outside the editor.</summary>
     OpenExternal,
-
-    /// <summary>Two floppy disks: save under another name.</summary>
-    SaveAs,
-
-    /// <summary>A folder with an arrow going in: open a project.</summary>
-    OpenProject,
 
     /// <summary>A clock turning back: what was opened lately, or the settings that were there before.</summary>
     History,
 
-    /// <summary>An arrow leaving a bracket: quit.</summary>
+    /// <summary>An arrow leaving a door: quit.</summary>
     Quit,
-
-    /// <summary>A clipboard with a plus: paste under the selected entity.</summary>
-    PasteChild,
 
     /// <summary>Sliders: the editor's preferences.</summary>
     Preferences,
 
-    /// <summary>A dashed square: an entity that has nothing to show.</summary>
+    /// <summary>A keyboard: key bindings.</summary>
+    Keys,
+
+    /// <summary>A key: the pack key.</summary>
+    Key,
+
+    /// <summary>Three dots: more commands.</summary>
+    More,
+
+    /// <summary>Four arrows: the move tool.</summary>
+    Move,
+
+    /// <summary>An arrow around an axis: the rotate tool.</summary>
+    Rotate,
+
+    /// <summary>Two arrows that part: the scale tool.</summary>
+    Scale,
+
+    /// <summary>A globe with its lines: the world's axes.</summary>
+    World,
+
+    /// <summary>Three axes from a point: the object's own axes.</summary>
+    Local,
+
+    /// <summary>A magnet: snap to a step.</summary>
+    Snap,
+
+    /// <summary>A gauge: a speed, or the profiler.</summary>
+    Speed,
+
+    /// <summary>Four arrows to the corners: fill the window.</summary>
+    Maximize,
+
+    /// <summary>A dot between four corners: show the whole of what is selected.</summary>
+    Frame,
+
+    /// <summary>A window with a prompt: the console.</summary>
+    Console,
+
+    /// <summary>Boxes on a branch: the tree of the scene.</summary>
+    Hierarchy,
+
+    /// <summary>A sheet of fields: the inspector.</summary>
+    Inspector,
+
+    /// <summary>A window cut in parts: the arrangement of the panels.</summary>
+    Layout,
+
+    /// <summary>A bug: a debugger.</summary>
+    Debugger,
+
+    /// <summary>A ring: an entity that has nothing to show.</summary>
     EntityEmpty,
 
     /// <summary>A bulb: a point or spot light.</summary>
@@ -160,8 +210,11 @@ public enum IconId
     /// <summary>A sun: a directional light.</summary>
     Sun,
 
-    /// <summary>A photo camera: a camera.</summary>
+    /// <summary>A film camera: a camera.</summary>
     Camera,
+
+    /// <summary>A solid film camera: the camera the game looks through.</summary>
+    MainCamera,
 
     /// <summary>A cube: a model.</summary>
     Model,
@@ -169,138 +222,141 @@ public enum IconId
     /// <summary>Four diamonds: any component.</summary>
     Component,
 
-    /// <summary>Four arrows: the move tool.</summary>
-    Move,
-
-    /// <summary>An arrow around an axis: the rotate tool.</summary>
-    Rotate,
-
-    /// <summary>Axes with handles: the scale tool.</summary>
-    Scale,
-
-    /// <summary>Three axes: a transform.</summary>
+    /// <summary>Three arrows from a point: a place, a rotation and a size.</summary>
     Transform,
 
-    /// <summary>A triangle after a bar: one step of a paused game.</summary>
-    Step,
-
-    /// <summary>A bug: a debugger.</summary>
-    Debugger,
-
-    /// <summary>A triangle, a square and a circle: physics shapes.</summary>
+    /// <summary>A triangle, a square and a circle: colliders.</summary>
     Shapes,
-
-    /// <summary>Three cubes: the engine's objects.</summary>
-    EngineObjects,
-
-    /// <summary>A keyboard: key bindings.</summary>
-    Keys,
-
-    /// <summary>A key: the pack key.</summary>
-    Key,
-
-    /// <summary>A cross in a circle: an error.</summary>
-    Error,
-
-    /// <summary>A video camera: the camera the game looks through.</summary>
-    MainCamera,
 
     /// <summary>A weight: a physics body.</summary>
     Body,
 
-    /// <summary>An ear: an audio listener.</summary>
+    /// <summary>Two links of a chain: a joint between two bodies.</summary>
+    Joint,
+
+    /// <summary>A person: an animated character.</summary>
+    Character,
+
+    /// <summary>A puppet on its strings: a ragdoll.</summary>
+    Ragdoll,
+
+    /// <summary>Headphones: an audio listener.</summary>
     Listener,
 
-    /// <summary>A wave: a reverb zone.</summary>
+    /// <summary>The bars of a sound: a reverb zone.</summary>
     Reverb,
 
-    /// <summary>A parcel: an instance of a prefab.</summary>
+    /// <summary>A loudspeaker: a sound.</summary>
+    Audio,
+
+    /// <summary>Two notes: a sound event.</summary>
+    SoundEvent,
+
+    /// <summary>A cube in a hexagon: a prefab, or an instance of one.</summary>
     Prefab,
 
-    /// <summary>A globe: the world's axes (against the object's own).</summary>
-    World,
+    /// <summary>Sparks from a point: a particle effect.</summary>
+    Particles,
 
-    /// <summary>A magnet: snap to a step.</summary>
-    Snap,
+    /// <summary>Mountains: a terrain.</summary>
+    Terrain,
 
-    /// <summary>A gauge: a speed.</summary>
-    Speed,
+    /// <summary>Hills under a sun: the sky and the weather.</summary>
+    Sky,
 
-    /// <summary>A grid of squares: the orthographic view.</summary>
-    Ortho,
+    /// <summary>The needle of a compass: something that finds its way.</summary>
+    Navigation,
 
-    /// <summary>A folder, for the asset browser.</summary>
-    FileFolder,
+    /// <summary>A needle in a dotted circle: a place where agents walk.</summary>
+    NavArea,
 
-    /// <summary>An open folder, for the asset browser's tree.</summary>
-    FileFolderOpen,
+    /// <summary>A no-entry sign: what agents go around.</summary>
+    NavObstacle,
 
-    /// <summary>A scene: a tree of nodes.</summary>
-    FileScene,
+    /// <summary>A runner: an animation clip.</summary>
+    Animation,
 
-    /// <summary>A prefab: a template.</summary>
-    FilePrefab,
+    /// <summary>Two boxes joined by a wire: an animation graph.</summary>
+    AnimationGraph,
 
-    /// <summary>A material: a palette.</summary>
-    FileMaterial,
+    /// <summary>A bone: a skeleton.</summary>
+    Bone,
 
-    /// <summary>A data record: a stack of disks.</summary>
-    FileData,
+    /// <summary>Two footprints: feet that stand on the ground.</summary>
+    Footsteps,
 
-    /// <summary>A curve: sliders.</summary>
-    FileCurve,
+    /// <summary>A sprinter: an animation that moves its character.</summary>
+    RootMotion,
 
-    /// <summary>A string table: a translation sign.</summary>
-    FileStrings,
+    /// <summary>An eye with its gaze: something that looks at something.</summary>
+    LookAt,
 
-    /// <summary>A font family or a font file: a letter.</summary>
-    FileFont,
+    /// <summary>Cross-hairs: a place to reach.</summary>
+    Target,
 
-    /// <summary>A physics material: a drafting compass.</summary>
-    FilePhysicsMaterial,
+    /// <summary>Two dots on a line: something that is held.</summary>
+    Attachment,
 
-    /// <summary>A model: a cube.</summary>
-    FileModel,
+    /// <summary>Two links: goes with something else.</summary>
+    Link,
 
-    /// <summary>An image or a texture.</summary>
-    FileTexture,
+    /// <summary>A box above two others: what the network sends.</summary>
+    Network,
 
-    /// <summary>A sound: a note.</summary>
-    FileSound,
+    /// <summary>A flare: what is done to the picture after it is drawn.</summary>
+    PostProcess,
 
-    /// <summary>A sound event: two notes.</summary>
-    FileSoundEvent,
+    /// <summary>A dot in rings: light that is measured around a place.</summary>
+    Probe,
 
-    /// <summary>A particle effect: a flame.</summary>
-    FileEffect,
+    /// <summary>A stack: a list of what there is.</summary>
+    Layers,
 
-    /// <summary>A shader.</summary>
-    FileShader,
+    /// <summary>Braces: a Luau script.</summary>
+    Script,
 
-    /// <summary>A Luau script: the mark of the language.</summary>
-    FileScript,
+    /// <summary>A ball on a drawing board: a visual shader.</summary>
+    VisualShader,
 
-    /// <summary>An XML document or a UI document: a page with angle brackets.</summary>
-    FileXml,
+    /// <summary>An atom: a physics material.</summary>
+    PhysicsMaterial,
 
-    /// <summary>Any other file: a page with lines.</summary>
-    FileDocument,
+    /// <summary>Light through a prism: a shader.</summary>
+    Shader,
 
-    /// <summary>A manifest: a cog.</summary>
-    FileManifest,
+    /// <summary>A shaded ball: a material.</summary>
+    Material,
 
-    /// <summary>A pack: a zipped file.</summary>
-    FilePack,
+    /// <summary>A framed picture: an image or a texture.</summary>
+    Texture,
 
-    /// <summary>An import's artifact: an arrow going into a tray.</summary>
-    FileImported,
+    /// <summary>A framed letter: a font.</summary>
+    Font,
 
-    /// <summary>A visual shader: nodes joined by links.</summary>
-    FileVisualShader,
+    /// <summary>A speech bubble: a table of texts.</summary>
+    Strings,
 
-    /// <summary>An animation graph: a clapperboard.</summary>
-    FileAnimationGraph,
+    /// <summary>A table: a data record.</summary>
+    Data,
 
-    /// <summary>A skeleton: a robot's face.</summary>
-    FileSkeleton,
+    /// <summary>A curve in a frame: a curve.</summary>
+    Curve,
+
+    /// <summary>A page with angle brackets: an XML or a UI document.</summary>
+    Xml,
+
+    /// <summary>A page with lines: any other file.</summary>
+    Document,
+
+    /// <summary>A box: a pack.</summary>
+    Pack,
+
+    /// <summary>The Earth: a scene.</summary>
+    Scene,
+
+    /// <summary>Weft's mark.</summary>
+    WeftMark,
+
+    /// <summary>Weft's mark without its orbit, and the name after it, in the middle of the square: about a quarter as high as it is wide.</summary>
+    WeftWordmark,
 }

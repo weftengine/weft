@@ -37,6 +37,8 @@ public sealed class InspectorView(EditorProject project, DrawerTable? drawers = 
             return;
         }
 
+        // A heading over all the fields there are would only say the name of the component again.
+        bool grouped = info.Fields.Where(f => f.Meta?.Hidden != true).Select(f => f.Meta?.Category).Distinct().Skip(1).Any();
         string? category = null;
         foreach (FieldDef field in info.Fields.OrderBy(f => CategoryOrder(info, f)))
         {
@@ -49,7 +51,10 @@ public sealed class InspectorView(EditorProject project, DrawerTable? drawers = 
             if (meta?.Category is { } fieldCategory && fieldCategory != category)
             {
                 category = fieldCategory;
-                ui.Heading(FieldLabels.Humanize(fieldCategory));
+                if (grouped)
+                {
+                    ui.Heading(FieldLabels.Humanize(fieldCategory));
+                }
             }
 
             if (!_editor.Read(active, targets, component, info, out byte[] bytes, out bool[] mixed))
@@ -67,11 +72,17 @@ public sealed class InspectorView(EditorProject project, DrawerTable? drawers = 
 
             ui.PushId(field.Name);
             ui.BeginOverridden(overridden);
+            ui.BeginResettable(editable && (mixed[index] || !InspectorEditor.IsDefault(info, field, bytes.AsSpan(field.Offset, size))));
             ui.BeginDisabled(!editable);
             bool changed = choice.Field!(new FieldEdit(info, field, bytes.AsSpan(field.Offset, size), mixed[index], project, ui, FieldLabels.Humanize(field.Name), active));
             bool done = ui.ItemDeactivatedAfterEdit || (changed && !ui.ItemActive);
             ui.EndDisabled();
+            bool reset = ui.EndResettable();
             ui.EndOverridden(overridden);
+            if (reset)
+            {
+                _editor.ResetField(targets, component, info, field);
+            }
 
             if (editable)
             {

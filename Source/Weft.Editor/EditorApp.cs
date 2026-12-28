@@ -20,6 +20,7 @@ using Weft.Editor.Icons;
 using Weft.Editor.Input;
 using Weft.Editor.Panels;
 using Weft.Editor.Preview;
+using Weft.Editor.Search;
 using Weft.Editor.Thumbnails;
 using Weft.Graphics;
 using Weft.Host;
@@ -40,10 +41,10 @@ namespace Weft.Editor;
 /// The editor program: a window with a dock space, the panels, the menu and the play controls, over an <see cref="EditorProject"/>. Run as <c>Weft.Editor [game folder] [--user &lt;folder&gt;]</c>; without a
 /// folder it shows a start screen, and <b>File &gt; Open project</b> switches to another game in the same process. The layout is saved to <c>imgui.ini</c> in the user's editor folder; the first time (no file) a default one is built.
 /// </summary>
-public static unsafe class EditorApp
+public static unsafe partial class EditorApp
 {
     /// <summary>The height of a line of the editor's text in points, before the interface scale of the preferences.</summary>
-    internal const float FontSize = 15f;
+    internal const float FontSize = 14f;
 
     public const string Usage = "Usage: Weft.Editor [game folder] [--user <folder>] [--version]";
 
@@ -137,7 +138,7 @@ public static unsafe class EditorApp
             using var pool = new TransientPool(device);
             ShaderLibrary shaders = ShaderLibrary.Standard(Path.Combine(UserFolders.LocalApplicationData, "Weft", "ShaderCache"));
             using var host = new ImGuiHost();
-            host.UseFont(UiSystem.DefaultFontData(), FontSize); // Inter, the font of the game UI; the dev tools inside a game keep ImGui's own
+            EditorFonts.Load(host, FontSize); // Inter Regular and Bold: shared with Weft.UI
             EditorTheme.Select(preferences.BuildPalette());
             EditorTheme.Apply();
             host.EnableDocking();
@@ -166,6 +167,7 @@ public static unsafe class EditorApp
         }
         finally
         {
+            EditorFonts.Clear();
             Marshal.FreeCoTaskMem(ini);
             PlatformHost.Shutdown();
         }
@@ -179,7 +181,7 @@ public static unsafe class EditorApp
         gameFolder is null ? TitleName : TitleName + ": " + Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(gameFolder)));
 
     /// <summary>The frame loop and the panels it draws.</summary>
-    private sealed class Frames : IDisposable
+    private sealed partial class Frames : IDisposable
     {
         private readonly EditorLog _log;
         private readonly Window _window;
@@ -208,7 +210,8 @@ public static unsafe class EditorApp
         private readonly AnimationGraphPanel _animationGraph = new();
         private readonly SkeletonPanel _skeleton = new();
         private readonly EngineObjectsPanel _engineObjects = new();
-        private readonly ViewportPanel _viewport = new();
+        private readonly ViewportPanel _viewport;
+        private readonly QuickSearchWindow _quickSearch;
         private Func<ulong, int>? _particlesAlive;
         private EditorContext? _context;
         private HierarchyPanel _hierarchy = new();
@@ -222,9 +225,7 @@ public static unsafe class EditorApp
         private bool _openQuitExport;
         private bool _openTracyHelp;
         private bool _quitWhenExportEnds;
-        private bool _layoutBuilt;
-        private int _selectAssetsFrames;     // frames to wait before the Assets tab is selected: the windows are docked a frame or two after the layout is built
-        private string _savePath = "res://scenes/untitled";
+                private string _savePath = "res://scenes/untitled";
         private string _projectPath = "";
         private string? _startMessage;
 
@@ -261,7 +262,7 @@ public static unsafe class EditorApp
             _projects = projects;
             _thumbnailGpu = thumbnailGpu;
             _icons = icons;
-            _layoutBuilt = hasLayout;
+            _layout = hasLayout ? null : PanelLayouts.Default;
             _prefs = prefs;
             _dialogs = dialogs;
             _keys = new ImGuiKeyState(host);
@@ -273,6 +274,8 @@ public static unsafe class EditorApp
             _leave = new LeaveGate(Say, then => _dialogFlow.SaveSceneAs(then));
             _drops = new DropFlow(() => _projects.Current, _dropSurface, window.Id, Say);
             PlatformHost.FilesDropped += _drops.Handle;
+            _viewport = new ViewportPanel { ToggleAlone = ToggleMaximized };
+            _quickSearch = new QuickSearchWindow(new QuickSearch(Searchable, () => ctx.Project.Catalog.Version));
             projects.Closing += OnClosing;
             projects.Opened += OnOpened;
         }
@@ -825,9 +828,14 @@ public static unsafe class EditorApp
         {
             if (project is not null && _viewport.Wanted && ctx.Viewport is { } viewport && !held)
             {
+                if (ctx.Gizmo.ShowGrid)
+                {
+                    EditorHelpers.DrawGrid(project.Session.DebugDraw, ctx.Camera.Target);
+                }
+
                 if (ctx.Gizmo.ShowHelpers)
                 {
-                    EditorHelpers.Draw(project.World, project.Session.Models, project.Session.DebugDraw, project.Selected, ctx.Camera.Target, project.Session.Effects, project.Session.Terrain);
+                    EditorHelpers.Draw(project.World, project.Session.Models, project.Session.DebugDraw, project.Selected, project.Session.Effects, project.Session.Terrain);
                     foreach (Weft.Reflection.Entity selected in project.Selected.Items)
                     {
                         // The parts of a ragdoll that is not in the physics world (when it is, the physics debug drawing shows where its bodies are).
@@ -904,46 +912,25 @@ public static unsafe class EditorApp
             }
 
             ImGuiViewport* main = ImGui.GetMainViewport();
-            uint dock = ImGui.DockSpaceOverViewport(0, main, ImGuiDockNodeFlags.None, null);
-            if (!_layoutBuilt)
-            {
-                BuildLayout(dock, main->Size);
-                _layoutBuilt = true;
-                _selectAssetsFrames = 3;
-            }
-
             Shortcuts(project);
             ctx.GraphFocused = false;   // set again by the graph editor that has the keyboard, drawn below
             ctx.ThumbnailGpu = _thumbnailGpu;
             ctx.Defer = frame is null ? null : frame.Defer;
+
+            // The bars take their part of the window first; the panels are docked in what is left.
             DrawMenu(project);
+            DrawToolbar(project, main);
+            DrawStatusBar(project, main, delta);
+
+            LayPanels(main);
 
             // Before the panels: making a package reads the packages again, which makes a new session, and the viewport panel then sizes the new viewport's target in this same frame (as it does after Play and Stop).
             _packageDialogs.Draw(project.Browser);
-            _hierarchy.Draw(ctx);
-            _inspector.Draw(ctx);
-            _viewport.Draw(ctx, frame, density, delta);
-            _assets.Draw(ctx, now);
-            if (_selectAssetsFrames > 0 && --_selectAssetsFrames == 0)
-            {
-                // A fresh layout opens on the last tab docked in the bottom node: Assets is the one to start on.
-                fixed (byte* name = Weft.Interop.Utf8.ToZeroTerminated("Assets"))
-                {
-                    ImGui.SetWindowFocusStr(name);
-                }
-            }
-
-            _console.Draw(ctx);
-            ProfilerPanel.Draw(ctx);
-            _graph.Draw(ctx);
-            _materialGraph.Draw(ctx);
-            _animationGraph.Draw(ctx);
-            _skeleton.Draw(ctx);
-            _engineObjects.Draw(ctx);
-
+            DrawPanels(frame, density, delta, now);
             _prefsWindow.Draw();
             _settings.Draw(ctx);
             _export?.Draw();
+            _quickSearch.Draw(_icons);
             DrawModals(project);
             if (project.Debugging.Holding)
             {
@@ -963,106 +950,8 @@ public static unsafe class EditorApp
             _dropSurface.ModalOpen = Gui.AnyPopupOpen();
         }
 
-        private static void BuildLayout(uint dock, ImVec2 size)
-        {
-            ImGui.DockBuilderRemoveNode(dock);
-            _ = ImGui.DockBuilderAddNode(dock, (ImGuiDockNodeFlags)ImGuiDockNodeFlagsPrivate.DockSpace);
-            ImGui.DockBuilderSetNodeSize(dock, size);
-            uint left = 0;
-            uint rest = 0;
-            _ = ImGui.DockBuilderSplitNode(dock, ImGuiDir.Left, 0.2f, &left, &rest);
-            uint right = 0;
-            uint centre = 0;
-            _ = ImGui.DockBuilderSplitNode(rest, ImGuiDir.Right, 0.27f, &right, &centre);
-            uint bottom = 0;
-            uint top = 0;
-            _ = ImGui.DockBuilderSplitNode(centre, ImGuiDir.Down, 0.3f, &bottom, &top);
-            Dock("Hierarchy", left);
-            Dock("Inspector", right);
-            Dock("Viewport", top);
-            Dock("Assets", bottom);
-            Dock("Console", bottom);
-            Dock("Profiler", bottom);
-            Dock("Render graph", bottom);
-            ImGui.DockBuilderFinish(dock);
-        }
-
-        private static void Dock(string window, uint node)
-        {
-            fixed (byte* name = Weft.Interop.Utf8.ToZeroTerminated(window))
-            {
-                ImGui.DockBuilderDockWindow(name, node);
-            }
-        }
-
         /// <summary>The global shortcuts: what each action of the keymap does and when it is allowed. Only one fires per frame.</summary>
         private List<(string Id, Func<bool> Enabled, Action Run)>? _shortcuts;
-
-        /// <summary>The start screen: no project is open. It offers the system's folder dialog, and the menu has what works without a project.</summary>
-        private void DrawStart()
-        {
-            if (Gui.BeginMainMenuBar())
-            {
-                if (Gui.BeginMenu("File"))
-                {
-                    if (IconUi.MenuItem(_icons, IconId.OpenProject, "Open project...", null, !_dialogFlow.Busy))
-                    {
-                        _dialogFlow.OpenProject();
-                    }
-
-                    DrawRecentMenu();
-                    Ui.Separator();
-                    if (IconUi.MenuItem(_icons, IconId.Quit, "Quit"))
-                    {
-                        _quit = true;
-                    }
-
-                    Gui.EndMenu();
-                }
-
-                if (Gui.BeginMenu("Edit"))
-                {
-                    if (IconUi.MenuItem(_icons, IconId.Preferences, "Preferences..."))
-                    {
-                        _prefsWindow.Show();
-                    }
-
-                    Gui.EndMenu();
-                }
-
-                Gui.EndMainMenuBar();
-            }
-
-            ImGuiViewport* main = ImGui.GetMainViewport();
-            ImGui.SetNextWindowPos(new ImVec2 { X = main->Pos.X + main->Size.X * 0.5f, Y = main->Pos.Y + main->Size.Y * 0.4f }, ImGuiCond.Always, new ImVec2 { X = 0.5f, Y = 0.5f });
-            if (Ui.Begin(TitleName + "##start", ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings))
-            {
-                Ui.Text("Open a game folder to edit it.");
-                Ui.Text("A game folder holds game.wgam, its packages and its assets.");
-                Gui.Disabled(_dialogFlow.Busy, () =>
-                {
-                    if (IconUi.Button(_icons, IconId.OpenProject, "Open project..."))
-                    {
-                        _dialogFlow.OpenProject();
-                    }
-                });
-
-                if (_prefs.Recent.Count > 0)
-                {
-                    Ui.Spacing();
-                    Gui.SeparatorText("Recent projects");
-                    foreach (string folder in _prefs.Recent.ToArray())
-                    {
-                        if (IconUi.Selectable(_icons, IconId.FileFolder, "", folder, false, ImGuiSelectableFlags.None))
-                        {
-                            OpenRecent(folder);
-                        }
-                    }
-                }
-            }
-
-            Ui.End();
-        }
 
         /// <summary>File &gt; Open recent: the projects that were opened lately, the latest first.</summary>
         private void DrawRecentMenu()
@@ -1071,7 +960,7 @@ public static unsafe class EditorApp
             {
                 foreach (string folder in _prefs.Recent.ToArray())
                 {
-                    if (IconUi.MenuItem(_icons, IconId.FileFolder, folder))
+                    if (IconUi.MenuItem(_icons, IconId.Folder, folder))
                     {
                         OpenRecent(folder);
                     }
@@ -1117,6 +1006,8 @@ public static unsafe class EditorApp
                 ("file.save", () => true, () => _ = Save(project)),
                 ("file.save_as", () => !project.InPrefabMode, () => _dialogFlow.SaveSceneAs()),
                 ("play.toggle", () => true, () => TogglePlay(project)),
+                ("edit.search", () => !Gui.AnyPopupOpen(), _quickSearch.Open),
+                ("view.maximize", () => true, ToggleMaximized),
             ];
         }
 
@@ -1282,7 +1173,7 @@ public static unsafe class EditorApp
                 }
 
                 Ui.Separator();
-                if (IconUi.MenuItem(_icons, IconId.OpenProject, "Open project...", null, dialogFree))
+                if (IconUi.MenuItem(_icons, IconId.FolderOpen, "Open project...", null, dialogFree))
                 {
                     _dialogFlow.OpenProject();
                 }
@@ -1344,6 +1235,11 @@ public static unsafe class EditorApp
                 }
 
                 Ui.Separator();
+                if (IconUi.MenuItem(_icons, IconId.Search, "Search...", ctx.Shortcut("edit.search")))
+                {
+                    _quickSearch.Open();
+                }
+
                 if (IconUi.MenuItem(_icons, IconId.Preferences, "Preferences..."))
                 {
                     _prefsWindow.Show();
@@ -1385,6 +1281,12 @@ public static unsafe class EditorApp
                 Gui.EndMenu();
             }
 
+            if (Gui.BeginMenu("Window", !held))
+            {
+                DrawWindowMenu();
+                Gui.EndMenu();
+            }
+
             if (Gui.BeginMenu("Debug"))
             {
                 bool physics = project.Session.Physics.DebugDraw;
@@ -1399,7 +1301,7 @@ public static unsafe class EditorApp
                     project.Session.Ui.Debugger = !rml;
                 }
 
-                if (IconUi.MenuItem(_icons, IconId.EngineObjects, "Engine objects", selected: _engineObjects.IsOpen))
+                if (IconUi.MenuItem(_icons, IconId.Data, "Engine objects", selected: _engineObjects.IsOpen))
                 {
                     _engineObjects.Toggle();
                 }
@@ -1414,35 +1316,8 @@ public static unsafe class EditorApp
                 Gui.EndMenu();
             }
 
-            DrawPlayControls(project);
-
-            string status = (project.ScenePath ?? "(unsaved scene)") + (project.SceneDirty ? " *" : "");
-            if (project.InPrefabMode)
-            {
-                status += "  >  " + string.Join(" > ", project.PrefabStages.Select(s => s.DisplayName + (s.Dirty ? " *" : "")));
-            }
-
-            if (held)
-            {
-                status = "Paused in the Luau debugger (" + project.Debugging.PauseReason + ")    " + status;
-            }
-
-            if ((_drops.Status ?? project.AutoImport.Status) is { } importing)
-            {
-                status = importing + "    " + status;
-            }
-            else if (_dialogFlow.Busy)
-            {
-                status = "Waiting for the file dialog...    " + status;   // the system's dialog is its own window: it may be behind this one, or slow to appear
-            }
-
-            // The scene's name at the right edge, out of the way of the controls in the middle.
-            float barWidth = ImGui.GetWindowWidth();
-            float room = barWidth - IconUi.TextWidth(status) - ImGui.GetStyle()->WindowPadding.X;
-            Gui.SameLine(0f);
-            ImGui.SameLine(Math.Max(ImGui.GetCursorPosX() - ImGui.GetStyle()->ItemSpacing.X + 30f, room), 0f);
-            Ui.Text(status);
-
+            float menusEnd = ImGui.GetCursorPosX();
+            DrawBrand(menusEnd, DrawSceneName(project));
             Gui.EndMainMenuBar();
         }
 
@@ -1567,77 +1442,6 @@ public static unsafe class EditorApp
             }
         }
 
-        /// <summary>
-        /// Play, Pause, Step and Stop as icon buttons in the middle of the menu bar. Play is lit green while the game plays (and starts it, or resumes it when paused), Pause is lit amber while it is paused, Step
-        /// advances one frame of a paused game, Stop ends it. Play and Stop have the shortcut of <c>play.toggle</c>.
-        /// </summary>
-        private void DrawPlayControls(EditorProject project)
-        {
-            ImGuiStyle* style = ImGui.GetStyle();
-            float button = IconUi.TextWidth(IconUi.Gap(IconUi.TextPoints)) + (style->FramePadding.X * 2f);
-            float total = (button * 4f) + Gui.Scaled(20f) + (style->ItemSpacing.X * 4f);
-            float barWidth = ImGui.GetWindowWidth();
-            Gui.SameLine(0f);
-            ImGui.SameLine(Math.Max(ImGui.GetCursorPosX() - style->ItemSpacing.X + 30f, (barWidth - total) * 0.5f), 0f);
-
-            bool playing = project.IsPlaying;
-            bool paused = project.IsPaused;
-            bool held = project.Debugging.Holding; // stopped in the debugger
-            string? toggle = ctx.Shortcut("play.toggle");
-
-            Gui.Disabled(!playing && project.ImportBusy, () => // Play waits for an import to end
-            {
-                bool running = playing && !paused;
-                string name = held ? "Continue (paused in the debugger)" : !playing ? "Play" : paused ? "Resume" : "Playing";
-                ImVec4? lit = held ? EditorTheme.PausedAmber : running ? EditorTheme.PlayingGreen : null;
-                if (StateButton(IconId.Play, "play", name, playing ? null : toggle, lit) && (held || !running))
-                {
-                    if (held)
-                    {
-                        project.Debugging.Continue();
-                    }
-                    else if (!playing)
-                    {
-                        TogglePlay(project);
-                    }
-                    else
-                    {
-                        project.IsPaused = false;
-                    }
-                }
-            });
-
-            Gui.SameLine();
-            Gui.Disabled(playing || project.ImportBusy, DrawPlayMenu);
-
-            Gui.SameLine();
-            Gui.Disabled(!playing || held, () =>
-            {
-                if (StateButton(IconId.Pause, "pause", paused ? "Paused (click to resume)" : "Pause", null, paused ? EditorTheme.PausedAmber : null) && playing)
-                {
-                    project.IsPaused = !paused;
-                }
-            });
-
-            Gui.SameLine();
-            Gui.Disabled(!(playing && paused) || held, () =>
-            {
-                if (StateButton(IconId.Step, "step", "Step one frame", null, null) && playing && paused)
-                {
-                    project.Step(1f / 60f);
-                }
-            });
-
-            Gui.SameLine();
-            Gui.Disabled(!playing, () =>
-            {
-                if (StateButton(IconId.Stop, "stop", "Stop", playing ? toggle : null, null) && playing)
-                {
-                    TogglePlay(project);
-                }
-            });
-        }
-
         private int _networkClients = 1;
         private float _networkLag;
         private float _networkLoss;
@@ -1645,37 +1449,42 @@ public static unsafe class EditorApp
         // The button beside Play: a play that hosts a replication session, with clients of its own.
         private void DrawPlayMenu()
         {
-            if (Gui.SmallButton("...##play_menu"))
+            if (EditorUi.MenuButton("play_menu", "Play as a network server, with clients"))
             {
-                Gui.OpenPopup("##play_network");
+                Gui.OpenMenu("##play_network");
             }
 
-            Gui.Tooltip("Play as a network server, with clients");
             if (!Gui.BeginPopup("##play_network"))
             {
                 return;
             }
 
-            Ui.Text("Play as server with clients");
-            for (int clients = 0; clients <= NetworkPlayOptions.MaxClients; clients++)
+            Ui.Text("Play as a server");
+            Ui.Separator();
+            float column = Gui.Scaled(110f);
+            float field = Gui.Scaled(110f);
+            ImGui.AlignTextToFramePadding();
+            Ui.Text("Clients");
+            ImGui.SameLine(column, 0f);
+            ImGui.SetNextItemWidth(field);
+            float clients = _networkClients;
+            if (Gui.DragFloat("##clients", ref clients, 0.05f, 0f, NetworkPlayOptions.MaxClients, "%.0f"))
             {
-                if (Gui.Button((_networkClients == clients ? "[" + clients + "]" : " " + clients + " ") + "##clients" + clients))
-                {
-                    _networkClients = clients;
-                }
-
-                if (clients < NetworkPlayOptions.MaxClients)
-                {
-                    Gui.SameLine();
-                }
+                _networkClients = Math.Clamp((int)MathF.Round(clients), 0, NetworkPlayOptions.MaxClients);
             }
 
-            ImGui.SetNextItemWidth(Gui.Scaled(100f));
-            _ = Gui.DragFloat("Lag, ms one way", ref _networkLag, 1f, 0f, 500f, "%.0f");
-            ImGui.SetNextItemWidth(Gui.Scaled(100f));
-            _ = Gui.DragFloat("Loss, percent", ref _networkLoss, 0.5f, 0f, 50f, "%.0f");
+            ImGui.AlignTextToFramePadding();
+            Ui.Text("Lag, one way");
+            ImGui.SameLine(column, 0f);
+            ImGui.SetNextItemWidth(field);
+            _ = Gui.DragFloat("##lag", ref _networkLag, 1f, 0f, 500f, "%.0f ms");
+            ImGui.AlignTextToFramePadding();
+            Ui.Text("Lost packets");
+            ImGui.SameLine(column, 0f);
+            ImGui.SetNextItemWidth(field);
+            _ = Gui.DragFloat("##loss", ref _networkLoss, 0.5f, 0f, 50f, "%.0f %%");
             Ui.Separator();
-            if (Gui.Button("Play as server"))
+            if (IconUi.Button(_icons, IconId.Play, "Play as a server", new Vector2(Gui.Available.X, 0f)))
             {
                 Gui.ClosePopup();
                 var options = new NetworkPlayOptions(_networkClients, (int)_networkLag, _networkLoss / 100f);
@@ -1689,25 +1498,6 @@ public static unsafe class EditorApp
             }
 
             Gui.EndPopup();
-        }
-
-        // An icon button for the menu bar that is filled with a colour while the state it shows holds (null: the ordinary button).
-        private bool StateButton(IconId icon, string id, string name, string? shortcut, ImVec4? lit)
-        {
-            if (lit is { } colour)
-            {
-                ImGui.PushStyleColorVec4(ImGuiCol.Button, colour);
-                ImGui.PushStyleColorVec4(ImGuiCol.ButtonHovered, colour);
-                ImGui.PushStyleColorVec4(ImGuiCol.ButtonActive, colour);
-            }
-
-            bool pressed = IconUi.IconButton(_icons, icon, id, name, shortcut, small: true);
-            if (lit is not null)
-            {
-                ImGui.PopStyleColor(3);
-            }
-
-            return pressed;
         }
 
         private void DrawModals(EditorProject? project)

@@ -6,13 +6,13 @@ using Weft.Native.CImGui;
 
 namespace Weft.Editor.Panels;
 
-// The theme and the accent of the editor. Both apply as soon as they change (EditorTheme.Sync, once a frame), so the whole editor is the preview; the small sample at the end shows a few widgets in the colours.
+// The theme and the accent of the editor. Both apply as soon as they change (EditorTheme.Sync, once a frame), so the whole editor is the preview.
 public sealed unsafe partial class PreferencesWindow
 {
     /// <summary>The accents offered as swatches: the editor's blue first. Any other colour is one click away under Custom.</summary>
     internal static readonly (string Name, uint Rgb)[] AccentSwatches =
     [
-        ("Blue", 0x4C8BF5),
+        ("Blue", 0x4A90D9),
         ("Violet", 0x8E6CF0),
         ("Teal", 0x1FAFA0),
         ("Green", 0x3DB86A),
@@ -22,11 +22,6 @@ public sealed unsafe partial class PreferencesWindow
     ];
 
     private const string CustomPopup = "##accent_custom";
-
-    private bool _sampleCheck = true;
-    private bool _sampleToggle = true;
-    private float _sampleSlider = 0.6f;
-    private int _sampleCombo;
 
     private void DrawAppearance()
     {
@@ -45,10 +40,9 @@ public sealed unsafe partial class PreferencesWindow
             preferences.Theme = names[theme];
         }
 
-        Gui.Tooltip("Dark is the editor's first look, Slate a cooler dark and Light a light theme. The change applies at once.");
+        Gui.Tooltip("Dark is a neutral grey, Slate a bluer one. The change applies at once.");
 
         DrawAccent();
-        DrawSample();
     }
 
     private void DrawAccent()
@@ -79,7 +73,7 @@ public sealed unsafe partial class PreferencesWindow
         Gui.SameLine(Gui.Scaled(10f));
         if (Swatch("##accent_custom_button", chosen, side, !onSwatch))
         {
-            Gui.OpenPopup(CustomPopup);
+            Gui.OpenMenu(CustomPopup);
         }
 
         Gui.Tooltip("Custom accent: pick any colour.");
@@ -145,54 +139,5 @@ public sealed unsafe partial class PreferencesWindow
         }
 
         ImGui.EndPopup();
-    }
-
-    // A few real widgets in the colours of the theme and accent: a selected row, a button, a toggle that is on, a checkbox, a slider, a combo, disabled and muted text and the two kinds of message.
-    private void DrawSample()
-    {
-        Gui.SeparatorText("Preview");
-        if (!Gui.BeginChild("##theme_sample", new Vector2(0f, Gui.Scaled(112f)), ImGuiChildFlags.Borders, ImGuiWindowFlags.None))
-        {
-            Gui.EndChild();
-            return;
-        }
-
-        EditorTheme.PushRow(true);
-        _ = Gui.Selectable("A selected row", true);
-        EditorTheme.PopRow();
-        _ = Gui.Button("Button");
-        Gui.SameLine();
-        if (_sampleToggle)
-        {
-            EditorTheme.PushAccentButton();
-        }
-
-        if (Gui.Button("Toggle"))
-        {
-            _sampleToggle = !_sampleToggle;
-        }
-
-        if (_sampleToggle)
-        {
-            EditorTheme.PopAccentButton();
-        }
-
-        Gui.SameLine();
-        _ = Gui.Checkbox("Checkbox", ref _sampleCheck);
-        ImGui.SetNextItemWidth(Gui.Scaled(160f));
-        _ = Ui.SliderFloat("##sample_slider", ref _sampleSlider, 0f, 1f);
-        Gui.SameLine();
-        ImGui.SetNextItemWidth(Gui.Scaled(120f));
-        _ = Ui.Combo("##sample_combo", ref _sampleCombo, "First", "Second");
-        ImGui.BeginDisabled(true);
-        Ui.Text("Disabled text");
-        ImGui.EndDisabled();
-        Gui.SameLine();
-        Ui.TextColored(EditorTheme.TextMutedColor.ToVector4(), "Muted text");
-        Gui.SameLine();
-        Ui.TextColored(EditorTheme.Error.ToVector4(), "An error");
-        Gui.SameLine();
-        Ui.TextColored(EditorTheme.Warning.ToVector4(), "A warning");
-        Gui.EndChild();
     }
 }

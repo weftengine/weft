@@ -62,20 +62,16 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     /// <inheritdoc />
     public bool Drag(string label, Span<double> values, double speed, double min, double max, string format, bool mixed)
     {
-        string widget = Gui.Field(label);
-        Mixed(mixed);
-        bool changed = Gui.DragDoubles(widget, values, speed, min, max, format);
-        Unmixed(mixed);
-        Remember(false);
+        bool changed = EditorUi.NumberFields(label, values, speed, min, max, format, mixed, out bool active, out bool deactivated);
+        _active = active;
+        _deactivated = deactivated;
         return changed;
     }
 
     /// <inheritdoc />
     public bool Toggle(string label, ref bool value, bool mixed)
     {
-        Mixed(mixed);
-        bool changed = Gui.FieldCheckbox(label, ref value);
-        Unmixed(mixed);
+        bool changed = Gui.FieldCheckbox(label, ref value, mixed);
         Remember(false);
         return changed;
     }
@@ -145,7 +141,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     {
         Gui.PushId(label);
         bool changed = false;
-        float width = ReferenceWidth(label);
+        float width = ReferenceWidth(label, id != 0);
         _ = ReferenceButton(IconId.EntityEmpty, text, id == 0 && !mixed, false, width);
         if (Gui.BeginDropTarget())
         {
@@ -173,12 +169,18 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     {
         Gui.PushId(label);
         AssetFieldResult result = default;
-        float width = ReferenceWidth(label);
-        IconId icon = view.FilePath is { } file ? IconCatalog.ForPath(file) : view.Broken ? IconId.Warning : IconId.FileDocument;
+        float width = ReferenceWidth(label, !view.Empty);
+        IconId icon = view.FilePath is { } file ? IconCatalog.ForPath(file) : view.Broken ? IconId.Warning : IconId.Document;
         bool open = ReferenceButton(icon, view.ShownText, view.Empty || view.Mixed, view.Broken, width);
         if (view.Detail is { } detail)
         {
             Gui.Tooltip(detail);
+        }
+
+        if (open)
+        {
+            picker.Open();
+            Gui.OpenMenu("pick");
         }
 
         if (Gui.BeginDropTarget())
@@ -199,12 +201,6 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
             }
 
             Gui.EndPopup();
-        }
-
-        if (open)
-        {
-            picker.Open();
-            Gui.OpenPopup("pick");
         }
 
         if (DrawPicker(picker) is { } picked)
@@ -234,7 +230,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     {
         Gui.PushId(label);
         AssetFieldResult result = default;
-        bool open = ReferenceButton(view.Broken ? IconId.Warning : IconId.Transform, view.ShownText, view.Empty || view.Mixed, view.Broken, ReferenceWidth(label));
+        bool open = ReferenceButton(view.Broken ? IconId.Warning : IconId.Transform, view.ShownText, view.Empty || view.Mixed, view.Broken, ReferenceWidth(label, !view.Empty));
         if (view.Detail is { } detail)
         {
             Gui.Tooltip(detail);
@@ -243,7 +239,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         if (open)
         {
             _nameFilter = "";
-            Gui.OpenPopup("pick");
+            Gui.OpenMenu("pick");
         }
 
         if (DrawNames(title, names) is { } picked)
@@ -329,9 +325,8 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     }
 
     // The label in its column, then the room for the field: all but the width of the small x that clears it (the room is kept when there is nothing to clear, so the fields of a form end at the same place).
-    private float ReferenceWidth(string label) => Math.Max(ImGui.GetFontSize() * 3f, Gui.BeginField(label) - ClearWidth());
-
-    private float ClearWidth() => ImGui.GetFrameHeight() + ImGui.GetStyle()->ItemSpacing.X;
+    // An empty field takes the whole row; one that holds something leaves room for the cross.
+    private float ReferenceWidth(string label, bool cross) => Math.Max(ImGui.GetFontSize() * 3f, Gui.BeginField(label) - (cross ? EditorUi.ToolButtonWidth(Icons, IconId.Close, null) : 0f));
 
     /// <summary>
     /// The face of a reference field: a box as high as a field and <paramref name="width"/> wide with the picture of what it holds and its name (cut with an ellipsis, grey when <paramref name="empty"/>, red when
@@ -372,10 +367,8 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
             return false;
         }
 
-        Gui.SameLine();
-        ImGui.PushStyleColorVec4(ImGuiCol.Button, new ImVec4 { X = 0f, Y = 0f, Z = 0f, W = 0f });
-        bool pressed = IconUi.IconButton(Icons, IconId.Close, "clear", "Clear");
-        ImGui.PopStyleColor(1);
+        Gui.SameLine(0f);
+        bool pressed = EditorUi.ToolButton(Icons, IconId.Close, "clear", "Clear", tint: EditorTheme.TextMuted);
         return pressed;
     }
 
@@ -451,7 +444,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     }
 
     /// <inheritdoc />
-    public bool TextInput(string label, ref string value, bool multiline)
+    public bool TextInput(string label, ref string value, bool multiline, string hint = "")
     {
         // The buffer is sized to the text and a margin to type in: the inspector keeps what it shows under a size it can edit (see ObjectInspector.MaxEditableText).
         int bytes = System.Text.Encoding.UTF8.GetByteCount(value);
@@ -460,11 +453,12 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         System.Text.Encoding.UTF8.GetBytes(value, 0, value.Length, buffer, 0);
         bool changed;
         fixed (byte* text = Utf8.ToZeroTerminated(Gui.Field(label)))
+        fixed (byte* shownHint = Utf8.ToZeroTerminated(hint))
         fixed (byte* data = buffer)
         {
             changed = multiline
                 ? ImGui.InputTextMultiline(text, data, (nuint)capacity, new ImVec2 { X = 0, Y = ImGui.GetTextLineHeight() * 6 }, ImGuiInputTextFlags.None, null, null)
-                : ImGui.InputText(text, data, (nuint)capacity, ImGuiInputTextFlags.None, null, null);
+                : ImGui.InputTextWithHint(text, shownHint, data, (nuint)capacity, ImGuiInputTextFlags.None, null, null);
         }
 
         if (changed)
@@ -488,7 +482,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         }
 
         _sameLine = false;
-        bool pressed = icon is { } pictured ? IconUi.SmallButton(Icons, pictured, label) : Gui.SmallButton(label);
+        bool pressed = icon is { } pictured ? IconUi.Button(Icons, pictured, label) : Gui.Button(label);
         Remember(false);
         return pressed;
     }
@@ -544,6 +538,12 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
             ImGui.PopStyleColor(1);
         }
     }
+
+    /// <inheritdoc />
+    public void BeginResettable(bool changed) => Gui.OfferReset(changed ? Icons : null, changed);
+
+    /// <inheritdoc />
+    public bool EndResettable() => Gui.TakeReset();
 
     /// <inheritdoc />
     public bool BeginFieldContextMenu() => Gui.BeginContextMenu("context");

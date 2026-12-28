@@ -31,6 +31,7 @@ public sealed unsafe partial class AssetBrowserPanel
     private const string DeletePopup = "Delete from the game";
     private const string MovePopup = "Rename or move";
     private const string ViewPopup = "assets_view";
+    private const string KindPopup = "assets_kind";
     private const string NewPopup = "assets_new";
     private const double SlowClickMin = 0.45, SlowClickMax = 1.6;
     private const float WheelTileStep = 8f;
@@ -51,7 +52,6 @@ public sealed unsafe partial class AssetBrowserPanel
     private bool _inlineFocus;
     private bool _inlineActive;
     private bool _renameInModal;              // "Change extension...": the rename that is a dialog, not a field on the tile
-    private Vector2 _clearRect0, _clearRect1; // where the clear button of the search field was drawn last frame
 
     /// <summary>The folder the panel shows (a virtual path): where files dropped from the system are put.</summary>
     public string Folder { get; private set; } = "res://";
@@ -100,9 +100,8 @@ public sealed unsafe partial class AssetBrowserPanel
         bool locked = ctx.Project.IsPlaying;
         HandleHistoryInput(ctx, model);
         DrawToolbar(ctx, model, locked);
-        ImGui.Spacing();
 
-        float footer = ImGui.GetTextLineHeightWithSpacing() + 4f;
+        float footer = ImGui.GetFrameHeightWithSpacing();
         Vector2 available = Gui.Available;
         bool folderChanged = model.Folder != _lastFolder;
         _lastFolder = model.Folder;     // before the files are drawn: a folder opened by a click in them is seen as changed on the next frame
@@ -122,7 +121,7 @@ public sealed unsafe partial class AssetBrowserPanel
         }
 
         Gui.EndChild();
-        DrawFooter(model);
+        DrawFooter(ctx.Icons, model);
         DrawDialogs(ctx, model);
         Ui.End();
     }
@@ -155,46 +154,13 @@ public sealed unsafe partial class AssetBrowserPanel
 
     // ---- The bar at the top ------------------------------------------------------------------------------------------------------------
 
-    private void DrawToolbar(EditorContext ctx, AssetBrowserModel model, bool locked)
+    private static void DrawToolbar(EditorContext ctx, AssetBrowserModel model, bool locked)
     {
         EditorIcons? icons = ctx.Icons;
-        ImGuiStyle* style = ImGui.GetStyle();
-        ImGui.BeginDisabled(!model.CanGoBack);
-        if (IconUi.IconButton(icons, IconId.Back, "asset_back", "Back", ctx.Shortcut("assets.back")))
-        {
-            _ = model.GoBack();
-        }
-
-        ImGui.EndDisabled();
-        Gui.SameLine();
-        ImGui.BeginDisabled(!model.CanGoForward);
-        if (IconUi.IconButton(icons, IconId.Forward, "asset_forward", "Forward", ctx.Shortcut("assets.forward")))
-        {
-            _ = model.GoForward();
-        }
-
-        ImGui.EndDisabled();
-        Gui.SameLine();
-        ImGui.BeginDisabled(!model.CanGoUp);
-        if (IconUi.IconButton(icons, IconId.Up, "asset_up", "Up one folder"))
-        {
-            _ = model.GoUp();
-        }
-
-        ImGui.EndDisabled();
-        Gui.SameLine(style->ItemSpacing.X * 2f);
-
-        float button = ImGui.GetFrameHeight() + 6f;
-        float searchMin = Gui.Scaled(150f);
-        float reserved = (button * 2f) + searchMin + (style->ItemSpacing.X * 4f);
-        IconUi.Inline(icons, IconId.FileFolderOpen, field: true);
-        DrawBreadcrumbs(model, Math.Max(40f, Gui.Available.X - reserved));
-
-        Gui.SameLine();
         ImGui.BeginDisabled(locked);
-        if (IconUi.IconButton(icons, IconId.New, "asset_new", "New"))
+        if (EditorUi.ToolButton(icons, IconId.New, "asset_new", "Make a folder, a package or a file here", text: "New", menu: true))
         {
-            Gui.OpenPopup(NewPopup);
+            Gui.OpenMenu(NewPopup);
         }
 
         ImGui.EndDisabled();
@@ -204,12 +170,69 @@ public sealed unsafe partial class AssetBrowserPanel
             Gui.EndPopup();
         }
 
-        Gui.SameLine();
-        DrawSearch(icons, model, Math.Max(searchMin, Gui.Available.X - button - style->ItemSpacing.X));
-        Gui.SameLine();
-        if (IconUi.IconButton(icons, IconId.Preferences, "asset_view", "View options: sort, grid or list, tile size"))
+        EditorUi.ToolbarSeparator();
+        if (Way(IconId.Back, "asset_back", "Back", ctx.Shortcut("assets.back"), model.CanGoBack))
         {
-            Gui.OpenPopup(ViewPopup);
+            _ = model.GoBack();
+        }
+
+        if (Way(IconId.Forward, "asset_forward", "Forward", ctx.Shortcut("assets.forward"), model.CanGoForward))
+        {
+            _ = model.GoForward();
+        }
+
+        if (Way(IconId.Up, "asset_up", "Up one folder", null, model.CanGoUp))
+        {
+            _ = model.GoUp();
+        }
+
+        // The path takes what the search and the choices at the right leave.
+        string kind = model.Kind?.ToString() ?? "All kinds";
+        float search = Math.Clamp(Gui.Available.X * 0.3f, Gui.Scaled(110f), Gui.Scaled(220f));
+        float right = search + EditorUi.ToolButtonWidth(icons, IconId.Filter, kind, menu: true) + EditorUi.ToolButtonWidth(icons, IconId.Sort, null, menu: true) + Gui.Scaled(8f);
+        float end = ImGui.GetCursorPosX() + Gui.Available.X;
+        DrawBreadcrumbs(model, Math.Max(Gui.Scaled(40f), Gui.Available.X - right - Gui.Scaled(8f)));
+        Gui.SameLine(0f);
+        ImGui.SetCursorPosX(Math.Max(ImGui.GetCursorPosX() + Gui.Scaled(8f), end - right));
+        DrawSearch(icons, model, search);
+        Gui.SameLine(Gui.Scaled(4f));
+        if (EditorUi.ToolButton(icons, IconId.Filter, "asset_kind", "Show one kind of file", active: model.Kind is not null, text: kind, menu: true))
+        {
+            Gui.OpenMenu(KindPopup);
+        }
+
+        if (Gui.BeginPopup(KindPopup))
+        {
+            if (Gui.MenuItem("All kinds", null, model.Kind is null))
+            {
+                model.Kind = null;
+            }
+
+            Ui.Separator();
+            foreach ((BrowserKind one, BrowserIcon icon) in BrowserKinds.All)
+            {
+                if (IconUi.MenuItem(icons, IconCatalog.ForKind(icon), one.ToString(), selected: model.Kind == one))
+                {
+                    model.Kind = one;
+                }
+            }
+
+            Gui.EndPopup();
+        }
+
+        Gui.SameLine(0f);
+        if (EditorUi.ToolButton(icons, IconId.Sort, "asset_view", "The order of the files", menu: true))
+        {
+            Gui.OpenMenu(ViewPopup);
+        }
+
+        bool Way(IconId icon, string id, string name, string? shortcut, bool enabled)
+        {
+            ImGui.BeginDisabled(!enabled);
+            bool pressed = EditorUi.ToolButton(icons, icon, id, name, shortcut);
+            ImGui.EndDisabled();
+            Gui.SameLine(0f);
+            return pressed;
         }
 
         if (Gui.BeginPopup(ViewPopup))
@@ -224,7 +247,7 @@ public sealed unsafe partial class AssetBrowserPanel
     {
         IReadOnlyList<Breadcrumb> crumbs = model.Breadcrumbs;
         ImGuiStyle* style = ImGui.GetStyle();
-        float separator = IconUi.TextWidth("/") + (style->ItemSpacing.X * 2f);
+        float separator = Gui.Scaled(10f);
         float Width(int i) => IconUi.TextWidth(AssetBrowserModel.DisplayName(crumbs[i].Folder)) + (style->FramePadding.X * 2f) + separator;
         int first = 0;
         float total = 0f;
@@ -260,14 +283,18 @@ public sealed unsafe partial class AssetBrowserPanel
         {
             if (i > first || first > 0)
             {
-                Gui.SameLine();
-                ImGui.AlignTextToFramePadding();
-                ImGui.PushStyleColorU32(ImGuiCol.Text, EditorTheme.TextMuted);
-                Ui.Text("/");
-                ImGui.PopStyleColor(1);
+                Gui.SameLine(0f);
+                Vector2 at = Gui.CursorScreen;
+                float height = ImGui.GetFrameHeight();
+                ImGui.Dummy(new ImVec2 { X = Gui.Scaled(10f), Y = height });
+                EditorUi.PathArrow(ImGui.GetWindowDrawList(), at + new Vector2(Gui.Scaled(5f), height * 0.5f), EditorTheme.TextMuted);
             }
 
-            Gui.SameLine();
+            if (i > first || first > 0)
+            {
+                Gui.SameLine(0f);
+            }
+
             Breadcrumb crumb = crumbs[i];
             if (FlatButton(AssetBrowserModel.DisplayName(crumb.Folder) + "##crumb" + crumb.Folder, muted: i < crumbs.Count - 1))
             {
@@ -298,47 +325,18 @@ public sealed unsafe partial class AssetBrowserPanel
     }
 
     /// <summary>The search field: a magnifier at its left, a hint, and a cross at its right that clears it.</summary>
-    private void DrawSearch(EditorIcons? icons, AssetBrowserModel model, float width)
+    private static void DrawSearch(EditorIcons? icons, AssetBrowserModel model, float width)
     {
-        ImGuiStyle* style = ImGui.GetStyle();
-        float points = IconUi.TextPoints;
         string filter = model.Filter;
-        if (filter.Length > 0 && ImGui.IsMouseHoveringRect(Gui.V(_clearRect0), Gui.V(_clearRect1), true) && Gui.MouseClicked(ImGuiMouseButton.Left))
-        {
-            model.Filter = "";
-            filter = "";
-        }
-
-        ImGui.PushStyleVarVec2(ImGuiStyleVar.FramePadding, new ImVec2 { X = (style->FramePadding.X * 2f) + points, Y = style->FramePadding.Y });
-        ImGui.SetNextItemWidth(width);
-        if (Gui.InputText("##assetfilter", ref filter, hint: "Search..."))
+        if (EditorUi.SearchField(icons, "##assetfilter", ref filter, width, "Filter this folder"))
         {
             model.Filter = filter;
         }
-
-        ImGui.PopStyleVar(1);
-        Vector2 min = Gui.N(ImGui.GetItemRectMin());
-        Vector2 max = Gui.N(ImGui.GetItemRectMax());
-        ImDrawList* draw = ImGui.GetWindowDrawList();
-        float y = min.Y + (((max.Y - min.Y) - points) * 0.5f);
-        IconUi.Draw(draw, IconUi.Pick(icons, IconId.Search, points), new Vector2(min.X + style->FramePadding.X, y), points, EditorTheme.TextMuted);
-        if (filter.Length > 0)
-        {
-            _clearRect0 = new Vector2(max.X - points - (style->FramePadding.X * 2f), min.Y);
-            _clearRect1 = max;
-            bool over = ImGui.IsMouseHoveringRect(Gui.V(_clearRect0), Gui.V(_clearRect1), true);
-            IconUi.Draw(draw, IconUi.Pick(icons, IconId.Close, points), new Vector2(max.X - points - style->FramePadding.X, y), points, over ? IconUi.TextTint : EditorTheme.TextMuted);
-        }
-        else
-        {
-            _clearRect0 = _clearRect1 = default;
-        }
     }
 
-    /// <summary>The view options: what the files are sorted by, the order, grid or list, and the size of a tile.</summary>
+    /// <summary>What the files are sorted by, and the order.</summary>
     private static void DrawViewPopup(EditorIcons? icons, AssetBrowserModel model)
     {
-        Gui.SeparatorText("Sort by");
         foreach ((BrowserSort sort, string label) in new[] { (BrowserSort.Name, "Name"), (BrowserSort.Kind, "Type"), (BrowserSort.Date, "Date modified"), (BrowserSort.Size, "Size") })
         {
             if (CheckedRow(icons, label, model.Sort == sort))
@@ -347,38 +345,11 @@ public sealed unsafe partial class AssetBrowserPanel
             }
         }
 
+        Ui.Separator();
         bool descending = model.Descending;
         if (Gui.Checkbox("Reverse order", ref descending))
         {
             model.Descending = descending;
-        }
-
-        Gui.SeparatorText("View");
-        if (CheckedRow(icons, "Grid", model.View == BrowserView.Grid))
-        {
-            model.View = BrowserView.Grid;
-        }
-
-        if (CheckedRow(icons, "List", model.View == BrowserView.List))
-        {
-            model.View = BrowserView.List;
-        }
-
-        if (model.View == BrowserView.Grid)
-        {
-            Gui.SeparatorText("Tile size");
-            float tile = model.TileSize;
-            ImGui.SetNextItemWidth(Gui.Scaled(160f));
-            if (Ui.SliderFloat("##assettile", ref tile, AssetBrowserModel.MinTile, AssetBrowserModel.MaxTile, ""))
-            {
-                model.TileSize = tile;
-            }
-
-            Gui.SameLine();
-            Ui.Text($"{(int)model.TileSize}");
-            ImGui.PushStyleColorU32(ImGuiCol.Text, EditorTheme.TextMuted);
-            Ui.Text("Ctrl and the wheel over the files also do this.");
-            ImGui.PopStyleColor(1);
         }
     }
 
@@ -461,7 +432,7 @@ public sealed unsafe partial class AssetBrowserPanel
             widest = Math.Max(widest, IconUi.TextWidth(RootLabel(root)));
         }
 
-        float icon = IconUi.Pick(icons, IconId.FileFolder, IconUi.TextPoints).IsAvailable ? IconUi.TextWidth(IconUi.Gap(IconUi.TextPoints)) : 0f;
+        float icon = IconUi.Pick(icons, IconId.Folder, IconUi.TextPoints).IsAvailable ? IconUi.TextWidth(IconUi.Gap(IconUi.TextPoints)) : 0f;
         widest += ImGui.GetTreeNodeToLabelSpacing() + icon + (ImGui.GetStyle()->WindowPadding.X * 2f);
         float first = FormLayout.TreeWidth(widest, MinTreeWidth, panel);
         if (panel < MinTreeWidth + MinContentWidth)
@@ -503,7 +474,7 @@ public sealed unsafe partial class AssetBrowserPanel
         // The picture says whether the node is open, which ImGui knows from last frame (a click changes it for the next one).
         bool wasOpen = children.Count > 0 && IsNodeOpen(label + "##tree" + folder);
         EditorTheme.PushRow(folder == model.Folder);
-        bool open = IconUi.TreeNode(icons, wasOpen ? IconId.FileFolderOpen : IconId.FileFolder, label + "##tree" + folder, flags);
+        bool open = IconUi.TreeNode(icons, wasOpen ? IconId.FolderOpen : IconId.Folder, label + "##tree" + folder, flags);
         EditorTheme.PopRow();
         if (ImGui.IsItemClicked(ImGuiMouseButton.Left) && !ImGui.IsItemToggledOpen())
         {
@@ -551,7 +522,7 @@ public sealed unsafe partial class AssetBrowserPanel
         IReadOnlyList<BrowserEntry> rows = model.Entries;
         if (rows.Count == 0)
         {
-            Ui.Text(model.Filter.Length > 0 ? "Nothing here matches the search." : "This folder is empty. Right-click to make something, or drop files here.");
+            Ui.Text(model.Filter.Length > 0 || model.Kind is not null ? "Nothing here passes the filter." : "This folder is empty. Right-click to make something, or drop files here.");
         }
         else if (model.View == BrowserView.List)
         {
@@ -613,15 +584,50 @@ public sealed unsafe partial class AssetBrowserPanel
         }
     }
 
-    // ---- The bottom line ---------------------------------------------------------------------------------------------------------------
+    // ---- The bottom bar: summary on the left, inline tile size slider + Grid/List toggle on the right ---------------------------------
 
-    private static void DrawFooter(AssetBrowserModel model)
+    private static void DrawFooter(EditorIcons? icons, AssetBrowserModel model)
     {
-        Ui.Text(model.Summary);
+        ImGui.AlignTextToFramePadding();
+        EditorUi.Muted(model.Summary);
         if (model.Notice.Length > 0)
         {
-            Gui.SameLine(Gui.Scaled(16f));
-            Ui.TextColored(EditorTheme.Warning.ToVector4(), model.Notice);
+            Gui.SameLine(Gui.Scaled(12f));
+            Ui.Text(model.Notice); // a file that was renamed as well as one that could not be: not a warning by itself
+        }
+
+        bool grid = model.View == BrowserView.Grid;
+        float slider = Gui.Scaled(100f);
+        float button = EditorUi.ToolButtonWidth(icons, IconId.GridView, null);
+        float width = (button * 2f) + slider + Gui.Scaled(6f);
+        Gui.SameLine(0f);
+        float x = ImGui.GetWindowWidth() - width - ImGui.GetStyle()->WindowPadding.X;
+        if (x < ImGui.GetCursorPosX() + Gui.Scaled(12f))
+        {
+            ImGui.NewLine();
+            return;
+        }
+
+        ImGui.SetCursorPosX(x);
+        ImGui.BeginDisabled(!grid);
+        double tile = model.TileSize;
+        if (EditorUi.Slider("##footer_tile", ref tile, slider, AssetBrowserModel.MinTile, AssetBrowserModel.MaxTile))
+        {
+            model.TileSize = (float)tile;
+        }
+
+        ImGui.EndDisabled();
+        Gui.Tooltip("The size of the pictures. Ctrl and the wheel over the files change it too");
+        Gui.SameLine(Gui.Scaled(6f));
+        if (EditorUi.ToolButton(icons, IconId.GridView, "footer_grid", "Pictures", active: grid))
+        {
+            model.View = BrowserView.Grid;
+        }
+
+        Gui.SameLine(0f);
+        if (EditorUi.ToolButton(icons, IconId.ListView, "footer_list", "A list with dates and sizes", active: !grid))
+        {
+            model.View = BrowserView.List;
         }
     }
 }

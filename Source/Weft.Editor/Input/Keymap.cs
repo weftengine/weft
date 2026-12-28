@@ -99,6 +99,8 @@ public sealed class Keymap
         new("edit.paste", "Paste", KeyContext.Global, [Chord("Ctrl+V")]),
         new("edit.paste_child", "Paste as child", KeyContext.Global, [Chord("Ctrl+Shift+V")]),
         new("edit.duplicate", "Duplicate", KeyContext.Global, [Chord("Ctrl+D")]),
+        new("edit.search", "Search entities, assets and commands", KeyContext.Global, [Chord("Ctrl+K")]),
+        new("view.maximize", "The viewport alone, or all the panels", KeyContext.Global, [Chord("F11")], InGame: true),
         new("edit.delete", "Delete", KeyContext.Hierarchy, [Chord("Delete")]),
         new("entity.rename", "Rename", KeyContext.Hierarchy, [Chord("F2")]),
         new("entity.move_up", "Move the selection up among its siblings", KeyContext.Hierarchy, [Chord("Alt+Up")]),

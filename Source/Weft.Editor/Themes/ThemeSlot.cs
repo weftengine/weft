@@ -54,9 +54,18 @@ internal enum ThemeSlot
     // Rows and panels.
     RowHovered,
     RowActive,
+    RowAlt,
     PanelHeader,
     PanelHeaderHovered,
     PanelHeaderActive,
+
+    // Studio chrome: toolbar, status bar, axis marks.
+    ToolbarBg,
+    StatusBarBg,
+    AxisX,
+    AxisY,
+    AxisZ,
+    AxisW,
 
     // The asset browser.
     TileCard,

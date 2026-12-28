@@ -34,6 +34,10 @@ public sealed unsafe class HierarchyPanel
     private Entity? _clicked;
     private World? _lastWorld;
     private Action? _afterTree;               // what a menu item or a drop asked for: the rows are drawn from lists read before, so the world changes only once they are all drawn
+    private string _filter = "";
+    private HashSet<Entity>? _found;          // the entities the filter is about; null while there is none
+    private int _count;                       // the entities of the scene, counted now and then
+    private int _counted = -1000;             // the frame they were counted in
 
     public void Draw(EditorContext ctx)
     {
@@ -72,28 +76,90 @@ public sealed unsafe class HierarchyPanel
             }
         }
 
+        Selection selection = project.Selected;
+        DrawBar(ctx, world, locked);
+        float status = ImGui.GetTextLineHeightWithSpacing();
+        ImGui.PushStyleVarVec2(ImGuiStyleVar.WindowPadding, new ImVec2 { X = Gui.Scaled(2f), Y = Gui.Scaled(3f) });
+        bool list = Gui.BeginChild("##tree", new Vector2(0f, -status), ImGuiChildFlags.Borders, ImGuiWindowFlags.None);
+        ImGui.PopStyleVar(1);
+        if (list)
+        {
+            DrawTree(ctx, world, locked);
+        }
+
+        Gui.EndChild();
+        DrawCount(world, selection);
+
+        if (ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && !locked && project.Selection is { } selected)
+        {
+            if (ctx.Pressed("edit.delete", KeyContext.Hierarchy))
+            {
+                project.Delete(selection.TopLevel());
+            }
+            else if (ctx.Pressed("entity.rename", KeyContext.Hierarchy))
+            {
+                BeginRename(world, selected);
+            }
+        }
+
+        _afterTree?.Invoke();
+        _afterTree = null;
+
+        Ui.End();
+    }
+
+    private void DrawBar(EditorContext ctx, World world, bool locked)
+    {
         Gui.Disabled(locked, () =>
         {
-            if (IconUi.Button(ctx.Icons, IconId.New, "Create"))
+            if (EditorUi.ToolButton(ctx.Icons, IconId.New, "hier_create", "Create an entity", menu: true))
             {
-                Gui.OpenPopup("create_root");
+                Gui.OpenMenu("create_root");
             }
 
             if (Gui.BeginPopup("create_root"))
             {
-                CreateMenu(ctx.Icons, project, default)?.Invoke();
+                CreateMenu(ctx.Icons, ctx.Project, default)?.Invoke();
                 Gui.EndPopup();
             }
         });
-        if (locked)
+
+        Gui.SameLine(Gui.Scaled(4f));
+        float side = EditorUi.ToolButtonWidth(ctx.Icons, IconId.ExpandAll, null);
+        _ = EditorUi.SearchField(ctx.Icons, "##hier_filter", ref _filter, MathF.Max(Gui.Scaled(60f), Gui.Available.X - (side * 2f) - Gui.Scaled(4f)), "Filter: a name, or t:light");
+        Gui.Tooltip("Words of the name. t:light finds what has a component with that name");
+        Gui.SameLine(Gui.Scaled(4f));
+        if (EditorUi.ToolButton(ctx.Icons, IconId.ExpandAll, "hier_open", "Open every branch"))
         {
-            Gui.SameLine();
-            Ui.Text("(playing: stop to edit)");
+            _closed.Clear();
         }
 
-        Ui.Separator();
+        Gui.SameLine(0f);
+        if (EditorUi.ToolButton(ctx.Icons, IconId.CollapseAll, "hier_close", "Close every branch"))
+        {
+            CollapseAll(world);
+        }
+    }
 
-        Selection selection = project.Selected;
+    // The line under the tree: how many entities there are, whatever is open, and how many of them are selected or found.
+    private void DrawCount(World world, Selection selection)
+    {
+        int frame = ImGui.GetFrameCount();
+        if (frame - _counted > 20 || frame < _counted)
+        {
+            _count = world.UserEntities().Count;
+            _counted = frame;
+        }
+
+        string text = Plural.Of(_count, "entity", "entities");
+        text += _found is { } found ? $", {found.Count} found" : "";
+        text += selection.Count > 0 ? $", {selection.Count} selected" : "";
+        EditorUi.Muted(text);
+    }
+
+    private void DrawTree(EditorContext ctx, World world, bool locked)
+    {
+        Selection selection = ctx.Project.Selected;
         ImGuiMultiSelectIO* io = ImGui.BeginMultiSelect(ImGuiMultiSelectFlags.BoxSelect1d | ImGuiMultiSelectFlags.SelectOnClickRelease | ImGuiMultiSelectFlags.ClearOnEscape | ImGuiMultiSelectFlags.ClearOnClickVoid, selection.Count, _drawnBefore.Count);
         ApplyRequests(io, selection, _drawnBefore);
         ListRows(world);
@@ -130,23 +196,6 @@ public sealed unsafe class HierarchyPanel
 
         // Empty space: a drop here makes the dragged entities roots, a click clears the selection (the multi-select does), a drag draws the selection box, a right click creates.
         EmptySpace(ctx, locked);
-
-        if (ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && !locked && project.Selection is { } selected)
-        {
-            if (ctx.Pressed("edit.delete", KeyContext.Hierarchy))
-            {
-                project.Delete(selection.TopLevel());
-            }
-            else if (ctx.Pressed("entity.rename", KeyContext.Hierarchy))
-            {
-                BeginRename(world, selected);
-            }
-        }
-
-        _afterTree?.Invoke();
-        _afterTree = null;
-
-        Ui.End();
     }
 
     /// <summary>
@@ -475,11 +524,11 @@ public sealed unsafe class HierarchyPanel
             chosen = () => project.CreateTerrain(parent);
         }
 
-        if (IconUi.BeginMenu(icons, IconId.FileEffect, "Effects"))
+        if (IconUi.BeginMenu(icons, IconId.Particles, "Effects"))
         {
             string? effect = project.SelectedEffectAsset;
             string label = effect is null ? "Particle emitter" : $"Particle emitter ({VfsPath.FileName(effect)})";
-            if (IconUi.MenuItem(icons, IconId.FileEffect, label))
+            if (IconUi.MenuItem(icons, IconId.Particles, label))
             {
                 chosen = () => project.CreateEffectEmitter(effect, parent);
             }
@@ -495,6 +544,23 @@ public sealed unsafe class HierarchyPanel
         return chosen;
     }
 
+    private void CollapseAll(World world)
+    {
+        var stack = new Stack<Entity>(world.Roots());
+        while (stack.TryPop(out Entity e))
+        {
+            List<Entity> children = world.Children(e);
+            if (children.Count > 0)
+            {
+                _closed.Add(e);
+                foreach (Entity c in children)
+                {
+                    stack.Push(c);
+                }
+            }
+        }
+    }
+
     /// <summary>A row of the tree: an entity, how deep it is and whether it has children.</summary>
     private readonly record struct Row(Entity Entity, int Depth, bool HasChildren);
 
@@ -503,11 +569,17 @@ public sealed unsafe class HierarchyPanel
     {
         _rows.Clear();
         _visible.Clear();
+        HashSet<Entity>? matching = null;
+        _found = HierarchyFilter.Parse(_filter)?.Find(world, out matching);
+
         void Push(List<Entity> siblings, int depth)
         {
             for (int i = siblings.Count - 1; i >= 0; i--)
             {
-                _pending.Push(new Row(siblings[i], depth, false));
+                if (matching is null || matching.Contains(siblings[i]))
+                {
+                    _pending.Push(new Row(siblings[i], depth, false));
+                }
             }
         }
 
@@ -515,12 +587,36 @@ public sealed unsafe class HierarchyPanel
         while (_pending.TryPop(out Row row))
         {
             List<Entity> children = world.Children(row.Entity);
-            _rows.Add(row with { HasChildren = children.Count > 0 });
+            bool hasVisibleChildren = matching is null ? children.Count > 0 : children.Any(matching.Contains);
+            _rows.Add(row with { HasChildren = hasVisibleChildren });
             _visible.Add(row.Entity);
-            if (children.Count > 0 && !_closed.Contains(row.Entity))
+            if (hasVisibleChildren && (matching is not null || !_closed.Contains(row.Entity)))
             {
                 Push(children, row.Depth + 1);
             }
+        }
+    }
+
+    // What the entity is, in grey at the right end of its row, when the name leaves room for it.
+    private static void DrawKind(string kind, string name, bool selected)
+    {
+        if (kind.Length == 0)
+        {
+            return;
+        }
+
+        Vector2 min = Gui.N(ImGui.GetItemRectMin());
+        Vector2 max = Gui.N(ImGui.GetItemRectMax());
+        float width = IconUi.TextWidth(kind);
+        float x = max.X - width - Gui.Scaled(6f);
+        if (x < min.X + ImGui.GetTreeNodeToLabelSpacing() + IconUi.TextPoints + IconUi.TextWidth(name) + Gui.Scaled(20f))
+        {
+            return;
+        }
+
+        fixed (byte* bytes = Weft.Interop.Utf8.ToZeroTerminated(kind))
+        {
+            ImGui.ImDrawListAddTextVec2(ImGui.GetWindowDrawList(), new ImVec2 { X = x, Y = min.Y + ((max.Y - min.Y - ImGui.GetTextLineHeight()) * 0.5f) }, selected ? IconUi.TextTint : EditorTheme.TextMuted, bytes, null);
         }
     }
 
@@ -577,7 +673,7 @@ public sealed unsafe class HierarchyPanel
         World world = project.World;
         (Entity entity, _, bool hasChildren) = _rows[index];
         string name = world.GetName(entity) ?? $"#{entity.Id & 0xFFFFFFFF}";
-        ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.SpanAvailWidth | ImGuiTreeNodeFlags.NoTreePushOnOpen; // the depth is the row's, not ImGui's: a row can be drawn without its parent
+        ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.SpanAvailWidth | ImGuiTreeNodeFlags.NoTreePushOnOpen | ImGuiTreeNodeFlags.DrawLinesFull; // the depth is the row's, not ImGui's: a row can be drawn without its parent
         if (!hasChildren)
         {
             flags |= ImGuiTreeNodeFlags.Leaf;
@@ -615,24 +711,39 @@ public sealed unsafe class HierarchyPanel
             bool isInstance = world.IsPrefabInstance(entity);
             bool isMember = world.IsPrefabMember(entity);
             bool tinted = isInstance || isMember;
+            bool passed = !tinted && _found?.Contains(entity) == false;     // only here because something under it was found
+            (IconId icon, string kind) = IconCatalog.KindOf(world, entity);
             if (tinted)
             {
                 ImGui.PushStyleColorVec4(ImGuiCol.Text, isInstance ? PrefabBreadcrumb.PrefabColor : PrefabBreadcrumb.MemberColor);
             }
+            else if (passed)
+            {
+                ImGui.PushStyleColorU32(ImGuiCol.Text, EditorTheme.TextMuted);
+            }
 
             ImGui.SetNextItemSelectionUserData(index);     // the index in the list of visible nodes, which is what a request names
+            EditorUi.ZebraRow(index, ImGui.GetTextLineHeightWithSpacing());
             EditorTheme.PushRow(selection.Contains(entity));
             if (hasChildren)
             {
-                ImGui.SetNextItemOpen(!_closed.Contains(entity), ImGuiCond.Always);
+                ImGui.SetNextItemOpen(_found is not null || !_closed.Contains(entity), ImGuiCond.Always);
             }
 
-            bool open = IconUi.TreeNode(ctx.Icons, IconCatalog.ForEntity(world, entity), name + "###node", flags);
+            bool open = IconUi.TreeNode(ctx.Icons, icon, name + "###node", flags);
             EditorTheme.PopRow();
-            if (tinted)
+            if (tinted || passed)
             {
                 ImGui.PopStyleColor(1);
             }
+
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.None) && Gui.MouseDoubleClicked(ImGuiMouseButton.Left) && !ImGui.IsItemToggledOpen())
+            {
+                selection.Set(entity);
+                ctx.FrameSelection();
+            }
+
+            DrawKind(kind, name, selection.Contains(entity));
 
             if (hasChildren)
             {
@@ -681,6 +792,11 @@ public sealed unsafe class HierarchyPanel
                 if (!selection.Contains(entity))
                 {
                     selection.Set(entity);
+                }
+
+                if (IconUi.MenuItem(ctx.Icons, IconId.Frame, "Show in the viewport", ctx.Shortcut("view.frame")))
+                {
+                    ctx.FrameSelection();
                 }
 
                 if (IconUi.MenuItem(ctx.Icons, IconId.Rename, "Rename", ctx.Shortcut("entity.rename")))

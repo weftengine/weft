@@ -77,6 +77,9 @@ public enum BrowserIcon
     /// <summary>A skeleton.</summary>
     Skeleton,
 
+    /// <summary>A terrain.</summary>
+    Terrain,
+
     /// <summary>A text document the engine reads (XML, a UI document or style sheet) or an authored format without a picture of its own.</summary>
     Document,
 
@@ -188,6 +191,7 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
         (AssetFormats.VisualShader, BrowserIcon.VisualShader),
         (AssetFormats.AnimationGraph, BrowserIcon.AnimationGraph),
         (AssetFormats.Skeleton, BrowserIcon.Skeleton),
+        (AssetFormats.Terrain, BrowserIcon.Terrain),
         (AssetFormats.Strings, BrowserIcon.Strings),
         (AssetFormats.FontFamily, BrowserIcon.Font),
         (AssetFormats.Ttf, BrowserIcon.Font),

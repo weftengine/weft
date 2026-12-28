@@ -37,7 +37,7 @@ internal sealed unsafe class AnimationParametersView
     /// <summary>Draws the header and, when it is open, the rows. While the graph is tried, <paramref name="playing"/> is what plays it, and the values are those it has now.</summary>
     public void Draw(EditorContext ctx, GraphEditorModel model, AnimationGraphInstance? playing)
     {
-        if (!Ui.CollapsingHeader($"Parameters ({model.Root.Parameters.Count})###parameters"))
+        if (!EditorUi.Section($"Parameters ({model.Root.Parameters.Count})###parameters"))
         {
             return;
         }
@@ -74,7 +74,7 @@ internal sealed unsafe class AnimationParametersView
 
         if (IconUi.Button(ctx.Icons, IconId.New, "Add a parameter"))
         {
-            Gui.OpenPopup("add_parameter");
+            Gui.OpenMenu("add_parameter");
         }
 
         if (Gui.BeginPopup("add_parameter"))
@@ -159,9 +159,9 @@ internal sealed unsafe class AnimationParametersView
         Gui.SameLine(gap);
         DrawValue(model, playing, index, model.Root.Parameters[index], room * 0.27f);
         ImGui.SameLine(Gui.Available.X + ImGui.GetCursorPosX() - ImGui.GetFrameHeight() - 6f, 0f);
-        if (IconUi.IconButton(ctx.Icons, IconId.Settings, "menu", "Move or delete"))
+        if (IconUi.IconButton(ctx.Icons, IconId.More, "menu", "Move or delete"))
         {
-            Gui.OpenPopup("parameter_menu");
+            Gui.OpenMenu("parameter_menu");
         }
 
         bool changed = false;

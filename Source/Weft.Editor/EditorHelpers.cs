@@ -10,7 +10,7 @@ using Weft.Rendering;
 
 namespace Weft.Editor;
 
-/// <summary>What the editor draws into the viewport besides the scene, as debug lines: a ground grid, the selection's bounds, and a mark for lights and cameras (which have no model to see).</summary>
+/// <summary>What the editor draws into the viewport besides the scene, as debug lines: a ground grid (<see cref="DrawGrid"/>), the selection's bounds, and a mark for lights and cameras (which have no model to see).</summary>
 public static class EditorHelpers
 {
     private static readonly uint GridColor = DebugColor.Rgba(90, 90, 100, 120);
@@ -20,10 +20,8 @@ public static class EditorHelpers
     private static readonly uint ActiveColor = DebugColor.Rgba(255, 200, 70);
 
     /// <summary>Draws the helpers: every selected entity gets its bounds, the active one in a brighter colour, and the spawn shapes of its particle emitters when <paramref name="effects"/> is given and the box of its terrain when <paramref name="terrains"/> is.</summary>
-    public static void Draw(World world, ModelLibrary models, DebugDraw debug, Selection selection, Double3 around, EffectLibrary? effects = null, TerrainLibrary? terrains = null)
+    public static void Draw(World world, ModelLibrary models, DebugDraw debug, Selection selection, EffectLibrary? effects = null, TerrainLibrary? terrains = null)
     {
-        DrawGrid(debug, around);
-
         // Every frame: the marks are drawn from queries of what has one and the outlines from the selection, not by going through every entity of the scene.
         using (Query<WorldTransform, Light> lights = world.Query<WorldTransform, Light>())
         {
@@ -119,7 +117,8 @@ public static class EditorHelpers
         }
     }
 
-    private static void DrawGrid(DebugDraw debug, Double3 around)
+    /// <summary>Draws the grid on the ground around <paramref name="around"/>, with the X axis in red and the Z axis in blue.</summary>
+    public static void DrawGrid(DebugDraw debug, Double3 around)
     {
         const int half = 20;
         double cx = Math.Round(around.X);

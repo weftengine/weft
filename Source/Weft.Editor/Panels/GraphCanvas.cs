@@ -550,7 +550,9 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
         // The width of what is in the node: the widest of the header and of the rows (an input's label and its value, the room between, an output's label), and a minimum.
         float spacing = ImGui.GetStyle()->ItemSpacing.X;
         float iconPoints = IconUi.TextPoints;
-        float titleWidth = iconPoints + spacing + TextWidth(title) + Gui.Scaled(6f);
+        bool measureBold = EditorFonts.PushBold();
+        float titleWidth = iconPoints + spacing + TextWidth(title) + Gui.Scaled(8f);
+        EditorFonts.Pop(measureBold);
         int rows = Math.Max(ins.Count, outs.Count);
         float rowsWidth = 0f;
         var valueWidths = new float[ins.Count];
@@ -582,7 +584,9 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
         Nodes.BeginNodeTitleBar();
         IconUi.Inline(ctx.Icons, style.Icon, tint: GraphStyle.HeaderText);
         ImGui.PushStyleColorU32(ImGuiCol.Text, GraphStyle.HeaderText);
+        bool titleBold = EditorFonts.PushBold();
         Ui.Text(title);
+        EditorFonts.Pop(titleBold);
         ImGui.PopStyleColor(1);
         Nodes.EndNodeTitleBar();
 
@@ -885,10 +889,18 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
         }
 
         ContentGraphPin? anchorPin = _anchor is { } a ? model.Document.FindNode(a.Node)?.FindPin(a.Pin, a.Direction) : null;
+        bool addBold = EditorFonts.PushBold();
         Ui.Text(anchorPin is null ? "Add a node" : $"Add a node for {anchorPin.Name}");
+        EditorFonts.Pop(addBold);
         string before = _search;
-        ImGui.SetNextItemWidth(Gui.Scaled(280f));
-        Gui.SearchField("##node_search", ref _search);
+        _ = EditorUi.SearchField(ctx.Icons, "##node_search", ref _search, Gui.Scaled(280f), focus: ImGui.IsWindowAppearing());
+        if (Gui.KeyPressed(ImGuiKey.ImGuiKeyEscape))
+        {
+            Gui.ClosePopup();
+            ImGui.EndPopup();
+            return;
+        }
+
         if (before != _search)
         {
             _highlight = 0;
@@ -932,7 +944,9 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
                     GraphCategoryStyle category = GraphStyle.Category(entry.Category);
                     IconUi.Inline(ctx.Icons, category.Icon, tint: GraphStyle.WithAlpha(category.Selected, 255));
                     ImGui.PushStyleColorU32(ImGuiCol.Text, GraphStyle.WithAlpha(category.Selected, 255));
+                    bool catBold = EditorFonts.PushBold();
                     Ui.Text(entry.Category);
+                    EditorFonts.Pop(catBold);
                     ImGui.PopStyleColor(1);
                 }
 

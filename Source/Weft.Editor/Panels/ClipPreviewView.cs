@@ -221,7 +221,7 @@ internal static unsafe class ClipPreviewView
         string length = string.Create(CultureInfo.InvariantCulture, $"{clip.Duration:0.00} s");
         float right = IconUi.TextWidth(length) + Gui.Scaled(4f);
         ImGui.SetCursorScreenPos(Gui.V(at));
-        IconUi.Inline(ctx.Icons, IconId.FileAnimationGraph);
+        IconUi.Inline(ctx.Icons, IconId.Animation);
         Vector2 name = Gui.CursorScreen;
         ImGui.PushClipRect(Gui.V(name), Gui.V(new Vector2(MathF.Max(name.X, at.X + width - right - Gui.ItemSpacing), name.Y + ImGui.GetTextLineHeightWithSpacing())), true);
         Ui.Text(clip.Name);

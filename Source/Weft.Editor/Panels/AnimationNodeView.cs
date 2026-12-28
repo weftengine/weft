@@ -328,7 +328,7 @@ internal static unsafe class AnimationNodeView
         ImGui.SameLine(0f, ImGui.GetStyle()->ItemInnerSpacing.X);
         if (IconUi.IconButton(ctx.Icons, IconId.Expand, "pick_mask", "Pick a mask of a skeleton of the project"))
         {
-            Gui.OpenPopup("masks");
+            Gui.OpenMenu("masks");
         }
 
         if (Gui.BeginPopup("masks"))
@@ -406,10 +406,10 @@ internal static unsafe class AnimationNodeView
         }
 
         ImGui.SameLine(0f, ImGui.GetStyle()->ItemInnerSpacing.X);
-        if (IconUi.IconButton(ctx.Icons, IconId.FileAnimationGraph, "pick_asset", pick))
+        if (IconUi.IconButton(ctx.Icons, IconId.Animation, "pick_asset", pick))
         {
             picker.Open();
-            Gui.OpenPopup("pick");
+            Gui.OpenMenu("pick");
         }
 
         picked = ImGuiInspectorUi.DrawPicker(picker) ?? picked;

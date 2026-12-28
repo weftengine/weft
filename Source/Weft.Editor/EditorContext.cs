@@ -69,6 +69,9 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
     /// <summary>The ImGui id of the dock node the viewport is in (what the graph windows open as a tab of), set by the viewport panel each frame; 0 while it floats.</summary>
     public uint CentralDockId { get; set; }
 
+    /// <summary>Counts the arrangements of the panels that were chosen: the window of a document that was docked goes beside the viewport again when it changes.</summary>
+    public int LayoutVersion { get; set; }
+
     /// <summary>The renderers of previews and the formats the GPU samples, for the preview of a visual shader's material; null in tests that make a context without the app.</summary>
     public Thumbnails.ThumbnailGpuSource? ThumbnailGpu { get; set; }
 
@@ -92,6 +95,17 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
 
     /// <summary>The character that something is dragged over and the joint it would hang from (see <see cref="Editing.JointDrop"/>), shown while the drag lasts; null for none.</summary>
     public (Weft.Reflection.Entity Character, int Joint)? DropJoint { get; set; }
+
+    /// <summary>Points the camera at what is selected, near enough that it fills the view. Nothing selected, or nothing with a place: the camera stays.</summary>
+    /// <param name="aspect">The width of the view over its height.</param>
+    public void FrameSelection(float aspect = 1f)
+    {
+        Weft.Rendering.ModelLibrary models = Project.Session.Models;
+        if (Editing.Picking.Sphere(Project.World, Project.Selected.TopLevel(), models.BoundsOf) is { } around)
+        {
+            Camera.Frame(around.Center, around.Radius, aspect);
+        }
+    }
 
     public bool ViewportFocused { get; set; }
 
@@ -203,6 +217,10 @@ public sealed class GizmoSettings
         }
     }
 
+    /// <summary>The viewport shows the grid on the ground.</summary>
+    public bool ShowGrid { get; set; } = true;
+
+    /// <summary>The viewport shows the marks of lights and cameras, and the outlines of what is selected.</summary>
     public bool ShowHelpers { get; set; } = true;
 
     /// <summary>Which colliders the viewport outlines (see <see cref="Editing.ColliderGizmoMode"/>).</summary>
@@ -215,4 +233,7 @@ public sealed class GizmoSettings
     public Editing.EffectPreviewMode Effects { get; set; } = Editing.EffectPreviewMode.Selected;
 
     public bool PreferGameCamera { get; set; } = true;
+
+    /// <summary>What the picture of the viewport shows: the scene as it is, or one part of how it is made. Not kept in the preferences.</summary>
+    public Weft.Rendering.DebugView View { get; set; }
 }

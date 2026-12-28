@@ -215,9 +215,14 @@ internal sealed class FakeInspectorUi : IInspectorUi
         return AssetShow.Contains(label) ? new AssetFieldResult(AssetFieldAction.Show) : default;
     }
 
-    public bool TextInput(string label, ref string value, bool multiline)
+    public bool TextInput(string label, ref string value, bool multiline, string hint = "")
     {
         _last = label;
+        if (value.Length == 0 && hint.Length > 0)
+        {
+            Hints.Add($"{label}: {hint}");
+        }
+
         Drawn.Add(new DrawnWidget("text", label, false, IsDisabled, Text: value, Format: multiline ? "multiline" : "line"));
         if (!TextTo.TryGetValue(label, out string? to))
         {
@@ -227,6 +232,9 @@ internal sealed class FakeInspectorUi : IInspectorUi
         value = to;
         return true;
     }
+
+    /// <summary>What the empty fields say in grey, each after its label.</summary>
+    public List<string> Hints { get; } = [];
 
     /// <summary>The path of a button: the ids around it, outermost first, then its label.</summary>
     public string PathOf(string label) => string.Join('/', _ids.Reverse().Append(label));
@@ -266,6 +274,25 @@ internal sealed class FakeInspectorUi : IInspectorUi
         return ResetOn.Contains(path);
     }
 
+    /// <summary>The fields (the ids around them, outermost first) that have the arrow that puts their default back.</summary>
+    public List<string> Arrows { get; } = [];
+
+    /// <summary>The fields whose arrow the person presses.</summary>
+    public HashSet<string> ArrowOn { get; } = [];
+
+    private bool _arrow;
+
+    public void BeginResettable(bool changed)
+    {
+        _arrow = changed;
+        if (changed)
+        {
+            Arrows.Add(string.Join('/', _ids.Reverse()));
+        }
+    }
+
+    public bool EndResettable() => _arrow && ArrowOn.Contains(string.Join('/', _ids.Reverse()));
+
     /// <summary>Forgets what was drawn and what the person is doing, for the next frame.</summary>
     public void NextFrame()
     {
@@ -287,6 +314,9 @@ internal sealed class FakeInspectorUi : IInspectorUi
         Pressed.Clear();
         Errors.Clear();
         ResetOn.Clear();
+        Hints.Clear();
+        Arrows.Clear();
+        ArrowOn.Clear();
         HeldOn.Clear();
         ReleasedOn.Clear();
     }

@@ -415,6 +415,10 @@ public sealed unsafe class InspectorEditor(EditorProject project)
         return Reset(targets, component, info, [field], field.Offset, value.AsSpan(field.Offset, field.Kind.SizeOf()), $"Reset {info.Name}.{field.Name}");
     }
 
+    /// <summary>True when <paramref name="value"/>, the bytes of a field, are its default, or the component has none.</summary>
+    public static bool IsDefault(ComponentInfo info, FieldDef field, ReadOnlySpan<byte> value) =>
+        ComponentDefaults.ValueFor(info) is not { } defaults || value.SequenceEqual(defaults.AsSpan(field.Offset, field.Kind.SizeOf()));
+
     private bool Reset(IReadOnlyList<Entity> targets, Entity component, ComponentInfo info, IReadOnlyList<FieldDef> fields, int offset, ReadOnlySpan<byte> value, string name)
     {
         bool done = ExecuteForgetting(FieldEditCommands.SetBytes(project.WorldRef, targets, component, offset, value, name), targets, component, info, fields, name);

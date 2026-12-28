@@ -244,7 +244,7 @@ internal static unsafe class TransitionView
         ImGui.BeginDisabled(transition.Conditions.Count >= GraphDocument.MaxConditions);
         if (IconUi.Button(ctx.Icons, IconId.New, "Add a condition"))
         {
-            Gui.OpenPopup("add_condition");
+            Gui.OpenMenu("add_condition");
         }
 
         ImGui.EndDisabled();

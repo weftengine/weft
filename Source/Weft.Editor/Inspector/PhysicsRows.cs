@@ -124,7 +124,7 @@ internal static class PhysicsRows
             angles = FieldCodec.Read(at, edit.Field.Kind);
         }
 
-        bool changed = edit.Ui.Drag(edit.Label, angles, 1, double.NaN, double.NaN, "%.1f deg", edit.Mixed);
+        bool changed = edit.Ui.Drag(edit.Label, angles, 1, double.NaN, double.NaN, "%.1f°", edit.Mixed);
         if (changed)
         {
             fixed (byte* at = edit.Bytes)

@@ -388,7 +388,7 @@ public sealed class ObjectInspector
 
             case ValueKind.Quaternion:
                 double[] angles = FieldCodec.AnglesOf(value.ToQuaternion());
-                bool turned = ui.Drag(label, angles, meta is { Step: > 0 } ? meta.Step : 0.5, double.NaN, double.NaN, "%.1f deg", false);
+                bool turned = ui.Drag(label, angles, meta is { Step: > 0 } ? meta.Step : 0.5, double.NaN, double.NaN, "%.1f°", false);
                 gesture.Note(ui);
                 edited = Value.Quat(FieldCodec.FromAngles(angles));
                 return turned;

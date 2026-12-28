@@ -51,7 +51,7 @@ public sealed unsafe class MaterialGraphPanel() : GraphPanelBase("Visual shader"
     {
         Ui.SameLine();
         ImGui.BeginDisabled(model.GeneratedCode is null);
-        if (IconUi.IconButton(ctx.Icons, IconId.FileShader, "VisualShader_code", "View the generated code"))
+        if (IconUi.IconButton(ctx.Icons, IconId.Script, "VisualShader_code", "View the generated code"))
         {
             ShowCode();
         }
@@ -124,7 +124,7 @@ public sealed unsafe class MaterialGraphPanel() : GraphPanelBase("Visual shader"
                 EditorTheme.PushAccentButton();
             }
 
-            if (Gui.SmallButton($"{shapes[i]}##shape{i}") && !active)
+            if (Gui.Button($"{shapes[i]}##shape{i}") && !active)
             {
                 _preview.Shape = (PreviewShape)i;
                 _preview.Invalidate();

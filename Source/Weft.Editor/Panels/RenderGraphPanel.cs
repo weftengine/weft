@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Weft.DevTools;
+using Weft.Editor.Icons;
 using Weft.Native.CImGui;
 using Weft.Native.ImNodes;
 using Weft.Rendering.Graph;
@@ -87,12 +88,22 @@ public sealed class RenderGraphPanel
         bool place = signature != _positionedFor;
         _positionedFor = signature;
 
-        bool minimap = ctx.Preferences.GraphMinimap;
-        if (Gui.Checkbox("Minimap", ref minimap))
+        if (EditorUi.ToolButton(ctx.Icons, IconId.Refresh, "rg_place", "Put the passes back where they belong", text: "Arrange"))
         {
-            ctx.Preferences.GraphMinimap = minimap;
+            place = true;
         }
 
+        Gui.SameLine(0f);
+        bool minimap = ctx.Preferences.GraphMinimap;
+        if (EditorUi.ToolButton(ctx.Icons, IconId.Frame, "rg_minimap", "The small map of the whole graph", active: minimap, text: "Map"))
+        {
+            ctx.Preferences.GraphMinimap = !minimap;
+        }
+
+        EditorUi.ToolbarSeparator();
+        ImGui.AlignTextToFramePadding();
+        EditorUi.Muted($"{nodes.Count} passes, {links.Count} links");
+        Ui.Separator();
         DrawGraph(nodes, links, place, ctx.Preferences.GraphMinimap);
         Ui.End();
     }
@@ -113,12 +124,19 @@ public sealed class RenderGraphPanel
         Nodes.BeginNodeEditor();
         foreach (GraphNode node in nodes)
         {
+            uint passBar = PassTitleColor(node.Name);
+            Nodes.PushColorStyle((int)AnodesColor.TitleBar, passBar);
+            Nodes.PushColorStyle((int)AnodesColor.TitleBarHovered, passBar);
             Nodes.BeginNode(node.Id);
             Nodes.BeginNodeTitleBar();
             ImGui.PushStyleColorU32(ImGuiCol.Text, GraphStyle.HeaderText);
+            bool passBold = EditorFonts.PushBold();
             Ui.Text(node.Name);
+            EditorFonts.Pop(passBold);
             ImGui.PopStyleColor(1);
             Nodes.EndNodeTitleBar();
+            Nodes.PopColorStyle();
+            Nodes.PopColorStyle();
             ImGui.PushStyleColorU32(ImGuiCol.Text, GraphStyle.PinText);
             foreach (GraphPin pin in node.Inputs)
             {
@@ -165,5 +183,30 @@ public sealed class RenderGraphPanel
         }
 
         GraphStyle.PopEditorColors();
+    }
+
+    private static uint PassTitleColor(string name)
+    {
+        if (name.Contains("Shadow", StringComparison.OrdinalIgnoreCase))
+        {
+            return GraphStyle.Abgr(0x8A, 0x58, 0x28);
+        }
+
+        if (name.Contains("Post", StringComparison.OrdinalIgnoreCase) || name.Contains("Tone", StringComparison.OrdinalIgnoreCase) || name.Contains("Bloom", StringComparison.OrdinalIgnoreCase) || name.Contains("FXAA", StringComparison.OrdinalIgnoreCase) || name.Contains("TAA", StringComparison.OrdinalIgnoreCase))
+        {
+            return GraphStyle.Abgr(0x68, 0x3A, 0x78);
+        }
+
+        if (name.Contains("Light", StringComparison.OrdinalIgnoreCase) || name.Contains("Sky", StringComparison.OrdinalIgnoreCase) || name.Contains("GI", StringComparison.OrdinalIgnoreCase) || name.Contains("SSAO", StringComparison.OrdinalIgnoreCase) || name.Contains("Cluster", StringComparison.OrdinalIgnoreCase))
+        {
+            return GraphStyle.Abgr(0x28, 0x60, 0x6B);
+        }
+
+        if (name.Contains("ImGui", StringComparison.OrdinalIgnoreCase) || name.Contains("UI", StringComparison.OrdinalIgnoreCase) || name.Contains("Clear", StringComparison.OrdinalIgnoreCase) || name.Contains("Present", StringComparison.OrdinalIgnoreCase))
+        {
+            return GraphStyle.Abgr(0x34, 0x6E, 0x3C);
+        }
+
+        return GraphStyle.Abgr(0x29, 0x4A, 0x7A);
     }
 }

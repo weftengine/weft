@@ -79,7 +79,7 @@ public sealed class EditorIcons : IDisposable
         }
 
         IconEntry entry = IconCatalog.Entry(id);
-        int size = IconCatalog.PickSize(entry.Set, pixels);
+        int size = IconCatalog.PickSize(entry, pixels);
         if (_textures.TryGetValue((id, size), out IThumbnailTexture? known))
         {
             return known is null ? IconPicture.None : new IconPicture(known.Index, size);

@@ -75,6 +75,9 @@ public sealed unsafe class HierarchyPanelTests
         public void Dispose() => _host.Dispose();
     }
 
+    // The rows start under the buttons over the tree: a click on one of those opens its menu.
+    private const float UnderTheBar = 57;
+
     private static Entity ParentWithChildren(EditorProject project)
     {
         Entity parent = project.CreateEmpty();
@@ -141,7 +144,7 @@ public sealed unsafe class HierarchyPanelTests
 
         using var panel = new PanelRig(rig);
         Selection selection = rig.Project.Selected;
-        float first = 30;
+        float first = UnderTheBar;
         for (; first < 200 && (selection.IsEmpty || selection.Active != all[0]); first += 6)
         {
             panel.Click(120, first);
@@ -204,7 +207,7 @@ public sealed unsafe class HierarchyPanelTests
         rig.Write("game/prefabs/lamp.wprf", LampPrefab);
         Entity target = instance ? Instance(rig.Project) : ParentWithChildren(rig.Project);
         using var panel = new PanelRig(rig);
-        for (float y = 30; y < 200; y += 6)
+        for (float y = UnderTheBar; y < 200; y += 6)
         {
             rig.Project.Selected.Clear();
             panel.Click(120, y);

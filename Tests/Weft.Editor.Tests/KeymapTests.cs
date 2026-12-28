@@ -92,7 +92,7 @@ public sealed class KeymapTests
         string[] expected =
         [
             "edit.undo=Ctrl+Z/Global", "edit.redo=Ctrl+Y,Ctrl+Shift+Z/Global", "file.save=Ctrl+S/Global", "file.save_as=Ctrl+Shift+S/Global", "play.toggle=F5/Global",
-            "edit.cut=Ctrl+X/Global", "edit.copy=Ctrl+C/Global", "edit.paste=Ctrl+V/Global", "edit.paste_child=Ctrl+Shift+V/Global", "edit.duplicate=Ctrl+D/Global",
+            "edit.cut=Ctrl+X/Global", "edit.copy=Ctrl+C/Global", "edit.paste=Ctrl+V/Global", "edit.paste_child=Ctrl+Shift+V/Global", "edit.duplicate=Ctrl+D/Global", "edit.search=Ctrl+K/Global", "view.maximize=F11/Global",
             "edit.delete=Delete/Hierarchy", "entity.rename=F2/Hierarchy", "entity.move_up=Alt+Up/Hierarchy", "entity.move_down=Alt+Down/Hierarchy", "assets.rename=F2/Assets", "assets.delete=Delete/Assets", "assets.back=Alt+Left/Assets", "assets.forward=Alt+Right/Assets",
             "graph.undo=Ctrl+Z/Graph", "graph.redo=Ctrl+Y,Ctrl+Shift+Z/Graph", "graph.save=Ctrl+S/Graph", "graph.duplicate=Ctrl+D/Graph", "graph.delete=Delete,Backspace/Graph",
             "selection.clear=Escape/Viewport", "view.frame=F/Viewport",
@@ -214,16 +214,17 @@ public sealed class KeymapTests
     }
 
     [Fact]
-    public void WhileTheGameHasTheKeyboardOnlyPlayOrStopApplies()
+    public void WhileTheGameHasTheKeyboardOnlyWhatIsAboutTheGameItselfApplies()
     {
         var keymap = new Keymap();
         foreach (EditorAction action in keymap.Actions)
         {
+            bool inGame = action.Id is "play.toggle" or "view.maximize";
             foreach (KeyChord chord in keymap.Bindings(action.Id))
             {
                 FakeKeys pressed = new FakeKeys().Press(chord.ToString(false));                                     // Ctrl to crouch and S to walk back is not Save, which ends the game
-                Assert.Equal(action.Id == "play.toggle", keymap.Pressed(action.Id, KeyContext.Game, pressed));
-                Assert.Equal(action.Id == "play.toggle", keymap.IsHeld(action.Id, KeyContext.Game, pressed));
+                Assert.Equal(inGame, keymap.Pressed(action.Id, KeyContext.Game, pressed));
+                Assert.Equal(inGame, keymap.IsHeld(action.Id, KeyContext.Game, pressed));
             }
         }
     }

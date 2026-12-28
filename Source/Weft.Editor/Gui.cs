@@ -169,7 +169,7 @@ public static unsafe class Gui
         return changed;
     }
 
-    public static bool Checkbox(string label, ref bool value) => Ui.Checkbox(label, ref value);
+    public static bool Checkbox(string label, ref bool value) => EditorUi.Checkbox(label, ref value);
 
     /// <summary>
     /// A field of a form: draws <paramref name="label"/> in the left column, sets the width of the next widget to the room that is left on the right (less <paramref name="reserve"/> for something beside it, a Browse
@@ -183,10 +183,10 @@ public static unsafe class Gui
     }
 
     /// <summary>A checkbox in the field column of a form, with its label in the label column like every other field.</summary>
-    public static bool FieldCheckbox(string label, ref bool value)
+    public static bool FieldCheckbox(string label, ref bool value, bool mixed = false)
     {
         _ = BeginField(label);
-        return Ui.Checkbox("###" + label, ref value);
+        return EditorUi.Checkbox("###" + label, ref value, mixed);
     }
 
     /// <summary>
@@ -211,11 +211,18 @@ public static unsafe class Gui
             ImGui.AlignTextToFramePadding();
         }
 
-        bool clipped = TextWidth(shown) > columns.LabelWidth;
-        Ui.Text(clipped ? LabelLayout.Wrap(shown, columns.LabelWidth, 1, TextWidth)[0] : shown);
+        bool reset = s_offerReset;
+        float room = Math.Max(1f, columns.LabelWidth - (reset ? ImGui.GetFrameHeight() : 0f));
+        bool clipped = TextWidth(shown) > room;
+        Ui.Text(clipped ? LabelLayout.Wrap(shown, room, 1, TextWidth)[0] : shown);
         if (clipped)
         {
             Tooltip(shown);
+        }
+
+        if (reset)
+        {
+            DrawReset(cursor.X + columns.LabelWidth + (ItemSpacing * 0.5f), cursor.Y);
         }
 
         if (!columns.Stacked)
@@ -224,6 +231,38 @@ public static unsafe class Gui
         }
 
         return columns.ValueWidth;
+    }
+
+    private static bool s_offerReset;
+    private static bool s_resetPressed;
+    private static Icons.EditorIcons? s_resetIcons;
+
+    /// <summary>The next row of a form (<see cref="BeginField"/>) has an arrow at the end of its label that puts the value back, when <paramref name="offer"/> is true; <see cref="TakeReset"/> says whether it was pressed.</summary>
+    public static void OfferReset(Icons.EditorIcons? icons, bool offer) => (s_offerReset, s_resetIcons, s_resetPressed) = (offer, icons, false);
+
+    /// <summary>The arrow of the row after <see cref="OfferReset"/> was pressed. No row after this one has an arrow.</summary>
+    public static bool TakeReset()
+    {
+        bool pressed = s_resetPressed;
+        (s_offerReset, s_resetIcons, s_resetPressed) = (false, null, false);
+        return pressed;
+    }
+
+    // The arrow stands in the last bit of the label column: the field beside it is where it is in every other row.
+    private static void DrawReset(float right, float top)
+    {
+        s_offerReset = false;
+        float side = ImGui.GetFrameHeight();
+        float points = MathF.Round(Icons.IconUi.TextPoints * 0.86f);
+        Vector2 back = CursorScreen;
+        Vector2 at = new(right - side, top);
+        ImGui.SetCursorScreenPos(V(at));
+        s_resetPressed = InvisibleButton("##reset", new Vector2(side, side));
+        bool hovered = ImGui.IsItemHovered(ImGuiHoveredFlags.None);
+        Icons.IconPicture picture = Icons.IconUi.Pick(s_resetIcons, Icons.IconId.Undo, points);
+        Icons.IconUi.Draw(ImGui.GetWindowDrawList(), picture, at + new Vector2((side - points) * 0.5f, (side - points) * 0.5f), points, hovered ? Icons.IconUi.TextTint : EditorTheme.TextMuted);
+        Tooltip("Reset to default");
+        ImGui.SetCursorScreenPos(V(back));
     }
 
     private static float TextWidth(string text) => Icons.IconUi.TextWidth(text);
@@ -307,14 +346,43 @@ public static unsafe class Gui
 
     public static void OpenPopup(string id)
     {
+        if (s_menu == id)
+        {
+            s_menu = ""; // at the pointer this time
+        }
+
         fixed (byte* text = Utf8.ToZeroTerminated(id))
         {
             ImGui.OpenPopupStr(text, ImGuiPopupFlags.None);
         }
     }
 
+    // Where the menu that OpenMenu opened last goes, and by which of its corners.
+    private static string s_menu = "";
+    private static ImVec2 s_menuAt;
+    private static ImVec2 s_menuCorner;
+
+    /// <summary>Opens a popup under the widget that was drawn last, as the menu of a button is, where <see cref="OpenPopup"/> opens it at the pointer. It goes up from the widget near the bottom of the window, and to the left near its right edge.</summary>
+    public static void OpenMenu(string id)
+    {
+        ImVec2 min = ImGui.GetItemRectMin();
+        ImVec2 max = ImGui.GetItemRectMax();
+        ImGuiViewport* main = ImGui.GetMainViewport();
+        bool up = max.Y > main->Pos.Y + (main->Size.Y * 0.62f);
+        bool left = max.X > main->Pos.X + (main->Size.X * 0.75f);
+        OpenPopup(id);
+        s_menu = id;
+        s_menuAt = new ImVec2 { X = left ? max.X : min.X, Y = up ? min.Y - 1f : max.Y + 1f };
+        s_menuCorner = new ImVec2 { X = left ? 1f : 0f, Y = up ? 1f : 0f };
+    }
+
     public static bool BeginPopup(string id)
     {
+        if (id == s_menu)
+        {
+            ImGui.SetNextWindowPos(s_menuAt, ImGuiCond.Appearing, s_menuCorner);
+        }
+
         fixed (byte* text = Utf8.ToZeroTerminated(id))
         {
             return ImGui.BeginPopup(text, ImGuiWindowFlags.None);
@@ -423,6 +491,8 @@ public static unsafe class Gui
     public static bool MouseDown(ImGuiMouseButton button) => ImGui.IsMouseDownNil(button);
 
     public static bool MouseClicked(ImGuiMouseButton button) => ImGui.IsMouseClickedBool(button, false);
+
+    public static bool MouseDoubleClicked(ImGuiMouseButton button) => ImGui.IsMouseDoubleClickedNil(button);
 
     public static bool MouseReleased(ImGuiMouseButton button) => ImGui.IsMouseReleasedNil(button);
 

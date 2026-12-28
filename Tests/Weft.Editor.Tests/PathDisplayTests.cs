@@ -82,7 +82,7 @@ public sealed class PathDisplayTests
             var ui = new FakeInspectorUi();
             rig.Project.Catalog.Refresh();
             new GameSettingsView().DrawBody(ui, form, rig.Project.Catalog, rig.Project.AssetsVersion);
-            string line = ui.Texts.Single(t => t.Contains("the player's files go in", StringComparison.Ordinal));
+            string line = ui.Texts.Single(t => t.Contains("player's files go in", StringComparison.Ordinal));
             Assert.DoesNotContain(DisplayPath.HomeFolder, line, StringComparison.Ordinal);
             Assert.Contains("~", line, StringComparison.Ordinal);
             Assert.Contains("farm", line, StringComparison.Ordinal);
@@ -94,7 +94,7 @@ public sealed class PathDisplayTests
     }
 
     [Fact]
-    public void TheFieldsTakeTheSameRoomWhateverTheyHaveToSay()
+    public void AFieldHasALineUnderItOnlyWhileSomethingIsWrongWithIt()
     {
         using var rig = new ProjectRig();
         GameSettingsForm form = rig.Project.GameSettings;
@@ -109,16 +109,10 @@ public sealed class PathDisplayTests
             return ui.Texts.Count + ui.Errors.Count;
         }
 
-        // A message that comes (the organization is empty), one that goes, a default that shows and one that does not, a range and a bad range: the lines drawn stay the same.
-        int empty = Lines(() => { _ = form.Set("name", "farm"); _ = form.Set("organization", ""); });
-        int filled = Lines(() => _ = form.Set("organization", "Acme"));
-        int range = Lines(() => _ = form.Set("engine", ">=0.1"));
-        int broken = Lines(() => _ = form.Set("engine", "not a range"));
-        int executable = Lines(() => { _ = form.Set("engine", ""); _ = form.Set("executable", "game"); });
-        Assert.Equal(empty, filled);
-        Assert.Equal(empty, range);
-        Assert.Equal(empty, broken);
-        Assert.Equal(empty, executable);
+        int right = Lines(() => { _ = form.Set("name", "Space"); _ = form.Set("organization", "Acme"); });
+        Assert.Equal(right + 1, Lines(() => _ = form.Set("organization", "")));
+        Assert.Equal(right, Lines(() => _ = form.Set("organization", "Acme")));
+        Assert.Equal(right, Lines(() => _ = form.Set("executable", "game")));
     }
 
     [Fact]

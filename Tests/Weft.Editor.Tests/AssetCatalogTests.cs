@@ -52,6 +52,19 @@ public sealed class AssetCatalogTests : IDisposable
         new(_files, _assets, () => _now, maxFiles, maxFolders, maxDepth);
 
     [Fact]
+    public void EveryFileOfAFormatTheEngineKnowsIsListedForASearch()
+    {
+        Write(_folder, "scripts/door.luau");
+        Write(_folder, "models/car.glb");
+        Write(_folder, "scenes/level.wscn");
+        Write(_folder, "scenes/level.blend1");
+
+        using AssetCatalog catalog = Catalog();
+        catalog.Refresh();
+        Assert.Equal(["res://models/car.glb", "res://scenes/level.wscn", "res://scripts/door.luau"], catalog.AllEntries().Select(e => e.Path));
+    }
+
+    [Fact]
     public void AssetsAreListedByKindWithTheirUids()
     {
         AssetUid car = Imported("models/car.glb");

@@ -20,6 +20,8 @@ public sealed unsafe partial class PreferencesWindow(EditorPreferences preferenc
 
     private readonly KeyBindingEditor _editor = new(keymap);
     private bool _open;
+    private int _section;
+    private string _keyFilter = "";
 
     /// <summary>The editor's icons for the tabs and the buttons; null for text alone.</summary>
     public EditorIcons? Icons { get; init; }
@@ -47,37 +49,65 @@ public sealed unsafe partial class PreferencesWindow(EditorPreferences preferenc
         }
 
         _ = _editor.Poll(keys);
-        ImGui.SetNextWindowSize(new ImVec2 { X = 840, Y = 600 }, ImGuiCond.FirstUseEver);
+        EditorUi.PlaceDialog(660f, 520f);
         if (Ui.Begin("Preferences", ref _open, ImGuiWindowFlags.NoDocking))
         {
-            fixed (byte* bar = Weft.Interop.Utf8.ToZeroTerminated("##preferences"))
+            float footerH = ImGui.GetFrameHeightWithSpacing() + Gui.Scaled(10f);
+            float bodyH = MathF.Max(Gui.Scaled(120f), Gui.Available.Y - footerH);
+            float sidebarW = Gui.Scaled(175f);
+
+            ImGui.PushStyleColorVec4(ImGuiCol.ChildBg, EditorTheme.ToolbarBg);
+            if (Gui.BeginChild("##prefs_nav", new Vector2(sidebarW, bodyH), ImGuiChildFlags.AlwaysUseWindowPadding, ImGuiWindowFlags.None))
             {
-                if (ImGui.BeginTabBar(bar, ImGuiTabBarFlags.None))
+                DrawNavItem(IconId.Preferences, "Interface", 0);
+                DrawNavItem(IconId.Camera, "Viewport", 1);
+                DrawNavItem(IconId.Keys, "Shortcuts", 2);
+            }
+
+            Gui.EndChild();
+            ImGui.PopStyleColor(1);
+
+            if (_section != 2 && Capturing)
+            {
+                _editor.Cancel();
+            }
+
+            Gui.SameLine(Gui.Scaled(10f));
+            if (Gui.BeginChild("##prefs_body", new Vector2(0f, bodyH), ImGuiChildFlags.AlwaysUseWindowPadding, ImGuiWindowFlags.None))
+            {
+                switch (_section)
                 {
-                    if (IconUi.TabItem(Icons, IconId.Preferences, "General"))
-                    {
-                        DrawGeneral();
-                        ImGui.EndTabItem();
-                    }
-
-                    if (IconUi.TabItem(Icons, IconId.Keys, "Keys"))
-                    {
+                    case 0:
+                        DrawAppearanceSection();
+                        break;
+                    case 1:
+                        DrawViewportSection();
+                        break;
+                    case 2:
                         DrawKeys();
-                        ImGui.EndTabItem();
-                    }
-                    else if (Capturing)
-                    {
-                        _editor.Cancel(); // the Keys tab is not shown: nobody sees the key being awaited
-                    }
-
-                    ImGui.EndTabBar();
+                        break;
                 }
             }
 
-            Ui.Spacing();
-            ImGui.PushTextWrapPos(0f);
-            Ui.Text(preferences.FilePath is null ? "These preferences are not saved." : preferences.Persistent ? "Saved in " + DisplayPath.Of(preferences.FilePath) : "Not saved in this run: " + DisplayPath.Of(preferences.FilePath) + " could not be read.");
-            ImGui.PopTextWrapPos();
+            Gui.EndChild();
+
+            Ui.Separator();
+            if (IconUi.Button(Icons, IconId.Undo, "Reset to defaults"))
+            {
+                preferences.ResetValues();
+                preferences.ApplyTo(gizmo);
+            }
+
+            Gui.SameLine(Gui.Scaled(12f));
+            ImGui.AlignTextToFramePadding();
+            ImGui.PushStyleColorU32(ImGuiCol.Text, EditorTheme.TextMuted);
+            EditorUi.CutText(preferences.FilePath is null ? "These preferences are not saved." : preferences.Persistent ? "Saved in " + DisplayPath.Of(preferences.FilePath) : "Not saved in this run: " + DisplayPath.Of(preferences.FilePath) + " could not be read.");
+            ImGui.PopStyleColor(1);
+        }
+
+        if (!Capturing)
+        {
+            EditorUi.EscapeCloses(ref _open);
         }
 
         Ui.End();
@@ -87,11 +117,34 @@ public sealed unsafe partial class PreferencesWindow(EditorPreferences preferenc
         }
     }
 
-    private void DrawGeneral()
+    private void DrawNavItem(IconId icon, string label, int index)
+    {
+        bool active = _section == index;
+        EditorTheme.PushRow(active);
+        if (IconUi.Selectable(Icons, icon, "", label + "##prefs_nav_" + index, active, ImGuiSelectableFlags.None))
+        {
+            _section = index;
+        }
+
+        EditorTheme.PopRow();
+    }
+
+    private void DrawAppearanceSection()
+    {
+        float uiScale = (float)preferences.UiScale;
+        if (Gui.DragFloat(Gui.Field("Size of the interface"), ref uiScale, 0.01f, 0.5f, 3f, "%.2f x"))
+        {
+            preferences.UiScale = uiScale;
+        }
+
+        DrawAppearance();
+    }
+
+    private void DrawViewportSection()
     {
         Gui.SeparatorText("Camera");
         float speed = (float)preferences.CameraSpeed;
-        if (Gui.DragFloat(Gui.Field("Fly speed (m/s)"), ref speed, 0.1f, 0.5f, 200f, "%.1f"))
+        if (Gui.DragFloat(Gui.Field("Fly speed"), ref speed, 0.1f, 0.5f, 200f, "%.1f m/s"))
         {
             preferences.CameraSpeed = speed;
         }
@@ -118,26 +171,32 @@ public sealed unsafe partial class PreferencesWindow(EditorPreferences preferenc
         }
 
         float move = gizmo.MoveStep;
-        if (Gui.DragFloat(Gui.Field("Move step (m)"), ref move, 0.01f, 0.001f, 1000f))
+        if (Gui.DragFloat(Gui.Field("Move step"), ref move, 0.01f, 0.001f, 1000f, "%.4g m"))
         {
             gizmo.MoveStep = move;
         }
 
         float rotate = gizmo.RotateStep;
-        if (Gui.DragFloat(Gui.Field("Rotate step (degrees)"), ref rotate, 0.1f, 0.01f, 180f, "%.2f"))
+        if (Gui.DragFloat(Gui.Field("Rotate step"), ref rotate, 0.1f, 0.01f, 180f, "%.4g°"))
         {
             gizmo.RotateStep = rotate;
         }
 
         float scale = gizmo.ScaleStep;
-        if (Gui.DragFloat(Gui.Field("Scale step"), ref scale, 0.01f, 0.001f, 100f))
+        if (Gui.DragFloat(Gui.Field("Scale step"), ref scale, 0.01f, 0.001f, 100f, "x %.4g"))
         {
             gizmo.ScaleStep = scale;
         }
 
         Gui.SeparatorText("Viewport");
+        bool grid = gizmo.ShowGrid;
+        if (Gui.FieldCheckbox("Grid", ref grid))
+        {
+            gizmo.ShowGrid = grid;
+        }
+
         bool helpers = gizmo.ShowHelpers;
-        if (Gui.FieldCheckbox("Helpers", ref helpers))
+        if (Gui.FieldCheckbox("Icons and outlines", ref helpers))
         {
             gizmo.ShowHelpers = helpers;
         }
@@ -147,32 +206,19 @@ public sealed unsafe partial class PreferencesWindow(EditorPreferences preferenc
         {
             gizmo.PreferGameCamera = gameCamera;
         }
-
-        Gui.SeparatorText("Interface");
-        float uiScale = (float)preferences.UiScale;
-        if (Gui.DragFloat(Gui.Field("Scale"), ref uiScale, 0.01f, 0.5f, 3f, "%.2f"))
-        {
-            preferences.UiScale = uiScale;
-        }
-
-        DrawAppearance();
-
-        Ui.Spacing();
-        if (IconUi.Button(Icons, IconId.Undo, "Reset to defaults"))
-        {
-            preferences.ResetValues();
-            preferences.ApplyTo(gizmo);
-        }
     }
 
     private void DrawKeys()
     {
+        float resetW = IconUi.ButtonWidth(Icons, IconId.Undo, "Reset all");
+        float searchW = MathF.Max(Gui.Scaled(120f), Gui.Available.X - resetW - Gui.Scaled(12f));
+        _ = EditorUi.SearchField(Icons, "##key_filter", ref _keyFilter, searchW, "Filter");
+        Gui.SameLine(Gui.Scaled(8f));
         if (IconUi.Button(Icons, IconId.Undo, "Reset all"))
         {
             _editor.ResetAll();
         }
 
-        Gui.SameLine();
         Ui.Text(_editor.Capturing is { } waiting
             ? $"Press the new shortcut for {keymap.Action(waiting).Label}. Escape gives up."
             : "Click Rebind, then press the new shortcut.");
@@ -193,8 +239,16 @@ public sealed unsafe partial class PreferencesWindow(EditorPreferences preferenc
         Column("##buttons", ImGuiTableColumnFlags.WidthFixed, 0f);
         ImGui.TableHeadersRow();
         ImGui.PushTextWrapPos(0f);
+        string keyFilter = _keyFilter.Trim();
         foreach (BindingRow row in _editor.Rows())
         {
+            if (keyFilter.Length > 0
+                && !row.Action.Label.Contains(keyFilter, StringComparison.OrdinalIgnoreCase)
+                && !row.Action.Id.Contains(keyFilter, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             Gui.PushId(row.Action.Id);
             Ui.Row();
             ImGui.TableNextColumn();

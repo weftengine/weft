@@ -102,10 +102,10 @@ internal static unsafe class GraphTrialView
 
         Gui.PushId("action");
         ImGui.SameLine(0f, gap);
-        if (IconUi.IconButton(ctx.Icons, IconId.FileAnimationGraph, "pick_asset", "Pick a clip of another file"))
+        if (IconUi.IconButton(ctx.Icons, IconId.Animation, "pick_asset", "Pick a clip of another file"))
         {
             picker.Open();
-            Gui.OpenPopup("pick");
+            Gui.OpenMenu("pick");
         }
 
         trial.ActionClip = ImGuiInspectorUi.DrawPicker(picker) ?? picked ?? trial.ActionClip;

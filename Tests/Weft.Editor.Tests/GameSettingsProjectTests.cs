@@ -251,7 +251,7 @@ public sealed class GameSettingsProjectTests
         Assert.Equal("icon.png", ui.Single("asset", "Icon").Text);
         Assert.Equal(["Game", "Engine", "Names of an export", "Steam", "Start and icon", "Window", "Import defaults"], ui.Headings);
         Assert.Contains(ui.Tooltips, t => t.Contains("major.minor.patch", StringComparison.Ordinal));
-        Assert.Contains("  default: SpaceTruckers", ui.Texts);                      // the greyed default of an empty executable
+        Assert.Contains("Executable: SpaceTruckers", ui.Hints);                   // the greyed default of an empty executable
         Assert.Contains(ui.Texts, t => t.Contains("any engine", StringComparison.Ordinal));
         Assert.Empty(ui.Errors);
         Assert.True(ui.Single("button", "Apply").Disabled);                           // nothing to apply yet

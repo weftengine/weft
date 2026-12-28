@@ -51,6 +51,8 @@ Every shortcut is a row of one table, the keymap, and can be changed in **Edit >
 | Paste | Ctrl+V | Anywhere |
 | Paste as child | Ctrl+Shift+V | Anywhere |
 | Duplicate | Ctrl+D | Anywhere |
+| Search entities, assets and commands | Ctrl+K | Anywhere |
+| The viewport alone, or all the panels | F11 | Anywhere |
 | Delete | Delete | Hierarchy focused |
 | Rename | F2 | Hierarchy focused |
 | Move the selection up among its siblings | Alt+Up | Hierarchy focused |

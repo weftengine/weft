@@ -503,11 +503,11 @@ public sealed class ParticleEditorTests
         var unselected = new DebugDraw();
         var unselectedBare = new DebugDraw();
         rig.Select(e);
-        EditorHelpers.Draw(rig.World, rig.Project.Session.Models, noShapes, rig.Project.Selected, default);
-        EditorHelpers.Draw(rig.World, rig.Project.Session.Models, shapes, rig.Project.Selected, default, rig.Project.Session.Effects);
+        EditorHelpers.Draw(rig.World, rig.Project.Session.Models, noShapes, rig.Project.Selected);
+        EditorHelpers.Draw(rig.World, rig.Project.Session.Models, shapes, rig.Project.Selected, rig.Project.Session.Effects);
         rig.Select();
-        EditorHelpers.Draw(rig.World, rig.Project.Session.Models, unselected, rig.Project.Selected, default, rig.Project.Session.Effects);
-        EditorHelpers.Draw(rig.World, rig.Project.Session.Models, unselectedBare, rig.Project.Selected, default);
+        EditorHelpers.Draw(rig.World, rig.Project.Session.Models, unselected, rig.Project.Selected, rig.Project.Session.Effects);
+        EditorHelpers.Draw(rig.World, rig.Project.Session.Models, unselectedBare, rig.Project.Selected);
 
         Assert.Equal(noShapes.LineCount + 12 + 3, shapes.LineCount);          // the box of the first emitter and the point of the second
         Assert.Equal(unselectedBare.LineCount, unselected.LineCount);         // nothing selected: nothing of the shapes

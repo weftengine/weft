@@ -71,10 +71,15 @@ public sealed unsafe class AssetInspectorPanel
             DrawPreview(ctx, path, row);
             if (!_materialModel.Shader.IsEmpty && _materialModel.Shader.HasPath && AssetFormats.VisualShader.Matches(_materialModel.Shader.Path))
             {
-                if (Gui.Button("Edit Visual Shader"))
+                EditorTheme.PushAccentButton();
+                bool btnBold = EditorFonts.PushBold();
+                if (IconUi.Button(ctx.Icons, IconId.OpenExternal, "Edit Visual Shader", new Vector2(-1f, Gui.Scaled(28f))))
                 {
                     ctx.OpenMaterialGraph?.Invoke(_materialModel.Shader.Path);
                 }
+
+                EditorFonts.Pop(btnBold);
+                EditorTheme.PopAccentButton();
             }
 
             Ui.Separator();
@@ -101,12 +106,16 @@ public sealed unsafe class AssetInspectorPanel
         if (AssetFormats.VisualShader.Matches(path))
         {
             ImGui.PushTextWrapPos(0f);
-            Ui.Text("Visual shader (.vshd).");
-            if (Gui.Button("Open in Visual Shader Editor"))
+            Ui.TextColored(EditorTheme.TextMutedColor.ToVector4(), "Visual shader (.vshd).");
+            EditorTheme.PushAccentButton();
+            bool btnBold = EditorFonts.PushBold();
+            if (IconUi.Button(ctx.Icons, IconId.OpenExternal, "Open in Visual Shader Editor", new Vector2(-1f, Gui.Scaled(28f))))
             {
                 ctx.OpenMaterialGraph?.Invoke(path);
             }
 
+            EditorFonts.Pop(btnBold);
+            EditorTheme.PopAccentButton();
             ImGui.PopTextWrapPos();
             return;
         }
@@ -114,12 +123,16 @@ public sealed unsafe class AssetInspectorPanel
         if (AssetFormats.AnimationGraph.Matches(path))
         {
             ImGui.PushTextWrapPos(0f);
-            Ui.Text("Animation graph (.wagh).");
-            if (Gui.Button("Open in Animation Graph Editor"))
+            Ui.TextColored(EditorTheme.TextMutedColor.ToVector4(), "Animation graph (.wagh).");
+            EditorTheme.PushAccentButton();
+            bool btnBold = EditorFonts.PushBold();
+            if (IconUi.Button(ctx.Icons, IconId.OpenExternal, "Open in Animation Graph Editor", new Vector2(-1f, Gui.Scaled(28f))))
             {
                 ctx.OpenAnimationGraph?.Invoke(path);
             }
 
+            EditorFonts.Pop(btnBold);
+            EditorTheme.PopAccentButton();
             ImGui.PopTextWrapPos();
             return;
         }
@@ -127,12 +140,16 @@ public sealed unsafe class AssetInspectorPanel
         if (AssetFormats.Skeleton.Matches(path))
         {
             ImGui.PushTextWrapPos(0f);
-            Ui.Text("Skeleton (.wskl): the joints that models have in common, with their sockets and masks.");
-            if (Gui.Button("Open in Skeleton Editor"))
+            Ui.TextColored(EditorTheme.TextMutedColor.ToVector4(), "Skeleton (.wskl): the joints that models have in common, with their sockets and masks.");
+            EditorTheme.PushAccentButton();
+            bool btnBold = EditorFonts.PushBold();
+            if (IconUi.Button(ctx.Icons, IconId.OpenExternal, "Open in Skeleton Editor", new Vector2(-1f, Gui.Scaled(28f))))
             {
                 ctx.OpenSkeleton?.Invoke(path);
             }
 
+            EditorFonts.Pop(btnBold);
+            EditorTheme.PopAccentButton();
             ImGui.PopTextWrapPos();
             return;
         }
@@ -173,19 +190,24 @@ public sealed unsafe class AssetInspectorPanel
 
     private static void DrawHeader(EditorContext ctx, string path, BrowserEntry? row)
     {
-        float points = IconUi.TextPoints * 2f;
+        float points = MathF.Round(IconUi.TextPoints * 2.2f);
         Vector2 at = Gui.CursorScreen;
         ThumbnailPicture icon = AssetThumbnails.IconFor(row?.Icon ?? BrowserIcon.Folder, ctx.Icons, points, IconUi.Density);
         if (icon.IsIcon)
         {
-            ImGui.ImDrawListAddImage(ImGui.GetWindowDrawList(), new ImTextureRef { TexID = icon.Texture }, Gui.V(at), Gui.V(at + new Vector2(points, points)), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 }, 0xFFFFFFFF);
-            ImGui.Dummy(Gui.V(new Vector2(points + 4f, points)));
-            ImGui.SameLine(0f, 4f);
+            ImGui.ImDrawListAddImage(ImGui.GetWindowDrawList(), new ImTextureRef { TexID = icon.Texture }, Gui.V(at), Gui.V(at + new Vector2(points, points)), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 }, IconUi.TintOf(IconCatalog.ForKind(row?.Icon ?? BrowserIcon.Folder)));
+            ImGui.Dummy(new ImVec2 { X = points, Y = points });
+            Gui.SameLine(Gui.Scaled(8f));
         }
 
         ImGui.BeginGroup();
+        bool bold = EditorFonts.PushBold();
         Ui.Text(row?.Name ?? VfsPath.FileName(path));
-        Ui.Text((row is { IsFolder: true } ? "Folder" : AssetFormats.Find(path)?.Label ?? "File") + "  " + path);
+        EditorFonts.Pop(bold);
+        string kind = row is { IsFolder: true } ? "Folder" : AssetFormats.Find(path)?.Label ?? "File";
+        string line = $"{kind}, {path}";
+        EditorUi.Muted(IconUi.TextWidth(line) > Gui.Available.X ? LabelLayout.Wrap(line, MathF.Max(1f, Gui.Available.X), 1, IconUi.TextWidth)[0] : line);
+        Gui.Tooltip(path);
         ImGui.EndGroup();
     }
 

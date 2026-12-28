@@ -66,6 +66,30 @@ public sealed class AssetBrowserNavigationTests
     }
 
     [Fact]
+    public void AFileOfAnotherFolderIsShownAndOpensWhateverTheBrowserIsNarrowedTo()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/models/body.wskl", "<skeleton/>");
+        rig.Write("game/models/car.txt", "x");
+        AssetBrowserModel browser = rig.Project.Browser;
+        string opened = "";
+        var handlers = new OpenHandlers { OpenSkeleton = path => opened = path };
+        Assert.Equal(OpenOutcome.Nothing, browser.Open("res://models/body.wskl", handlers));     // not in the folder shown
+
+        Assert.True(browser.Reveal("res://models/body.wskl"));
+        Assert.Equal("res://models", browser.Folder);
+        Assert.Equal(OpenOutcome.OpenedSkeleton, browser.Open("res://models/body.wskl", handlers));
+        Assert.Equal("res://models/body.wskl", opened);
+
+        browser.Filter = "car";
+        browser.Kind = BrowserKind.Textures;
+        Assert.True(browser.Reveal("res://models/body.wskl"));
+        Assert.Equal("", browser.Filter);
+        Assert.Null(browser.Kind);
+        Assert.Equal(["res://models/body.wskl"], browser.Selected);
+    }
+
+    [Fact]
     public void ANewFileIsMadeAtOnceSelectedAndOpenForRenaming()
     {
         using var rig = new ProjectRig();
@@ -226,15 +250,5 @@ public sealed class AssetBrowserNavigationTests
         // A column narrower than a letter still gives each line a letter.
         Assert.All(LabelLayout.Wrap("abc", 0.5f, 3, Width), l => Assert.NotEmpty(l));
         Assert.Empty(LabelLayout.Wrap("   ", 10, 2, Width));
-    }
-
-    [Fact]
-    public void TheColourOfAKindIsReadFromItsIcon()
-    {
-        uint scene = IconCatalog.TintOf(IconId.FileScene);
-        Assert.Equal(0xFFu, scene >> 24);
-        uint r = scene & 0xFF, g = (scene >> 8) & 0xFF, b = (scene >> 16) & 0xFF;
-        Assert.True(Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b)) > 20, "a scene's colour is not grey");
-        Assert.Equal(scene, IconCatalog.TintOf(IconId.FileScene));   // cached
     }
 }
