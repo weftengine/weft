@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -12,6 +13,7 @@ using Weft.Content.Graphs;
 using Weft.Content.Import;
 using Weft.Content.Models;
 using Weft.Core.Assets;
+using Weft.Core.Logging;
 using Weft.Ecs;
 using Weft.Graphics;
 using Weft.Graphics.Tests;
@@ -171,7 +173,7 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
             WriteModel("actor", Skeleton());
             Files.Mount("res://", new DirectorySource(Folder));
             Models = new ModelLibrary(Files, new ContentLoader(Files));
-            Animation = new AnimationSystem(World, Models, Files);
+            Animation = new AnimationSystem(World, Models);
         }
 
         public string Folder { get; }
@@ -250,15 +252,15 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
 
         // A file that does not compile changes nothing; one that does is played at once, with the parameters and the root motion as they were.
         stage.WriteGraph("actor", Machine(TestGraphs.State("Run", "")));
-        Assert.False(stage.Animation.ReloadGraph("res://actor.wagh"));
+        Assert.False(stage.Models.AnimationGraphs.Reload("res://actor.wagh"));
         stage.Animation.Update(Step);
         Assert.Equal(0.8f, stage.Animation.RootMotionDelta(actor).X, 3);
         stage.WriteGraph("actor", Machine(TestGraphs.State("Run", "Run")));
-        Assert.True(stage.Animation.ReloadGraph("res://actor.wagh"));
+        Assert.True(stage.Models.AnimationGraphs.Reload("res://actor.wagh"));
         stage.Animation.Update(Step);
         Assert.Equal(4f, stage.Animation.RootMotionDelta(actor).X, 3);
         Assert.Equal(3f, stage.Animation.GetParam(actor, "speed"));
-        Assert.False(stage.Animation.ReloadGraph("res://other.wagh"));
+        Assert.False(stage.Models.AnimationGraphs.Reload("res://other.wagh"));
     }
 
     [Fact]
@@ -272,17 +274,17 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
         stage.Animation.SetRootMotion(actor, true);
         Assert.False(stage.Animation.SetGraph(actor, "res://actor.wagh"));
         stage.WriteGraph("legs", Machine(TestGraphs.State("Walk", "Walk")));
-        Assert.True(stage.Animation.ReloadGraph("res://legs.wagh"));
+        Assert.True(stage.Models.AnimationGraphs.Reload("res://legs.wagh"));
         stage.Animation.SetParam(actor, "speed", 3f);
         stage.Animation.Update(0.1f);
         Assert.Equal(0.2f, stage.Animation.RootMotionDelta(actor).X, 3);
 
         stage.WriteGraph("legs", Machine(TestGraphs.State("Run", "")));             // which is wrong: the old one stays, and is replaced once it is right
-        Assert.False(stage.Animation.ReloadGraph("res://legs.wagh"));
+        Assert.False(stage.Models.AnimationGraphs.Reload("res://legs.wagh"));
         stage.Animation.Update(0.1f);
         Assert.Equal(0.2f, stage.Animation.RootMotionDelta(actor).X, 3);
         stage.WriteGraph("legs", Machine(TestGraphs.State("Run", "Run")));
-        Assert.True(stage.Animation.ReloadGraph("res://legs.wagh"));
+        Assert.True(stage.Models.AnimationGraphs.Reload("res://legs.wagh"));
         stage.Animation.Update(0.1f);
         Assert.Equal(1f, stage.Animation.RootMotionDelta(actor).X, 3);
         Assert.Equal(3f, stage.Animation.GetParam(actor, "speed"));
@@ -296,9 +298,124 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
         stage.WriteGraph("actor", Machine(TestGraphs.State("Run", "")));
         Assert.False(stage.Animation.SetGraph(actor, "res://actor.wagh"));
         stage.WriteGraph("actor", Machine(TestGraphs.State("Run", "Run")));
-        Assert.True(stage.Animation.ReloadGraph("res://actor.wagh"));
+        Assert.True(stage.Models.AnimationGraphs.Reload("res://actor.wagh"));
         stage.Animation.Update(0.5f);
         Assert.Equal(5f, stage.At(actor, 0).X, 3);
+    }
+
+    private static readonly string s_jumper = (TestGraphs.Of(
+        TestGraphs.Machine(
+            [TestGraphs.State("Idle", "Idle"), TestGraphs.State("Walk", "Walk"), TestGraphs.State("Jump", "Raised", loop: false)],
+            TestGraphs.Goes("Idle", "Walk", "walks", TransitionCompare.Equal, "true", 0f),
+            TestGraphs.Goes("Walk", "Jump", "jump", TransitionCompare.Equal, "true", 0.5f),
+            new GraphTransition("Jump", "Idle") { Exit = 1f })) with
+    {
+        Parameters = [new("walks", GraphParameterType.Boolean), new("jump", GraphParameterType.Trigger), new("lives", GraphParameterType.Integer, "3")],
+    }).ToXml();
+
+    [Fact]
+    public void ScriptsSetFlagsAndTriggersAndAskForTheState()
+    {
+        using var stage = new Stage();
+        stage.WriteGraph("actor", s_jumper);
+        Entity actor = stage.Spawn();
+        AnimationSystem animation = stage.Animation;
+        Assert.False(animation.SetFlag(actor, "walks", true));            // no graph yet
+        Assert.Equal("", animation.State(actor));
+        Assert.True(animation.SetGraph(actor, "res://actor.wagh"));
+        Assert.Equal("", animation.State(actor));                         // before its first frame
+        Assert.True(animation.SetTrigger(actor, "jump"));
+        Assert.True(animation.GetFlag(actor, "jump"));
+        Assert.True(animation.ResetTrigger(actor, "jump"));
+        Assert.False(animation.GetFlag(actor, "jump"));
+        animation.Update(0.1f);
+        Assert.Equal("Idle", animation.State(actor));
+
+        Assert.True(animation.SetFlag(actor, "walks", true));
+        animation.Update(0.1f);
+        Assert.Equal(("Walk", "Walk", ""), (animation.State(actor), animation.State(actor, "m"), animation.State(actor, "other")));
+        animation.Update(0.1f);
+        Assert.Equal("Walk", animation.State(actor));                     // the trigger that was taken back does nothing
+        Assert.True(animation.SetTrigger(actor, "jump"));
+        animation.Update(0.1f);
+        Assert.Equal("Jump", animation.State(actor));                     // while it fades to it
+        Assert.False(animation.GetFlag(actor, "jump"));
+
+        Assert.Equal(3f, animation.GetParam(actor, "lives"));
+        Assert.True(animation.SetParam(actor, "lives", 1.7f));
+        Assert.Equal(2f, animation.GetParam(actor, "lives"));
+    }
+
+    /// <summary>The messages that name something: the log is everybody's.</summary>
+    private sealed class LogOf(string name) : ILogSink
+    {
+        public ConcurrentQueue<string> Messages { get; } = new();
+
+        public void Write(in LogEntry entry)
+        {
+            if (entry.Message.Contains(name, StringComparison.Ordinal))
+            {
+                Messages.Enqueue(entry.Message);
+            }
+        }
+    }
+
+    [Fact]
+    public void AParameterThatTheGraphDoesNotHaveIsLoggedOnce()
+    {
+        using var stage = new Stage();
+        string name = $"g{Guid.NewGuid():N}";
+        stage.WriteGraph(name, s_jumper);
+        Entity actor = stage.Spawn(), other = stage.Spawn();
+        var log = new LogOf(name);
+        Log.AddSink(log);
+        try
+        {
+            Assert.True(stage.Animation.SetGraph(actor, $"res://{name}.wagh"));
+            Assert.True(stage.Animation.SetGraph(other, $"res://{name}.wagh"));
+            for (int i = 0; i < 3; i++)
+            {
+                Assert.False(stage.Animation.SetFlag(actor, "walk", true));
+                Assert.False(stage.Animation.SetFlag(other, "walk", true));
+                Assert.True(stage.Animation.SetTrigger(actor, "walks"));
+            }
+        }
+        finally
+        {
+            Log.RemoveSink(log);
+        }
+
+        Assert.Equal(
+            [
+                $"The animation graph res://{name}.wagh has no parameter 'walk', which a script sets: it has 'walks', 'jump', 'lives'.",
+                $"The animation graph res://{name}.wagh has a parameter 'walks' that is no trigger, which a script sets as one: it stays set.",
+            ],
+            log.Messages);
+    }
+
+    [Fact]
+    public void TheGraphOfTheAnimatorIsPlayedAndReplacedWithIt()
+    {
+        using var stage = new Stage();
+        stage.WriteGraph("walk", Machine(TestGraphs.State("Walk", "Walk")));
+        stage.WriteGraph("run", Machine(TestGraphs.State("Run", "Run")));
+        Entity actor = stage.Spawn();
+        stage.World.Set(actor, Animator.Play() with { Graph = stage.Animation.LoadGraph("res://walk.wagh") });
+        stage.Animation.Update(0.5f);
+        Assert.Equal(1f, stage.At(actor, 0).X, 3);
+        stage.World.Set(actor, Animator.Play() with { Graph = stage.Animation.LoadGraph("res://run.wagh") });
+        stage.Animation.Update(0.5f);
+        Assert.Equal(("Run", 5f), (stage.Animation.State(actor), MathF.Round(stage.At(actor, 0).X, 3)));
+        Assert.True(stage.Animation.SetGraph(actor, "res://run.wagh"));   // again: from its start
+        stage.Animation.Update(0.25f);
+        Assert.Equal(2.5f, stage.At(actor, 0).X, 3);
+        stage.World.Set(actor, Animator.Play(1));
+        stage.Animation.Update(0.5f);
+        Assert.Equal(("", 1f), (stage.Animation.State(actor), MathF.Round(stage.At(actor, 0).X, 3)));
+        Assert.Throws<FileNotFoundException>(() => stage.Animation.LoadGraph("res://none.wagh"));
+        Assert.False(stage.Animation.SetGraph(actor, "res://none.wagh"));
+        stage.WriteGraph("none", Machine(TestGraphs.State("Walk", "Walk")));
+        Assert.True(stage.Animation.SetGraph(actor, "res://none.wagh"));  // now that it is there
     }
 
     [Fact]
@@ -401,6 +518,39 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
         stage.Animation.Update(0.25f);
         Assert.Equal(0.5f, stage.At(actor, 0).X, 3);
         Assert.Equal(1, reads);
+    }
+
+    [Fact]
+    public void WhatIsSaidBeforeTheModelIsReadIsKept()
+    {
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
+        using var stage = new Stage();
+        stage.Models.Attach(renderer, new TextureCaps(Device.SupportsBc, Device.SupportsAstc));
+        using var release = new ManualResetEventSlim();
+        stage.Models.WorkerHook = _ => Assert.True(release.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        stage.WriteGraph("actor", s_walkThenRun);
+        Entity byScript = stage.Spawn(), byScene = stage.Spawn();
+        Assert.True(stage.Animation.SetGraph(byScript, "res://actor.wagh"));
+        stage.World.Set(byScene, Animator.Play() with { Graph = stage.Animation.LoadGraph("res://actor.wagh") });
+        foreach (Entity actor in new[] { byScript, byScene })
+        {
+            Assert.True(stage.Animation.SetParam(actor, "speed", 1f));
+            stage.Animation.SetRootMotion(actor, true, "Hips");
+        }
+
+        stage.Animation.Update(0.25f);
+        Assert.True(stage.Animation.GetSkinMatrices(byScript).IsEmpty);
+        release.Set();
+        Assert.True(stage.Models.WaitForLoads(TimeSpan.FromSeconds(30)));
+        stage.Models.BeginFrame(null);
+        stage.Animation.Update(0.1f);
+        stage.Animation.Update(1f);
+        foreach (Entity actor in new[] { byScript, byScene })
+        {
+            Assert.Equal(("Run", 1f), (stage.Animation.State(actor), stage.Animation.GetParam(actor, "speed")));
+            Assert.True(stage.Animation.RootMotionDelta(actor).X > 5f);
+            Assert.Equal(0f, stage.At(actor, 0).X, 3);
+        }
     }
 
     [Fact]

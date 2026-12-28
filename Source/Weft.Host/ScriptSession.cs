@@ -101,6 +101,7 @@ public sealed partial class ScriptSession : IDisposable
         world.Assets = assets;
         world.RegisterAssetType("model", id => models.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? models.Load(path) : 0);
         world.RegisterAssetType("animation", id => models.Animations.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? models.Animations.Load(path) : 0);
+        world.RegisterAssetType("animationgraph", id => models.AnimationGraphs.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? models.AnimationGraphs.Load(path) : 0);
         world.RegisterAssetType("joint", id => models.Joints.NameOf(id) is { } name && AssetRef.TryParse("#" + name, out AssetRef named) ? named : null, reference => reference.HasPath && reference.Path[0] == '#' ? models.Joints.IdOf(reference.Path[1..]) : 0);
         world.RegisterAssetType("material", id => materials.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? materials.Load(path) : 0);
         world.RegisterAssetType("environment", id => environments.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? environments.Load(path) : 0);
@@ -373,9 +374,9 @@ public sealed partial class ScriptSession : IDisposable
     public AnimationSystem Animation { get; }
 
     /// <summary>Makes the animation system scripts see as <c>animation</c> (the engine owns it: it lives until the session ends).</summary>
-    private static AnimationSystem InstallAnimation(LuauVm vm, World world, ModelLibrary models, VirtualFileSystem files)
+    private static AnimationSystem InstallAnimation(LuauVm vm, World world, ModelLibrary models)
     {
-        var animation = new AnimationSystem(world, models, files);
+        var animation = new AnimationSystem(world, models);
         animation.Adopt();
         vm.SetGlobal("animation", animation);
         return animation;
@@ -763,7 +764,7 @@ public sealed partial class ScriptSession : IDisposable
             ModelLibrary models = parts.Models = InstallModels(vm, nothing, nothingContent);
             EnvironmentLibrary environments = parts.Environments = InstallEnvironments(vm, nothing, nothingContent);
             MaterialLibrary materials = parts.Materials = InstallMaterials(vm, nothing, nothingContent);
-            AnimationSystem animation = parts.Animation = InstallAnimation(vm, world, models, nothing);
+            AnimationSystem animation = parts.Animation = InstallAnimation(vm, world, models);
             EffectLibrary effects = parts.Effects = InstallEffects(vm, nothing, nothingContent);
             TerrainLibrary terrain = parts.Terrain = InstallTerrain(vm, world, nothing, nothingContent);
             ParticleSystem particles = parts.Particles = InstallParticles(world, effects);
@@ -965,7 +966,7 @@ public sealed partial class ScriptSession : IDisposable
             ModelLibrary models = parts.Models = InstallModels(vm, files, content);
             EnvironmentLibrary environments = parts.Environments = InstallEnvironments(vm, files, content);
             MaterialLibrary materials = parts.Materials = InstallMaterials(vm, files, content);
-            AnimationSystem animation = parts.Animation = InstallAnimation(vm, world, models, files);
+            AnimationSystem animation = parts.Animation = InstallAnimation(vm, world, models);
             EffectLibrary effects = parts.Effects = InstallEffects(vm, files, content);
             TerrainLibrary terrain = parts.Terrain = InstallTerrain(vm, world, files, content);
             ParticleSystem particles = parts.Particles = InstallParticles(world, effects);
@@ -1112,7 +1113,7 @@ public sealed partial class ScriptSession : IDisposable
                             Log.Info("HotReload", $"skeleton {changed} reloaded");
                         }
 
-                        if (animation.ReloadGraph(changed))
+                        if (models.AnimationGraphs.Reload(changed))
                         {
                             Log.Info("HotReload", $"animation graph {changed} reloaded");
                         }

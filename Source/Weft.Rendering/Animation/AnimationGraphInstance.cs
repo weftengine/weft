@@ -27,6 +27,7 @@ public sealed class AnimationGraphInstance
     private Dictionary<string, float>? _undeclared; // what scripts set and the graph has not: it may once it is edited and read again
     private readonly Node[] _nodes;
     private readonly int _source;
+    private readonly int _nearest;
     private readonly List<AnimationPose> _spare = [];
     private int _spareUsed;
     private uint _frame;
@@ -144,6 +145,7 @@ public sealed class AnimationGraphInstance
         _usedTriggers = new bool[_values.Length];
         _nodes = [.. graph.Nodes.Select(Make)];
         _source = graph.Nodes[graph.OutputNodeIndex].InputNodeIndices[0];
+        _nearest = NearestMachine(graph, _source, new bool[graph.Nodes.Count]);
         if (library is not null)
         {
             foreach (Play play in Plays())
@@ -270,6 +272,48 @@ public sealed class AnimationGraphInstance
     /// <summary>The value of a parameter, 0 or 1 for no or yes. For one that the graph has not it is what it was set to, and <c>0</c> when it was not set.</summary>
     public float GetParam(string name) =>
         string.IsNullOrEmpty(name) ? 0f : _graph.FindParameter(name) is >= 0 and var index ? _values[index] : _undeclared?.GetValueOrDefault(name) ?? 0f;
+
+    /// <summary>
+    /// The name of the state that a state machine is in, or goes to: the machine nearest the output for an empty <paramref name="machine"/>, else the one whose node has that path (<see cref="CompiledAnimNode.Id"/>). Empty before the
+    /// first frame, and when there is no such machine.
+    /// </summary>
+    public string StateOf(string machine = "")
+    {
+        int index = _nearest;
+        if (!string.IsNullOrEmpty(machine))
+        {
+            for (index = _graph.Nodes.Count - 1; index >= 0 && _graph.Nodes[index].Id != machine; index--)
+            {
+            }
+        }
+
+        return index >= 0 && _nodes[index].Machine is { Active: >= 0 and var active } found ? found.States[active].Def.Name : "";
+    }
+
+    // The first state machine from the output down, through what a blend begins with before what it adds.
+    private static int NearestMachine(CompiledAnimationGraph graph, int index, bool[] seen)
+    {
+        if (index < 0 || seen[index])
+        {
+            return -1;
+        }
+
+        seen[index] = true;
+        if (graph.Nodes[index].Type == AnimationGraphRegistry.Machine)
+        {
+            return index;
+        }
+
+        foreach (int input in graph.Nodes[index].InputNodeIndices)
+        {
+            if (NearestMachine(graph, input, seen) is >= 0 and var found)
+            {
+                return found;
+            }
+        }
+
+        return -1;
+    }
 
     /// <summary>Evaluates the animation graph for <paramref name="deltaSeconds"/> into <paramref name="output"/>.</summary>
     public void Evaluate(

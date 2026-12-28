@@ -143,6 +143,13 @@ public struct Animator
     [Property(Category = "Animation", Asset = "animation")]
     public uint Animation;
 
+    /// <summary>
+    /// The animation graph (<c>.wagh</c>) that plays the clips, by its id in the <see cref="Animation.AnimationGraphLibrary"/> (scripts get one from <c>animation:load_graph</c>, or name the file to <c>animation:set_graph</c>); 0 for
+    /// none. While there is one, the other fields are not used.
+    /// </summary>
+    [Property(Category = "Animation", Asset = "animationgraph")]
+    public uint Graph;
+
     /// <summary>Zero-based index of the active clip in the model's <see cref="GpuModel.Animations"/>, or <c>-1</c> for none. Not used while <see cref="Animation"/> names one.</summary>
     [Property(Min = -1, Category = "Animation")]
     public int Clip;

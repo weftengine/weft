@@ -40,7 +40,7 @@ public sealed class AnimationLibraryTests : IDisposable, ILogSink
         _files.Mount("res://", new DirectorySource(_folder, writable: true));
         _content = new ContentLoader(_files);
         _models = new ModelLibrary(_files, _content);
-        _animation = new AnimationSystem(_world, _models, _files);
+        _animation = new AnimationSystem(_world, _models);
         Log.AddSink(this);
     }
 

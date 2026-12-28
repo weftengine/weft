@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Text;
+using Weft.Content.Animation;
 using Weft.Content.Graphs;
 using Weft.Content.Tests;
 using Weft.Core.Assets;
@@ -102,6 +103,25 @@ public sealed class AnimationClipFieldTests : IDisposable
         Assert.Equal("An animation clip goes on an entity with a Model renderer.", error);
         Assert.False(_rig.Editor.SetAnimation([fresh], "res://anims/none.gltf#Walk", out error));
         Assert.Contains("could not be used", error);
+    }
+
+    [Fact]
+    public void AnAnimationGraphDroppedOnACharacterGoesOnItsAnimatorAndAClipTakesItsPlace()
+    {
+        World world = _rig.World;
+        _rig.Write("game/hero.wagh", AnimationGraphRegistry.CreateDefaultGraph(AssetUid.New()).ToXml());
+        Entity hero = world.CreateEntity("hero");
+        world.Set(hero, new ModelRenderer { Model = _rig.Project.Session.Models.Load("res://anims/statue.gltf") });
+        _rig.ForgetHistory();
+        Assert.True(_rig.Editor.SetAnimation([hero], "res://hero.wagh", out string? error), error);
+        Assert.Equal("res://hero.wagh", _rig.Project.Session.Models.AnimationGraphs.PathOf(world.Get<Animator>(hero).Graph));
+        Assert.Contains("Graph=\"res://hero.wagh", world.SaveScene(), StringComparison.Ordinal);
+
+        Assert.True(_rig.Editor.SetAnimation([hero], "res://anims/walk.gltf#Walk", out error), error);
+        Assert.Equal((0u, "res://anims/walk.gltf#Walk"), (world.Get<Animator>(hero).Graph, ClipOf(hero)));
+        Assert.Equal(["Animate with hero.wagh", "Animate with walk.gltf#Walk"], _rig.Project.History.Steps);
+        Assert.False(_rig.Editor.SetAnimation([world.CreateEntity("light")], "res://hero.wagh", out error));
+        Assert.Equal("An animation graph goes on an entity with a Model renderer.", error);
     }
 
     [Fact]

@@ -441,7 +441,7 @@ public sealed unsafe class ViewportPanel
             {
                 ctx.Project.CreateModel(path, Place(ctx, renderer, Gui.Mouse - min, size));
             }
-            else if (AssetPart.TrySplit(path, out _, out _))
+            else if (AssetPart.TrySplit(path, out _, out _) || AssetFormats.AnimationGraph.Matches(path))
             {
                 EditorProject project = ctx.Project;
                 if (Picking.PickPart(project.World, Picking.RayThrough(renderer.Camera, Gui.Mouse - min, size), project.Session.Models.PartsOf) is { } part

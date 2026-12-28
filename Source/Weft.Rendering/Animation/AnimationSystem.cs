@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Weft.Content;
 using Weft.Content.Animation;
 using Weft.Content.FileSystem;
 using Weft.Content.Graphs;
@@ -21,10 +22,8 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
 {
     private readonly World _world;
     private readonly ModelLibrary _models;
-    private readonly VirtualFileSystem? _files;
     private readonly Query<Animator, ModelRenderer> _animators;
     private readonly Dictionary<ulong, EntityAnimState> _states = [];
-    private readonly Dictionary<string, AnimationGraphCompileResult> _graphCache = new(StringComparer.Ordinal); // those with something wrong too, without a graph
     private readonly List<ulong> _staleKeys = [];
     private readonly EachAction<Animator, ModelRenderer> _updateEntity;
     private readonly AttachmentSystem _attachments;
@@ -57,7 +56,10 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         public float BlendElapsed;
         public float BlendDuration;
         public AnimationGraphInstance? GraphInstance;
-        public string? GraphPath;
+
+        /// <summary>The graph that <see cref="GraphInstance"/> is of (<see cref="Animator.Graph"/>), and its <see cref="AnimationGraphLibrary.VersionOf"/>.</summary>
+        public uint Graph;
+        public int GraphVersion;
         public bool RootMotion;
         public string RootJoint = string.Empty;
         public readonly Action<string> OnEvent;
@@ -145,13 +147,12 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     }
 
     /// <summary>Creates an animation system operating on <paramref name="world"/> and <paramref name="models"/>.</summary>
-    public AnimationSystem(World world, ModelLibrary models, VirtualFileSystem? files = null)
+    public AnimationSystem(World world, ModelLibrary models)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(models);
         _world = world;
         _models = models;
-        _files = files;
         _animators = world.Query<Animator, ModelRenderer>();
         _updateEntity = UpdateEntity;
         _attachments = new AttachmentSystem(world, models, this);
@@ -186,6 +187,9 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         _attachments.Update();
     }
 
+    // What an entity has whose model has not been read yet: what scripts say about its animation is kept in its state until then.
+    private static readonly SkinData s_unread = new("", []);
+
     private EntityAnimState NewState(Entity entity, SkinData skin)
     {
         var state = new EntityAnimState(skin, name => EventFired.Emit(entity, name));
@@ -213,6 +217,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         state.LastTick = _tick;
         state.Use(skin);
         IReadOnlyList<AnimationClipData> clips = animData.Animations;
+        Follow(state, animator.Graph);
 
         if (state.GraphInstance is { } graph)
         {
@@ -493,120 +498,165 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     }
 
     /// <summary>
-    /// Assigns an animation graph (<c>.wagh</c>) to <paramref name="entity"/>, whose clips it plays from now on, and those of other files that it names (<c>res://anims/walk.glb#Walk</c>): it starts when they have been read. Returns false if the entity has no skinned model or the graph does not load; what is wrong with the graph is in
-    /// the log, and with hot reload the entity gets it when the file is right.
+    /// Assigns an animation graph (<c>.wagh</c>) to <paramref name="entity"/>, whose clips it plays from now on, and those of other files that it names (<c>res://anims/walk.glb#Walk</c>): it starts when they have been read. It is
+    /// the graph of the entity's <see cref="Animator"/>, where a scene has it. Returns false if the entity has no skinned model or the graph does not load; what is wrong with the graph is in the log, and with hot reload the entity gets
+    /// it when the file is right.
     /// </summary>
     [Method]
     public bool SetGraph(Entity entity, string graphPath)
     {
-        if (!IsValidEntity(entity) || string.IsNullOrEmpty(graphPath) || _files is null)
+        if (!IsValidEntity(entity) || string.IsNullOrEmpty(graphPath))
         {
             return false;
         }
 
-        string canonical = VfsPath.Normalize(graphPath);
         if (EnsureAnimated(entity) is not { } state)
         {
             return false;
         }
 
-        if (!_graphCache.TryGetValue(canonical, out AnimationGraphCompileResult? known) || known.Graph is null)
+        uint graph;
+        try
         {
-            known = _graphCache[canonical] = LoadGraph(canonical);
+            graph = _models.AnimationGraphs.IdOf(graphPath);
+        }
+        catch (ContentException exception)
+        {
+            Log.Error("Animation", $"The animation graph {graphPath} cannot be played: {exception.Message}");
+            return false;
         }
 
-        CompiledAnimationGraph? compiled = known.Graph;
-        state.GraphPath = canonical;
-        state.GraphInstance = compiled is null ? null : new AnimationGraphInstance(compiled, _models.Animations);
+        ref Animator animator = ref _world.Ensure<Animator>(entity);
+        animator.Graph = graph;
+        _world.Modified<Animator>(entity);
+        bool isFound = _models.AnimationGraphs.FindAgain(graph) is not null;
+        state.GraphInstance = null; // the same graph begins again too
+        state.Graph = 0;
+        Follow(state, graph);
+        return isFound;
+    }
+
+    /// <summary>
+    /// The id of an animation graph (<c>res://hero.wagh</c>), which <see cref="Animator.Graph"/> takes: to make an entity with its graph at once. <see cref="SetGraph"/> does it for one that is there.
+    /// </summary>
+    [Method]
+    public uint LoadGraph(string path) => _models.AnimationGraphs.Load(path);
+
+    // Has the state play the graph that the Animator names, as it is now: one that was read again goes on with the parameters it had.
+    private void Follow(EntityAnimState state, uint graph)
+    {
+        int version = graph == 0 ? 0 : _models.AnimationGraphs.VersionOf(graph);
+        if (state.Graph == graph && state.GraphVersion == version)
+        {
+            return;
+        }
+
+        AnimationGraphInstance? previous = state.Graph == graph ? state.GraphInstance : null;
+        state.Graph = graph;
+        state.GraphVersion = version;
+        state.GraphInstance = _models.AnimationGraphs.Find(graph) is { } compiled ? new AnimationGraphInstance(compiled, _models.Animations, previous) : null;
         state.ApplyRootMotion();
-        return compiled is not null;
     }
 
     /// <summary>Takes the animation graph off <paramref name="entity"/>: <see cref="Play"/> and <see cref="CrossFade"/> play its clips again.</summary>
     [Method]
     public void ClearGraph(Entity entity)
     {
-        if (IsValidEntity(entity) && _states.TryGetValue(entity.Id, out EntityAnimState? state))
+        if (!IsValidEntity(entity) || !_world.Has<Animator>(entity))
         {
-            state.GraphPath = null;
-            state.GraphInstance = null;
+            return;
+        }
+
+        ref Animator animator = ref _world.Ensure<Animator>(entity);
+        animator.Graph = 0;
+        _world.Modified<Animator>(entity);
+        if (_states.TryGetValue(entity.Id, out EntityAnimState? state))
+        {
+            Follow(state, 0);
         }
     }
 
-    /// <summary>
-    /// Reads the graph at <paramref name="path"/> again, and those that use it, when an entity was given one of them: the entities that have it start the new one, with their parameters. What is wrong with a graph that does not load
-    /// is logged, and the old one keeps playing. Returns whether one was replaced.
-    /// </summary>
-    public bool ReloadGraph(string path)
+    // The graph that the entity plays, also when it was given it in this frame, by a scene or a script, or when its model has not been read yet.
+    private AnimationGraphInstance? GraphOf(Entity entity, out EntityAnimState? state)
     {
-        string changed = VfsPath.Normalize(path);
-        bool replaced = false;
-        foreach (string graph in _graphCache.Where(known => known.Key == changed || known.Value.Uses.Contains(changed)).Select(static known => known.Key).ToArray())
+        state = null;
+        if (!IsValidEntity(entity))
         {
-            replaced |= ReloadKnownGraph(graph);
+            return null;
         }
 
-        return replaced;
+        if (_states.TryGetValue(entity.Id, out state) && state.GraphInstance is { } playing)
+        {
+            return playing;
+        }
+
+        if (!_world.Has<Animator>(entity) || _world.Get<Animator>(entity).Graph is not (not 0 and var graph) || EnsureEntityState(entity) is not { } made)
+        {
+            return null;
+        }
+
+        state = made;
+        Follow(made, graph);
+        return made.GraphInstance;
     }
 
-    private bool ReloadKnownGraph(string canonical)
+    private bool Set(Entity entity, string name, float value, bool isTrigger = false)
     {
-        AnimationGraphCompileResult result = LoadGraph(canonical);
-        if (result.Graph is not { } compiled)
+        if (GraphOf(entity, out EntityAnimState? state) is not { } graph)
         {
-            // The old one is kept, with what the file uses now: that may be what is wrong.
-            _graphCache[canonical] = new AnimationGraphCompileResult(_graphCache[canonical].Graph, []) { Uses = result.Uses };
             return false;
         }
 
-        _graphCache[canonical] = result;
-        foreach (EntityAnimState state in _states.Values)
+        if (!graph.SetParam(name, value))
         {
-            if (state.GraphPath == canonical)
-            {
-                state.GraphInstance = new AnimationGraphInstance(compiled, _models.Animations, state.GraphInstance);
-                state.ApplyRootMotion();
-            }
+            IReadOnlyList<AnimationParameterDef> has = graph.Graph.Parameters;
+            _models.AnimationGraphs.Warn(state!.Graph, name, $"has no parameter '{name}', which a script sets: {(has.Count == 0 ? "it has none" : $"it has '{string.Join("', '", has.Select(static parameter => parameter.Name))}'")}");
+            return false;
+        }
+
+        if (isTrigger && graph.Graph.Parameters[graph.Graph.FindParameter(name)].Type != GraphParameterType.Trigger)
+        {
+            _models.AnimationGraphs.Warn(state!.Graph, name, $"has a parameter '{name}' that is no trigger, which a script sets as one: it stays set");
         }
 
         return true;
     }
 
-    private AnimationGraphCompileResult LoadGraph(string path)
-    {
-        try
-        {
-            AnimationGraphCompileResult result = AnimationGraphCompiler.Compile(GraphDocument.Load(_files!, path), AnimationGraphCompiler.From(_files!, _models.Assets), path);
-            if (!result.Success)
-            {
-                Log.Error("Animation", $"The animation graph {path} does not compile: {string.Join(" ", result.Diagnostics)}");
-            }
-
-            return result;
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            Log.Error("Animation", $"The animation graph {path} does not load: {exception.Message}");
-            return new AnimationGraphCompileResult(null, []);
-        }
-    }
-
-    /// <summary>Sets a float parameter on <paramref name="entity"/>'s animation graph.</summary>
+    /// <summary>
+    /// Sets a parameter of the animation graph that <paramref name="entity"/> plays to a number: the nearest whole one for a parameter that is a whole number. It can be set as soon as the entity has its graph, before its model has
+    /// been read. Returns whether the graph has the parameter; a name that it has not is in the log, once.
+    /// </summary>
     [Method]
-    public void SetParam(Entity entity, string name, float value)
-    {
-        if (IsValidEntity(entity) && _states.TryGetValue(entity.Id, out EntityAnimState? state))
-        {
-            state.GraphInstance?.SetParam(name, value);
-        }
-    }
+    public bool SetParam(Entity entity, string name, float value) => Set(entity, name, value);
 
-    /// <summary>Gets a float parameter from <paramref name="entity"/>'s animation graph.</summary>
+    /// <summary>The value of a parameter of the animation graph that <paramref name="entity"/> plays; 1 or 0 for yes or no (<see cref="GetFlag"/>). 0 when there is no such parameter.</summary>
     [Method]
-    public float GetParam(Entity entity, string name) =>
-        IsValidEntity(entity) && _states.TryGetValue(entity.Id, out EntityAnimState? state) && state.GraphInstance is { } g
-            ? g.GetParam(name)
-            : 0f;
+    public float GetParam(Entity entity, string name) => GraphOf(entity, out _)?.GetParam(name) ?? 0f;
+
+    /// <summary>Sets a parameter that is yes or no, <c>animation:set_flag(hero, "grounded", true)</c>. Returns what <see cref="SetParam"/> would.</summary>
+    [Method]
+    public bool SetFlag(Entity entity, string name, bool value) => Set(entity, name, value ? 1f : 0f);
+
+    /// <summary>Whether a parameter that is yes or no is yes, or a trigger is set and no transition has used it yet.</summary>
+    [Method]
+    public bool GetFlag(Entity entity, string name) => GetParam(entity, name) != 0f;
+
+    /// <summary>
+    /// Sets a trigger, <c>animation:set_trigger(hero, "jump")</c>: the first transition that asks for it uses it up. Until then it stays set (<see cref="ResetTrigger"/>). Returns what <see cref="SetParam"/> would.
+    /// </summary>
+    [Method]
+    public bool SetTrigger(Entity entity, string name) => Set(entity, name, 1f, isTrigger: true);
+
+    /// <summary>Takes back a trigger that no transition has used: a jump that was asked for in the air, and is not to begin on landing.</summary>
+    [Method]
+    public bool ResetTrigger(Entity entity, string name) => Set(entity, name, 0f);
+
+    /// <summary>
+    /// The name of the state that <paramref name="entity"/>'s animation graph is in: while it goes from one to another, the one it goes to. Empty without a graph, or before its first frame. A graph with several state machines has the
+    /// state of the one nearest its output, or of the one whose node <paramref name="machine"/> names, with the nodes it is inside (<c>machine/run/turns</c>).
+    /// </summary>
+    [Method]
+    public string State(Entity entity, string machine = "") => GraphOf(entity, out _)?.StateOf(machine) ?? "";
 
     /// <summary>
     /// Takes the movement of <paramref name="rootJoint"/> (the first joint of the skin, when it is empty) out of the poses of <paramref name="entity"/>'s animation graph, to move the entity by (<see cref="RootMotionDelta"/>).
@@ -637,14 +687,18 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             return existing;
         }
 
-        if (_world.Has<ModelRenderer>(entity)
-            && _models.AnimationDataOf(_world.Get<ModelRenderer>(entity).Model) is { } animData
-            && animData.Skins.Count > 0)
+        if (!_world.Has<ModelRenderer>(entity))
         {
-            return NewState(entity, animData.Skins[0]);
+            return null;
         }
 
-        return null;
+        uint model = _world.Get<ModelRenderer>(entity).Model;
+        if (_models.IsReadingAnimationOf(model))
+        {
+            return NewState(entity, s_unread);
+        }
+
+        return _models.AnimationDataOf(model) is { Skins: { Count: > 0 } skins } ? NewState(entity, skins[0]) : null;
     }
 
     // The state of an entity that is to be animated: Update looks at the entities with an Animator.
@@ -659,7 +713,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         return state;
     }
 
-    private bool HasGraph(Entity entity) => _states.TryGetValue(entity.Id, out EntityAnimState? state) && state.GraphPath is not null;
+    private bool HasGraph(Entity entity) => IsValidEntity(entity) && _world.Has<Animator>(entity) && _world.Get<Animator>(entity).Graph != 0;
 
     /// <summary>
     /// Adds or updates a two-bone analytical IK constraint on <paramref name="entity"/>. <paramref name="midJoint"/> is below <paramref name="rootJoint"/> and <paramref name="tipJoint"/> below it, with other joints between them or

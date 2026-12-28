@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Weft.Content.Assets;
 using Weft.Ecs;
 using Weft.Editor.Assets;
 using Weft.Editor.Editing;
@@ -329,34 +330,39 @@ public sealed unsafe class InspectorEditor(EditorProject project)
     }
 
     /// <summary>
-    /// Makes every target that draws a model play the clip <paramref name="clip"/> names (<c>res://anims/walk.glb#Walk</c>), from its start, as one step: those without an <see cref="Animator"/> get one. False when nothing changed;
-    /// <paramref name="error"/> says why, when the clip or the targets cannot be used.
+    /// Makes every target that draws a model play what <paramref name="asset"/> names, as one step: a clip (<c>res://anims/walk.glb#Walk</c>), from its start and instead of the graph they had, or an animation graph (<c>.wagh</c>). Those
+    /// without an <see cref="Animator"/> get one. False when nothing changed; <paramref name="error"/> says why, when the asset or the targets cannot be used.
     /// </summary>
-    public bool SetAnimation(IReadOnlyList<Entity> targets, string clip, out string? error)
+    public bool SetAnimation(IReadOnlyList<Entity> targets, string asset, out string? error)
     {
         error = null;
+        bool isGraph = AssetFormats.AnimationGraph.Matches(asset);
+        string kind = isGraph ? "graph" : "clip";
         World world = project.World;
         List<Entity> models = [.. targets.Where(t => world.IsAlive(t) && world.Has<ModelRenderer>(t))];
         if (models.Count == 0)
         {
-            error = "An animation clip goes on an entity with a Model renderer.";
+            error = $"An animation {kind} goes on an entity with a Model renderer.";
             return false;
         }
 
-        uint handle = world.AssetHandleOf(AssetCatalog.ClipType, project.Catalog.RefOf(clip));
+        uint handle = world.AssetHandleOf(isGraph ? AssetFormats.AnimationGraph.AssetType! : AssetCatalog.ClipType, project.Catalog.RefOf(asset));
         if (handle == 0)
         {
-            error = $"{clip} could not be used as an animation clip: it is not there or does not load (the console says why).";
+            error = $"{asset} could not be used as an animation {kind}: it is not there or does not load (the console says why).";
             return false;
         }
 
         ComponentInfo info = TypeRegistry.GetComponent<Animator>();
         Entity id = world.RegisterComponent(info);
-        Animator fresh = Animator.Play() with { Animation = handle };
+        Animator fresh = isGraph ? Animator.Play() with { Graph = handle } : Animator.Play() with { Animation = handle };
         byte[] initial = System.Runtime.InteropServices.MemoryMarshal.AsBytes(new ReadOnlySpan<Animator>(in fresh)).ToArray();
-        string name = $"Animate with {AssetCatalog.NameOf(clip)}";
+        string name = $"Animate with {AssetCatalog.NameOf(asset)}";
         List<IEditCommand> parts = [.. models.Where(t => !world.Has(t, id)).Select(t => (IEditCommand)new AddComponentCommand(project.WorldRef, t, id, initial))];
-        (int, byte[])[] regions = [(info.FindField(nameof(Animator.Animation))!.Offset, BitConverter.GetBytes(handle)), (info.FindField(nameof(Animator.Time))!.Offset, BitConverter.GetBytes(0f))];
+        (int, byte[]) Region(string field, byte[] value) => (info.FindField(field)!.Offset, value);
+        (int, byte[])[] regions = isGraph
+            ? [Region(nameof(Animator.Graph), BitConverter.GetBytes(handle))]
+            : [Region(nameof(Animator.Animation), BitConverter.GetBytes(handle)), Region(nameof(Animator.Graph), BitConverter.GetBytes(0u)), Region(nameof(Animator.Time), BitConverter.GetBytes(0f))];
         if (FieldEditCommands.SetRegions(project.WorldRef, [.. models.Where(t => world.Has(t, id))], id, regions, name) is { } change)
         {
             parts.Add(change);

@@ -102,7 +102,7 @@ public class AnimationGraphRuntimeTests
             files.Mount("res://", new DirectorySource(dir, writable: false));
             var models = new ModelLibrary(files, new ContentLoader(files));
             using var world = new World();
-            using var anim = new AnimationSystem(world, models, files);
+            using var anim = new AnimationSystem(world, models);
             Entity e = world.CreateEntity("Actor");
             Assert.False(anim.SetGraph(e, "res://actor.wagh")); // no ModelRenderer
             Assert.Equal(0f, anim.GetParam(e, "speed"));

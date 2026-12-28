@@ -310,13 +310,13 @@ public sealed unsafe class HierarchyPanel
                 }
             };
         }
-        else if (Gui.AcceptText("ASSET") is { } clip && AssetPart.TrySplit(clip, out _, out _))
+        else if (Gui.AcceptText("ASSET") is { } animation && (AssetPart.TrySplit(animation, out _, out _) || AssetFormats.AnimationGraph.Matches(animation)))
         {
             Selection selection = project.Selected;
             IReadOnlyList<Entity> onto = selection.Contains(row) ? selection.Items : [row];
             _afterTree = () =>
             {
-                if (!new Inspector.InspectorEditor(project).SetAnimation(onto, clip, out string? error) && error is not null)
+                if (!new Inspector.InspectorEditor(project).SetAnimation(onto, animation, out string? error) && error is not null)
                 {
                     ctx.Message = error;
                 }

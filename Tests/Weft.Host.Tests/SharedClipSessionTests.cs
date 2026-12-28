@@ -98,6 +98,38 @@ public sealed class SharedClipSessionTests : IDisposable
         }
     }
 
+    [Fact]
+    public void ASceneNamesTheAnimationGraphAndAScriptDrivesIt()
+    {
+        Write("hero.wagh", $"""
+            <AnimationGraph version="2" uid="uid://7c8k4x27vxwd6"><Parameter name="moves" type="boolean"/>
+              <Node id="body" type="state.machine" x="0" y="0"><Pin name="out" direction="out" type="pose"/><Property name="default" value="Rest"/>
+                <Graph>
+                  <Node id="Rest" type="state" x="0" y="0"><Property name="clip" value="none"/></Node>
+                  <Node id="Walk" type="state" x="0" y="0"><Ref name="clip" ref="res://anims/walk.gltf#Walk|{_walk}"/></Node>
+                  <Transition from="Rest" to="Walk"><Condition parameter="moves"/></Transition>
+                </Graph>
+              </Node>
+              <Node id="out" type="output.pose" x="0" y="0"><Pin name="in" direction="in" type="pose"/></Node>
+              <Link from="body" fromPin="out" to="out" toPin="in"/>
+            </AnimationGraph>
+            """);
+        Write("level.wscn", "<Scene version=\"1\"><Entity id=\"1\" name=\"knight\"><ModelRenderer Model=\"res://knight.gltf\"/><Animator Graph=\"res://hero.wagh\"/></Entity></Scene>");
+        Write("packages/core/main.luau", """
+            assert(world:load_scene_file("res://level.wscn"))
+            local knight = world:lookup("knight")
+            assert(animation:set_flag(knight, "moves", true))
+            assert(animation:get_flag(knight, "moves") and animation:state(knight) == "")
+            """);
+        using ScriptSession session = Start();
+        session.Animation.Update(0.25f);
+        session.Animation.Update(0.25f);
+        Entity knight = session.World.Lookup("knight");
+        Assert.Equal("Walk", session.Animation.State(knight));
+        Assert.True(X(session, knight) > 0.4f);
+        Assert.Contains("Graph=\"res://hero.wagh|uid://7c8k4x27vxwd6\"", session.World.SaveScene(), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("Hips")]
     [InlineData("Armature|Hips.R")] // a name as Blender writes them
