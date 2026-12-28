@@ -13,7 +13,7 @@ namespace Weft.Editor.Settings;
 /// <summary>
 /// Draws a <see cref="GameSettingsForm"/> with the inspector's widgets (<see cref="IInspectorUi"/>), so that what a field shows and what an edit does is tested through a fake and only
 /// <see cref="ImGuiInspectorUi"/> knows ImGui: the fields by section, each with its problem under it, the status of the engine range, the banners (a file that changed on disk, a read-only file, the
-/// paths a move changed) and <i>Apply</i> / <i>Revert</i> / <i>Reload</i>. The window around it is <c>ProjectSettingsWindow</c>.
+/// paths a move changed) and <i>Apply</i> / <i>Revert</i> / <i>Reload</i>. The window around it is <c>SettingsWindow</c>, which has it on pages (<see cref="Pages"/>).
 /// </summary>
 public sealed class GameSettingsView
 {
@@ -61,12 +61,28 @@ public sealed class GameSettingsView
     /// <param name="form">The form to draw and change.</param>
     /// <param name="catalog">The game's assets, for the pickers of the entry scene and the icon.</param>
     /// <param name="assetsVersion">Counts the times the game's files changed: the files the manifest names are looked at again when it differs from the last frame.</param>
-    /// <param name="page">The one page of <see cref="Pages"/> to draw the fields of, or null for all.</param>
-    public void DrawBody(IInspectorUi ui, GameSettingsForm form, AssetCatalog catalog, int assetsVersion, GameSettingsPage? page = null)
+    public void DrawBody(IInspectorUi ui, GameSettingsForm form, AssetCatalog catalog, int assetsVersion)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        DrawHead(ui, form, assetsVersion);
+        if (HasFooter(form))
+        {
+            foreach (IGrouping<string, GameField> section in form.Fields.GroupBy(field => field.Section))
+            {
+                ui.Heading(section.Key);
+                DrawFields(ui, form, catalog, field => field.Section == section.Key);
+            }
+        }
+    }
+
+    /// <summary>Draws what the form says of its file: it is not there, it changed, a move changed a path in it; and when it cannot be edited, why, with a <i>Reload</i> button.</summary>
+    /// <param name="ui">The widgets.</param>
+    /// <param name="form">The form.</param>
+    /// <param name="assetsVersion">Counts the times the game's files changed (see <see cref="DrawBody"/>).</param>
+    public void DrawHead(IInspectorUi ui, GameSettingsForm form, int assetsVersion)
     {
         ArgumentNullException.ThrowIfNull(ui);
         ArgumentNullException.ThrowIfNull(form);
-        ArgumentNullException.ThrowIfNull(catalog);
         if (_seenAssets != assetsVersion)
         {
             _seenAssets = assetsVersion;
@@ -74,25 +90,33 @@ public sealed class GameSettingsView
         }
 
         DrawBanners(ui, form);
-        if (HasFooter(form))
-        {
-            string section = page is { Sections: [var only] } ? only : "";     // a page of one section has the name of the page alone
-            foreach (GameField field in form.Fields.Where(f => page is null || page.Sections.Contains(f.Section)))
-            {
-                if (field.Section != section)
-                {
-                    section = field.Section;
-                    ui.Heading(section);
-                }
-
-                ui.PushId(field.Id);
-                DrawField(ui, form, field, catalog);
-                ui.PopId();
-            }
-        }
-        else if (ui.Button("Reload", IconId.Refresh))
+        if (!HasFooter(form) && ui.Button("Reload", IconId.Refresh))
         {
             form.Reload();
+        }
+    }
+
+    /// <summary>Draws the fields that <paramref name="shown"/> takes, each with what is wrong with it under it; one that is not what the engine uses by itself has an arrow that puts it back.</summary>
+    /// <param name="ui">The widgets.</param>
+    /// <param name="form">The form to draw and change.</param>
+    /// <param name="catalog">The game's assets, for the pickers of the entry scene and the icon.</param>
+    /// <param name="shown">Which fields.</param>
+    public void DrawFields(IInspectorUi ui, GameSettingsForm form, AssetCatalog catalog, Func<GameField, bool> shown)
+    {
+        ArgumentNullException.ThrowIfNull(ui);
+        ArgumentNullException.ThrowIfNull(form);
+        ArgumentNullException.ThrowIfNull(catalog);
+        foreach (GameField field in form.Fields.Where(shown))
+        {
+            ui.PushId(field.Id);
+            ui.BeginResettable(field.DefaultText.Length > 0 && field.Canonical(field.Value) != field.Canonical(field.DefaultText));
+            DrawField(ui, form, field, catalog);
+            if (ui.EndResettable())
+            {
+                _ = form.Set(field.Id, field.DefaultText);
+            }
+
+            ui.PopId();
         }
     }
 

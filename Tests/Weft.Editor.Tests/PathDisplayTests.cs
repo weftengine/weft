@@ -121,15 +121,15 @@ public sealed class PathDisplayTests
         // At the size the editor opens on a 1080p screen, on a 900-pixel one, and on a 720p one: at most 80% of the height and 90% of the width, and the default size is inside that.
         foreach ((float w, float h) in new[] { (1600f, 900f), (1280f, 720f), (1216f, 684f), (1920f, 1080f), (800f, 500f) })
         {
-            var (maxWidth, maxHeight) = ProjectSettingsWindow.Limits(w, h);
-            var (width, height) = ProjectSettingsWindow.DefaultSize(w, h);
+            var (maxWidth, maxHeight) = SettingsWindow.Limits(w, h);
+            var (width, height) = SettingsWindow.DefaultSize(w, h);
             Assert.True(maxHeight <= h * 0.8f + 0.01f && maxWidth <= w * 0.9f + 0.01f);
             Assert.True(height <= maxHeight && width <= maxWidth);
-            Assert.True(height <= 480f && width <= 700f);
+            Assert.True(height <= 560f && width <= 860f);
         }
 
-        // On a 900-pixel window it opens whole, at 700 by 480; on a small one it is what fits.
-        Assert.Equal((700f, 480f), ProjectSettingsWindow.DefaultSize(1600f, 900f));
-        Assert.Equal(400f, ProjectSettingsWindow.DefaultSize(800f, 500f).Height, 0.01f);
+        // On a 900-pixel window it opens whole, at 860 by 560; on a small one it is what fits.
+        Assert.Equal((860f, 560f), SettingsWindow.DefaultSize(1600f, 900f));
+        Assert.Equal(400f, SettingsWindow.DefaultSize(800f, 500f).Height, 0.01f);
     }
 }

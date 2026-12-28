@@ -81,9 +81,9 @@ public static unsafe partial class EditorApp
 
             if (Gui.BeginMenu("Edit"))
             {
-                if (IconUi.MenuItem(_icons, IconId.Preferences, "Preferences..."))
+                if (IconUi.MenuItem(_icons, IconId.Preferences, "Settings..."))
                 {
-                    _prefsWindow.Show();
+                    _settings.Show();
                 }
 
                 Gui.EndMenu();
@@ -126,9 +126,9 @@ public static unsafe partial class EditorApp
                     _dialogFlow.OpenProject();
                 }
             });
-            if (IconUi.Button(_icons, IconId.Preferences, "Preferences...", size))
+            if (IconUi.Button(_icons, IconId.Preferences, "Settings...", size))
             {
-                _prefsWindow.Show();
+                _settings.Show();
             }
 
             ImGui.Dummy(new ImVec2 { X = 0f, Y = Gui.Scaled(8f) });

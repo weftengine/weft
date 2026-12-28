@@ -258,7 +258,7 @@ public sealed class GameSettingsProjectTests
     }
 
     [Fact]
-    public void EveryFieldIsOnOnePageAndAPageDrawsOnlyItsOwn()
+    public void EveryFieldIsOnOnePageAndAFieldHasAnArrowBackToItsDefault()
     {
         using ProjectRig rig = Rig();
         GameSettingsForm form = rig.Project.GameSettings;
@@ -266,14 +266,16 @@ public sealed class GameSettingsProjectTests
 
         var ui = new FakeInspectorUi();
         rig.Project.Catalog.Refresh();
-        new GameSettingsView().DrawBody(ui, form, rig.Project.Catalog, rig.Project.AssetsVersion, GameSettingsView.PageOf("Window"));
-        Assert.Equal(["Start and icon", "Window"], ui.Headings);
+        void Window() => new GameSettingsView().DrawFields(ui, form, rig.Project.Catalog, field => field.Section == "Window");
+        Window();
         Assert.Equal("1920", ui.Single("text", "Width").Text);
         Assert.DoesNotContain(ui.Drawn, c => c.Label == "Version");
 
         ui.NextFrame();
-        new GameSettingsView().DrawBody(ui, form, rig.Project.Catalog, rig.Project.AssetsVersion, GameSettingsView.PageOf("Import defaults"));
-        Assert.Empty(ui.Headings);                                                  // the list of pages has its name
+        ui.ArrowOn.Add("window.width");
+        Window();
+        Assert.Equal("1280", form.Field("window.width").Value);
+        Assert.True(form.CanApply);
     }
 
     [Fact]

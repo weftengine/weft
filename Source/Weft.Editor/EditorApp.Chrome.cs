@@ -353,7 +353,7 @@ public static unsafe partial class EditorApp
                 Gui.SameLine(Gui.Scaled(6f));
             }
 
-            if (EditorUi.ToolButton(_icons, IconId.Settings, "tb_settings", "Project settings", active: _settings.IsOpen))
+            if (EditorUi.ToolButton(_icons, IconId.Settings, "tb_settings", "Settings of the editor and the project", active: _settings.IsOpen))
             {
                 _settings.Show();
             }
@@ -362,12 +362,6 @@ public static unsafe partial class EditorApp
             if (EditorUi.ToolButton(_icons, IconId.Export, "tb_export", "Export the game", active: _export?.IsOpen ?? false))
             {
                 _export?.Show();
-            }
-
-            Gui.SameLine(0f);
-            if (EditorUi.ToolButton(_icons, IconId.Preferences, "tb_prefs", "Preferences of the editor"))
-            {
-                _prefsWindow.Show();
             }
 
             static void DrawText(ImDrawList* draw, Vector2 at, string text)

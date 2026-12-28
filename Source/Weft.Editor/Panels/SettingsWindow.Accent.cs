@@ -7,7 +7,7 @@ using Weft.Native.CImGui;
 namespace Weft.Editor.Panels;
 
 // The theme and the accent of the editor. Both apply as soon as they change (EditorTheme.Sync, once a frame), so the whole editor is the preview.
-public sealed unsafe partial class PreferencesWindow
+public sealed unsafe partial class SettingsWindow
 {
     /// <summary>The accents offered as swatches: the editor's blue first. Any other colour is one click away under Custom.</summary>
     internal static readonly (string Name, uint Rgb)[] AccentSwatches =
@@ -23,12 +23,12 @@ public sealed unsafe partial class PreferencesWindow
 
     private const string CustomPopup = "##accent_custom";
 
-    private void DrawAppearance()
+    private void DrawTheme()
     {
         int theme = 0;
         for (int i = 0; i < ThemePreset.All.Count; i++)
         {
-            if (ThemePreset.All[i].Name == preferences.Theme)
+            if (ThemePreset.All[i].Name == _preferences.Theme)
             {
                 theme = i;
             }
@@ -37,18 +37,14 @@ public sealed unsafe partial class PreferencesWindow
         string[] names = [.. System.Linq.Enumerable.Select(ThemePreset.All, t => t.Name)];
         if (Ui.Combo(Gui.Field("Theme"), ref theme, names))
         {
-            preferences.Theme = names[theme];
+            _preferences.Theme = names[theme];
         }
-
-        Gui.Tooltip("Dark is a neutral grey, Slate a bluer one. The change applies at once.");
-
-        DrawAccent();
     }
 
     private void DrawAccent()
     {
         _ = Gui.BeginField("Accent");
-        ThemeColor chosen = preferences.Accent;
+        ThemeColor chosen = _preferences.Accent;
         float side = ImGui.GetFrameHeight();
         bool onSwatch = false;
         for (int i = 0; i < AccentSwatches.Length; i++)
@@ -64,7 +60,7 @@ public sealed unsafe partial class PreferencesWindow
 
             if (Swatch("##accent_" + name, color, side, selected))
             {
-                preferences.Accent = color;
+                _preferences.Accent = color;
             }
 
             Gui.Tooltip($"{name} ({color.ToHex()})");
@@ -78,16 +74,6 @@ public sealed unsafe partial class PreferencesWindow
 
         Gui.Tooltip("Custom accent: pick any colour.");
         DrawCustomPicker(chosen);
-
-        Gui.SameLine();
-        Gui.Disabled(chosen.ToHex() == ThemePreset.DefaultAccent.ToHex(), () =>
-        {
-            if (Gui.Button("Reset##accent"))
-            {
-                preferences.ResetAccent();
-            }
-        });
-        Gui.Tooltip("Back to the editor's blue.");
 
         ThemePalette palette = EditorTheme.Palette;
         if (palette.Accent.ToHex() != chosen.ToHex())
@@ -134,7 +120,7 @@ public sealed unsafe partial class PreferencesWindow
             ImGuiColorEditFlags flags = ImGuiColorEditFlags.NoAlpha | ImGuiColorEditFlags.Float | ImGuiColorEditFlags.DisplayHex | ImGuiColorEditFlags.DisplayRGB | ImGuiColorEditFlags.PickerHueBar;
             if (ImGui.ColorPicker3(label, ptr, flags))
             {
-                preferences.Accent = ThemeColor.Clamped(rgb[0], rgb[1], rgb[2]);
+                _preferences.Accent = ThemeColor.Clamped(rgb[0], rgb[1], rgb[2]);
             }
         }
 

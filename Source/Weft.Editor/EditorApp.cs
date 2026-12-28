@@ -201,7 +201,7 @@ public static unsafe partial class EditorApp
         private readonly Keymap _keymap = new();
         private readonly GizmoSettings _gizmo = new();
         private readonly ImGuiKeyState _keys;
-        private readonly PreferencesWindow _prefsWindow;
+        private readonly SettingsWindow _settings;
         private readonly NewProjectDialog _newProject;
         private readonly List<string> _startupProblems = [];
         private (string Folder, string? Scene) _recordedScene;
@@ -218,7 +218,6 @@ public static unsafe partial class EditorApp
         private HierarchyPanel _hierarchy = new();
         private InspectorPanel _inspector = new();
         private AssetBrowserPanel _assets = new();
-        private ProjectSettingsWindow _settings = new();
         private readonly PackageDialogs _packageDialogs = new();
         private readonly ExportKey _exportKey = new();   // the pack key of this run of the editor: the environment's, or one typed into the Export dialog; never saved
         private readonly IFileDialogs _dialogs;
@@ -270,7 +269,7 @@ public static unsafe partial class EditorApp
             _startupProblems.AddRange(prefs.Problems);
             _startupProblems.AddRange(prefs.AttachKeymap(_keymap));
             prefs.ApplyTo(_gizmo);
-            _prefsWindow = new PreferencesWindow(prefs, _keymap, _gizmo, _keys) { Icons = icons };
+            _settings = new SettingsWindow(prefs, _keymap, _gizmo, _keys) { Icons = icons };
             _dialogFlow = new DialogFlow(dialogs, () => _projects.Current, Say, RequestProject, RequestScene, UseBuiltIn);
             _newProject = new NewProjectDialog(dialogs, _dialogFlow.ChooseProject) { Icons = icons };
             _leave = new LeaveGate(Say, then => _dialogFlow.SaveSceneAs(then));
@@ -428,7 +427,6 @@ public static unsafe partial class EditorApp
             _hierarchy = new HierarchyPanel();
             _inspector = new InspectorPanel();
             _assets = new AssetBrowserPanel();
-            _settings = new ProjectSettingsWindow();   // its form belongs to the project
             _export = new ExportWindow(new ExportDialogModel(new EditorExportHost(project), _exportKey, _prefs), _dialogs, _context.Clipboard) { Icons = _icons };
 
             _context.Thumbnails = new ThumbnailService(new ProjectThumbnailContent(project, _thumbnailGpu.Caps), _thumbnailGpu.Get);
@@ -910,7 +908,7 @@ public static unsafe partial class EditorApp
             if (project is null)
             {
                 DrawStart();
-                _prefsWindow.Draw();
+                _settings.Draw(null);
                 _newProject.Draw();
                 DrawModals(null);
                 _dropSurface.ViewportRect = _dropSurface.AssetsRect = null;
@@ -934,7 +932,6 @@ public static unsafe partial class EditorApp
             // Before the panels: making a package reads the packages again, which makes a new session, and the viewport panel then sizes the new viewport's target in this same frame (as it does after Play and Stop).
             _packageDialogs.Draw(project.Browser);
             DrawPanels(frame, density, delta, now);
-            _prefsWindow.Draw();
             _newProject.Draw();
             _settings.Draw(ctx);
             _export?.Draw();
@@ -1253,9 +1250,9 @@ public static unsafe partial class EditorApp
                     _quickSearch.Open();
                 }
 
-                if (IconUi.MenuItem(_icons, IconId.Preferences, "Preferences..."))
+                if (IconUi.MenuItem(_icons, IconId.Preferences, "Settings..."))
                 {
-                    _prefsWindow.Show();
+                    _settings.ShowEditor();
                 }
 
                 Gui.EndMenu();
@@ -1281,9 +1278,9 @@ public static unsafe partial class EditorApp
 
             if (Gui.BeginMenu("Project", !held))
             {
-                if (IconUi.MenuItem(_icons, IconId.Settings, "Settings...", selected: _settings.IsOpen))
+                if (IconUi.MenuItem(_icons, IconId.Settings, "Settings..."))
                 {
-                    _settings.Show();
+                    _settings.ShowProject();
                 }
 
                 if (IconUi.MenuItem(_icons, IconId.Export, "Export...", selected: _export?.IsOpen ?? false))

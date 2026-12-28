@@ -263,7 +263,7 @@ public sealed class ExportDialogModel : IDisposable
 
             if (_host.ManifestHasUnappliedEdits)
             {
-                list.Add(new ExportCheck(Warning, $"The Project settings window has changes to {GameManifest.FileName} that are not applied: an export reads the file."));
+                list.Add(new ExportCheck(Warning, $"The settings of the project have changes to {GameManifest.FileName} that are not applied: an export reads the file."));
             }
 
             if (_cooked && Scan is { } scan)

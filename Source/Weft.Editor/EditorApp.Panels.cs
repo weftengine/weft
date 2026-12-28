@@ -247,10 +247,10 @@ public static unsafe partial class EditorApp
                 yield return Command("Bake the navigation", "Navigation", IconId.Navigation, () => _ = project.NavigationBaker.StartAll());
             }
 
-            yield return Command("Project settings", "Project", IconId.Settings, _settings.Show);
+            yield return Command("Settings of the project", "Project", IconId.Settings, _settings.ShowProject);
             yield return Command("Export the game", "Project", IconId.Export, () => _export?.Show());
             yield return Command("New project", "File", IconId.New, ShowNewProject);
-            yield return Command("Preferences", "Edit", IconId.Preferences, _prefsWindow.Show);
+            yield return Command("Settings of the editor", "Edit", IconId.Preferences, _settings.ShowEditor);
             yield return Command("Viewport alone", "Window", IconId.Maximize, ToggleMaximized, "view.maximize");
             foreach ((string panel, IconId icon) in s_panels)
             {

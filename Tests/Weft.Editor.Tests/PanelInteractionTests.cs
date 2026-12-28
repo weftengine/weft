@@ -300,6 +300,36 @@ public sealed unsafe class PanelInteractionTests : IDisposable
     }
 
     [Fact]
+    public void TheSettingsAreFoundByTheirNamesOnEveryPage()
+    {
+        _ = _rig.Write("game/game.wgam", "<Game name=\"Garden\" organization=\"Studio\" version=\"1.0.0\"/>");
+        var window = new SettingsWindow(EditorPreferences.Open(System.IO.Path.Combine(_rig.Root, "editor")), new Input.Keymap(), new GizmoSettings(), new Input.ImGuiKeyState(_host));
+        window.Show();
+        bool project = false;
+        void Draw() => window.Draw(project ? _context : null);
+        Frame(Draw);
+        string text = TextOf(Draw);
+        Assert.Contains("Theme", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Fly speed", text, StringComparison.Ordinal);          // on another page
+        Assert.DoesNotContain("Import", text, StringComparison.Ordinal);             // there is no project
+
+        project = true;
+        Frame(Draw);
+        Assert.Contains("Import", TextOf(Draw), StringComparison.Ordinal);
+        for (float y = 40; y < 120 && !_host.IO->WantTextInput; y += 6)                // the search, over the tree
+        {
+            Click(Draw, 140, y);
+        }
+
+        Type("window he", Draw);
+        text = TextOf(Draw);
+        Assert.Contains("Start and window / Window", text, StringComparison.Ordinal);
+        Assert.Contains("Height", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Theme", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Organization", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheEscapeThatClosesAPopupIsNotAlsoAShortcut()
     {
         var keys = new Input.ImGuiKeyState(_host);
