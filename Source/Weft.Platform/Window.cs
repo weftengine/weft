@@ -69,8 +69,22 @@ public sealed unsafe class Window : IDisposable
 
     public bool IsMinimized { get; private set; }
 
+    /// <summary>
+    /// Nothing of the window can be seen, says the system: it is on another desktop, or something covers all of it (not every system tells). There is no need to draw to it, and on some systems (Wayland) presenting to it with
+    /// vertical sync would wait until it is seen again.
+    /// </summary>
+    public bool IsOccluded { get; private set; }
+
+    /// <summary>The window takes the whole usable area of its display.</summary>
+    public bool IsMaximized => SDL.GetWindowFlags(NativeHandle).HasFlag(WindowFlags.Maximized);
+
     /// <summary>The window has keyboard focus.</summary>
     public bool HasFocus { get; private set; } = true;
+
+    /// <summary>
+    /// The pointer is over the window. While a mouse button is held it stays with the window the button went down in, wherever it is moved: what is under it is known once the button is let go.
+    /// </summary>
+    public bool HasPointer => SDL.GetMouseFocus() == _handle;
 
     /// <summary>The size of the window's drawable area in pixels: the swapchain's size. Empty while the window is minimized.</summary>
     public PixelSize PixelSize
@@ -122,6 +136,26 @@ public sealed unsafe class Window : IDisposable
         _lastReportedSize = current;
         return true;
     }
+
+    /// <summary>Where the window is on the desktop, in points from its top left corner, or null where the system does not say (Wayland, which also decides on its own where a window opens).</summary>
+    public (int X, int Y)? Position
+    {
+        get
+        {
+            int x;
+            int y;
+            return PlatformHost.VideoDriver != "wayland" && SDL.GetWindowPosition(NativeHandle, &x, &y) ? (x, y) : null;
+        }
+    }
+
+    /// <summary>Moves the window to a place on the desktop, where the system allows it (<see cref="Position"/>).</summary>
+    public void MoveTo(int x, int y) => SDL.SetWindowPosition(NativeHandle, x, y);
+
+    /// <summary>Makes the window take the whole usable area of its display.</summary>
+    public void Maximize() => SDL.MaximizeWindow(NativeHandle);
+
+    /// <summary>Brings the window in front of the others and asks for the keyboard; some systems only point it out in the task bar instead.</summary>
+    public void Raise() => SDL.RaiseWindow(NativeHandle);
 
     public void SetFullscreen(bool fullscreen)
     {
@@ -262,12 +296,19 @@ public sealed unsafe class Window : IDisposable
             case EventType.WindowCloseRequested:
                 CloseRequested = true;
                 break;
+            case EventType.WindowOccluded:
+                IsOccluded = true;
+                break;
+            case EventType.WindowExposed:
+                IsOccluded = false;
+                break;
             case EventType.WindowMinimized:
                 IsMinimized = true;
                 break;
             case EventType.WindowRestored:
             case EventType.WindowMaximized:
                 IsMinimized = false;
+                IsOccluded = false;
                 break;
             case EventType.WindowFocusGained:
                 HasFocus = true;
