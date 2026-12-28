@@ -69,6 +69,82 @@ Select a model file that has clips in the [Assets panel](../editor/assets-panel.
 
 Drag a clip from the list onto a character, in the viewport or the Hierarchy, and it plays it (an `Animator` is added when it has none). Right-click a clip and choose **Copy reference** to paste its name in a script.
 
+## Things in hands: joints and sockets
+
+An entity with an `Attachment` hangs from a **joint** of its parent's model: a sword from a hand, a hat from a head, a rider from a saddle. It follows the animation in the same frame, with everything below it, and its `Transform` is its place from that joint.
+
+A **socket** is a named place on a joint, for a thing to sit right: in the palm and not in the wrist. Everything that takes the name of a joint takes that of a socket, and a socket goes before a joint of the same name.
+
+### In the editor
+
+Drag an entity from the Hierarchy onto a character in the viewport. Its skeleton shows, with the joint or socket nearest to the pointer; let go, and the entity hangs from it.
+
+![The viewport while the entity sword is dragged onto the hand of a character: the lines of its skeleton, a mark on the hand, and the hint sword > mixamorig:LeftHand of knight](../../assets/screenshots/graphics/animation-attach-drop.png){ width="760" }
+
+The **Joint** field of the `Attachment` component changes it: click it for the list of the sockets and joints. In a scene file it is the name after a `#`:
+
+```xml
+<Entity id="1" name="knight">
+  <Transform Position="0 0 0" Rotation="0 0 0 1" Scale="1 1 1"/>
+  <ModelRenderer Model="res://models/knight.glb"/>
+  <Entity id="2" name="sword">
+    <Transform Position="0 0 0" Rotation="0 0 0 1" Scale="1 1 1"/>
+    <ModelRenderer Model="res://models/sword.glb"/>
+    <Attachment Joint="#grip"/>
+  </Entity>
+</Entity>
+```
+
+### From a script
+
+```lua
+local Transform, Attachment = world:component("Transform"), world:component("Attachment")
+
+local function hold(sword, hero)
+	world:set_parent(sword, hero)
+	world:set(sword, Transform, { Position = Vector3(0, 0, 0), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+	world:set(sword, Attachment, { Joint = animation:joint("grip") })
+end
+
+local function drop(sword)
+	world:set_parent(sword, nil, true) -- stays where it is in the world
+	world:remove(sword, Attachment)
+end
+
+-- Where a joint or a socket is now, to start an effect or a ray from it:
+if animation:has_joint(hero, "muzzle") then
+	local position, rotation = animation:joint_pose(hero, "muzzle")
+end
+```
+
+- **A name the model does not have** is in the log, and the entity hangs from the character itself. `joint_pose` raises an error for one, so ask `has_joint` first when you are not sure.
+- **Physics and `on_late_update`** see an attached entity where it was in the last frame. A collider on it, below a character with a body, is a part of that body and stays where it was when the body was made: give a sword that has to hit things a kinematic `Rigidbody` of its own.
+
+## Skeletons that models share (`.wskl`)
+
+A `.wskl` file is a skeleton of its own: the joints with the pose they rest in, the sockets, masks (parts of the body with a name), and what each joint is in a person. The models that name it all get its sockets, so a `grip` is placed once for every character.
+
+1. Right-click a model in the [Assets panel](../editor/assets-panel.md) and choose **New skeleton from this model**. The model uses it from then on, and its own sockets move to it.
+2. Give it to the other models: the **Skeleton** field of their [import settings](../assets/import.md#model-settings).
+
+- **Same joint names:** a socket on a joint that a model does not have is left out for that model, and the log says so.
+- **A socket of the model itself** (in its `.wimp`) goes before the skeleton's of the same name, for the one character that needs another place.
+- **Hot reload:** move a socket while the game runs, and what hangs from it moves.
+- A model has its import settings once it is imported, which the editor does by itself; `--import` does it for a game that runs from its folder.
+
+### The Skeleton Editor
+
+Double-click a `.wskl` (or click **Open in Skeleton Editor** in the Inspector). Each change is written to the file at once, and Undo takes it back.
+
+![The Skeleton Editor: the joints as a tree with a box for each, a walking character with the upper body in orange and the socket grip on its hand, and the fields of the socket, the mask UpperBody and the clip person.glb#Walk](../../assets/screenshots/graphics/animation-skeleton-editor.png){ width="900" }
+
+- **The picture:** click a joint or a socket to select it. Drag to turn around the character, drag with the right or middle button to move, use the wheel to come nearer. `F` looks at what is selected; click on nothing and press `F` to see everything again.
+- **Sockets:** select a joint and click **Add a socket**, then name and place it. Renaming a socket does not change what hangs from its old name. To see a thing in place, attach it in the scene: it follows while you edit.
+- **Masks:** choose one under **Shown** to colour its joints, and tick joints in the tree. **Weight** puts a part of a joint in it, and **With children** says whether a change is for the joints below too.
+- **Person:** what each joint is in a person (*Left hand*, *Head*). **Find by name** knows the names of the usual tools; correct a joint with **In a person**.
+- **Seen on:** the model in the picture, and a **Clip** to see sockets and masks in motion.
+- **Take its joints** is for a model you have exported again with other joints or another rest pose: the skeleton gets them, and keeps its sockets, its masks and what the joints are.
+
 ## Luau `animation` API
 
 | Function / Signal | Description |
@@ -76,6 +152,9 @@ Drag a clip from the list onto a character, in the viewport or the Hierarchy, an
 | `animation:play(entity, clip, loop, speed)` | Starts playing a clip on `entity`: one of its model, by name, or one of [another file](#clips-of-other-files). Returns `false` when there is no such clip or file, or while the entity has a graph. |
 | `animation:load(clip)` | Starts to read the file of a clip (`res://anims/walk.glb#Walk`) and returns the number that `Animator.Animation` takes. |
 | `animation:cross_fade(entity, clip, duration, loop, speed)` | Blends smoothly into `clip` over `duration` seconds. The fade goes on when the clip ends inside it. |
+| `animation:joint_pose(entity, name)` | The place and the turn, in the world, of a [joint or socket](#things-in-hands-joints-and-sockets) in the pose the character has now. An error when the model has neither. |
+| `animation:has_joint(entity, name)` | Whether the entity's model has that joint or socket. |
+| `animation:joint(name)` | The number that `Attachment.Joint` takes for a name. |
 | `animation:set_graph(entity, path)` / `clear_graph(entity)` | Assigns a `.wagh` animation graph, which plays the clips from then on, or takes it off. `set_graph` returns `false` when the graph does not load; the log says why. |
 | `animation:set_param(entity, name, value)` / `get_param(entity, name)` | Sets or reads a float graph parameter. |
 | `animation:set_root_motion(entity, enabled, joint)` / `root_motion_delta(entity)` | Enables [root motion](#root-motion) and reads what the last frame moved. `joint` is the root (the first joint of the skin without it). |

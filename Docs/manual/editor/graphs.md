@@ -1,6 +1,6 @@
 # Materials and graphs
 
-The editor includes built-in inspectors for materials (`.wmat`) and physics materials (`.wphy`), plus node graph editors for visual shaders (`.vshd`) and animation graphs (`.wagh`).
+The editor includes built-in inspectors for materials (`.wmat`) and physics materials (`.wphy`), plus node graph editors for visual shaders (`.vshd`) and animation graphs (`.wagh`), and an editor for skeletons (`.wskl`).
 
 ## Material inspector
 
@@ -26,6 +26,10 @@ Double-click a `.vshd` file (or click **Edit Visual Shader** in a material using
 ## Animation graph editor (`.wagh`)
 
 Double-click a `.wagh` file to open the Animation Graph Editor tab to choose clips (of the model or of any other file), blend them and build state machines. See [Animation](../graphics/animation.md).
+
+## Skeleton editor (`.wskl`)
+
+Double-click a `.wskl` file to open the Skeleton Editor tab: the joints on a model that has them, at rest or while a clip plays, with the sockets, the masks and what each joint is in a person. See [The Skeleton Editor](../graphics/animation.md#the-skeleton-editor).
 
 ## When the file changes outside the editor
 
