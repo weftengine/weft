@@ -136,9 +136,9 @@ public sealed class DapServer : IDisposable, ILogSink
             {
                 return; // the listener was stopped
             }
-            catch (ObjectDisposedException)
+            catch (InvalidOperationException)
             {
-                return;
+                return; // it was stopped before this thread asked it for a client, or while it did (ObjectDisposedException)
             }
 
             socket.NoDelay = true;

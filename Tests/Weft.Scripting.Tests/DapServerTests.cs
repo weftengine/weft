@@ -308,6 +308,16 @@ public class DapServerTests
     }
 
     [Fact]
+    public void AServerCanBeDisposedBeforeItsThreadListens()
+    {
+        using var run = new DebugRun();
+        for (int i = 0; i < 5000; i++)
+        {
+            new DapServer(run.Debugger, new DapServerOptions { Port = 0, ForwardScriptLog = false }).Dispose(); // an exception in the thread would end the process
+        }
+    }
+
+    [Fact]
     public async Task ASecondClientIsToldWhyAndDisconnectedWhileTheFirstGoesOn()
     {
         CancellationToken cancel = WithTimeout(out CancellationTokenSource timeout);
