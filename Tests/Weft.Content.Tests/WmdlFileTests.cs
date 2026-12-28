@@ -259,7 +259,7 @@ public class WmdlFileTests
         string old = Assert.Throws<ContentException>(() => WmdlFile.Read(v1, "old.wmdl")).Message;
         Assert.Contains("Import it again", old, StringComparison.Ordinal);
 
-        foreach (int version in new[] { 1, 2, 9 })      // there is no reader for version 2 (before the materials' layers): it is imported again
+        foreach (int version in new[] { 1, WmdlFile.FormatVersion - 1, WmdlFile.FormatVersion + 1 })
         {
             var other = new BinaryAssetWriter(WmdlFile.Magic, version);
             other.AddMeta(new byte[8]);

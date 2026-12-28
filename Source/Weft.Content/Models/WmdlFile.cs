@@ -75,11 +75,8 @@ public sealed partial class WmdlFile
     /// <summary>The magic of the format, <c>WMDL</c>.</summary>
     public static readonly uint Magic = BinaryAsset.Fourcc("WMDL");
 
-    /// <summary>The version of the format that is written. Version 8 added the reference to a shared skeleton (at the end of <c>META</c>). Version 7 added the matrices that place a skeleton and its mesh in the model (<c>SKIN</c>). Version 6 added the skin and the ragdoll. Version 5 added the meshes' cluster hierarchies (two counts a mesh at the end of <c>META</c>, their indices after the mesh's in its index block, and the <c>CLUS</c> block). Version 4 added the collision shape (a kind in <c>META</c> and the <c>COLL</c> block). Version 3 added the materials' glTF layers (clearcoat, sheen, specular, index of refraction, anisotropy) and the second set of texture coordinates of the vertex.</summary>
+    /// <summary>The version of the format. No other is read: a model of an earlier one is imported again.</summary>
     public const int FormatVersion = 8;
-
-    /// <summary>The oldest version that is read: version 4 is read as a model with no cluster hierarchy, version 3 also with no collision shape. There is no reader for version 2: it is imported again.</summary>
-    public const int OldestReadVersion = 3;
 
     /// <summary>The kind of the block that holds the points of the collision shape: <c>COLL</c>.</summary>
     public static readonly uint CollisionKindId = BinaryAsset.Fourcc("COLL");
@@ -117,7 +114,7 @@ public sealed partial class WmdlFile
     private readonly MeshInstance[] _instances;
     private readonly LightData[] _lights;
 
-    /// <summary>A mesh as <c>META</c> lists it; <paramref name="LodIndexCount"/> and <paramref name="ClusterCount"/> are its cluster hierarchy's (0 for none, and in every file before version 5).</summary>
+    /// <summary>A mesh as <c>META</c> lists it; <paramref name="LodIndexCount"/> and <paramref name="ClusterCount"/> are its cluster hierarchy's (0 for none).</summary>
     private readonly record struct Mesh(string Name, int Material, Vector3 BoundsMin, Vector3 BoundsMax, int VertexCount, int IndexCount, int LodIndexCount = 0, int ClusterCount = 0)
     {
         /// <summary>The indices of its index block: its own and its levels of detail's.</summary>
@@ -193,10 +190,10 @@ public sealed partial class WmdlFile
     /// <summary>The model's attachment points.</summary>
     public IReadOnlyList<ImportSocket> Sockets { get; }
 
-    /// <summary>The skeleton (<c>.wskl</c>) that the model shares with others, or the empty reference (as in every file before version 8).</summary>
+    /// <summary>The skeleton (<c>.wskl</c>) that the model shares with others, or the empty reference.</summary>
     public AssetRef Skeleton { get; }
 
-    /// <summary>Which collision shape the file holds (<see cref="CollisionKind.None"/> for a model imported without one, and for every version 3 file).</summary>
+    /// <summary>Which collision shape the file holds (<see cref="CollisionKind.None"/> for a model imported without one).</summary>
     public CollisionKind CollisionKind => _collision.Kind;
 
     /// <summary>What the file is called in messages.</summary>
@@ -246,10 +243,10 @@ public sealed partial class WmdlFile
             throw Wrong(name, $"is a '{asset.MagicName}' file, not a 'WMDL' one");
         }
 
-        if (asset.FormatVersion is < OldestReadVersion or > FormatVersion)
+        if (asset.FormatVersion != FormatVersion)
         {
             throw Wrong(name, asset.FormatVersion > FormatVersion
-                ? $"is model version {asset.FormatVersion}; this engine reads versions {OldestReadVersion} to {FormatVersion}. Update the engine, or import it again with this one"
+                ? $"is model version {asset.FormatVersion}; this engine reads version {FormatVersion}. Update the engine, or import it again with this one"
                 : $"is model version {asset.FormatVersion}, which is not one this engine reads. Import it again");
         }
 
@@ -345,15 +342,10 @@ public sealed partial class WmdlFile
             sockets[i] = new ImportSocket(meta.String(), meta.String(), meta.V3(), new Quaternion(meta.F32(), meta.F32(), meta.F32(), meta.F32()));
         }
 
-        CollisionInfo collision = asset.FormatVersion >= 4 ? ReadCollisionInfo(meta, name) : CollisionInfo.None;
-        if (asset.FormatVersion >= 5)
-        {
-            ReadClusterCounts(meta, meshes);
-        }
-
-        Extras extras = asset.FormatVersion >= 6 ? ReadExtras(meta) : Extras.None;
-        AssetRef skeleton = default;
-        if (asset.FormatVersion >= 8 && ImportSettings.SkeletonProblem(meta.String(), out skeleton) is not null)
+        CollisionInfo collision = ReadCollisionInfo(meta, name);
+        ReadClusterCounts(meta, meshes);
+        Extras extras = ReadExtras(meta);
+        if (ImportSettings.SkeletonProblem(meta.String(), out AssetRef skeleton) is not null)
         {
             throw Wrong(name, "names a skeleton that is not one");
         }

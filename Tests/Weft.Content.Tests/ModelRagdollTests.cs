@@ -347,55 +347,6 @@ public sealed class ModelRagdollTests
     }
 
     [Fact]
-    public void AVersion5FileIsReadAsAModelWithNoSkinAndNoRagdoll()
-    {
-        ModelData model = Skinned(Person());
-        byte[] v6 = WmdlFile.Write(model, new WmdlWriteOptions { Ragdoll = ModelRagdoll.Generate(model, Settings()) });
-        byte[] v5 = Rewrap(v6, 5, meta => meta[..^16], (kind, raw) => kind == WmdlFile.SkinKindId || kind == WmdlFile.RagdollKindId ? null : raw); // version 6 added three numbers to the end of META and the two blocks, version 8 a name
-
-        WmdlFile read = WmdlFile.Read(v5, "old.wmdl");
-
-        Assert.Equal(5, read.Container.FormatVersion);
-        Assert.False(read.HasSkin);
-        Assert.Same(ModelRagdoll.None, read.ReadRagdoll());
-        ModelData back = read.ToModelData([]);
-        Assert.Single(back.Meshes);
-        Assert.Empty(back.Skins);
-        Assert.Null(back.Meshes[0].SkinVertices);
-    }
-
-    [Fact]
-    public void AVersion6FileIsReadWithNothingBetweenItsJoints()
-    {
-        ModelData model = Skinned(Person(), withClip: true);
-        byte[] v7 = WmdlFile.Write(model, new WmdlWriteOptions { Ragdoll = ModelRagdoll.Generate(model, Settings()) });
-
-        // Version 7 added a matrix after the skin's name and one at the end of each joint.
-        byte[] skin = [];
-        _ = Rewrap(v7, 7, m => m, (kind, raw) => kind == WmdlFile.SkinKindId ? skin = raw : raw);
-        var old = new List<byte>(skin);
-        int at = 4 + 4 + "armature".Length;
-        old.RemoveRange(at, 64);
-        at += 4;
-        foreach (Bone bone in Person())
-        {
-            at += 4 + bone.Name.Length + 4 + 64 + 12 + 16 + 12;
-            old.RemoveRange(at, 64);
-        }
-
-        byte[] v6 = Rewrap(v7, 6, meta => [.. meta[..^16], .. BitConverter.GetBytes(old.Count), .. meta[^12..^4]], (kind, raw) => kind == WmdlFile.SkinKindId ? [.. old] : raw);
-        WmdlFile read = WmdlFile.Read(v6, "old.wmdl");
-        ModelData back = read.ToModelData([]);
-
-        Assert.Equal(6, read.Container.FormatVersion);
-        Assert.Equal(model.Skins[0].Joints, back.Skins[0].Joints);
-        Assert.Equal(Matrix4x4.Identity, back.Skins[0].MeshToModel);
-        Assert.Equal(model.Meshes[0].SkinVertices, back.Meshes[0].SkinVertices);
-        Assert.Single(back.Animations);
-        Assert.Equal(17, read.ReadRagdoll().Parts.Count);
-    }
-
-    [Fact]
     public void AMeshInOtherUnitsAndAxesThanTheModelHasTheRagdollOfTheModel()
     {
         // The same person, in centimetres and lying on the back, as a converted FBX file has it: the skin says how it is put in the model.

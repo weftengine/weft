@@ -8,7 +8,7 @@ using Weft.Content.Formats;
 namespace Weft.Content.Models;
 
 /// <summary>
-/// The skeleton of a model and its ragdoll in a model file (from version 6 on): three numbers at the end of <c>META</c> (the bytes of the two blocks and the number of ragdoll parts), the <c>SKIN</c> block (the skins with their joints,
+/// The skeleton of a model and its ragdoll in a model file: three numbers at the end of <c>META</c> (the bytes of the two blocks and the number of ragdoll parts), the <c>SKIN</c> block (the skins with their joints,
 /// the weights of the vertices of each skinned mesh, the skin each node uses and the animation clips; morph targets are not stored) and the <c>RAGD</c> block (the parts of <see cref="ModelRagdoll"/>). Both are zstd.
 /// </summary>
 public sealed partial class WmdlFile
@@ -37,18 +37,15 @@ public sealed partial class WmdlFile
     /// <summary>The size of the weights of one vertex in <c>SKIN</c>: four joint indices (<c>u16</c>) and four weights (<c>f32</c>).</summary>
     public const int SkinVertexRecordSize = 24;
 
-    /// <summary>What <c>META</c> says of the two blocks at its end: the bytes of <c>SKIN</c> and of <c>RAGD</c> when decoded, and the parts of the ragdoll (0 for a block that is not there, and for every file before version 6).</summary>
-    private readonly record struct Extras(long SkinBytes, int RagdollParts, long RagdollBytes)
-    {
-        public static readonly Extras None = new(0, 0, 0);
-    }
+    /// <summary>What <c>META</c> says of the two blocks at its end: the bytes of <c>SKIN</c> and of <c>RAGD</c> when decoded, and the parts of the ragdoll (0 for a block that is not there).</summary>
+    private readonly record struct Extras(long SkinBytes, int RagdollParts, long RagdollBytes);
 
     private readonly Extras _extras;
 
-    /// <summary>Whether the file holds the skins of the model, the weights of its vertices and its animation clips (it does for a model imported with a skeleton from version 6 on).</summary>
+    /// <summary>Whether the file holds the skins of the model, the weights of its vertices and its animation clips (it does for a model imported with a skeleton).</summary>
     public bool HasSkin => _extras.SkinBytes > 0;
 
-    /// <summary>The number of parts of the ragdoll the file holds (0 for none, and for every file before version 6).</summary>
+    /// <summary>The number of parts of the ragdoll the file holds (0 for none).</summary>
     public int RagdollPartCount => _extras.RagdollParts;
 
     private static Extras ReadExtras(MetaReader meta)
@@ -196,19 +193,18 @@ public sealed partial class WmdlFile
         }
 
         var block = new MetaReader(_asset.ReadBlock(SkinKindId), Name, "SKIN block");
-        bool placed = _asset.FormatVersion >= 7; // the matrices that place the skeleton and the mesh in the model
         int skinCount = block.Count(MaxSkins, 8, "skins");
         var skins = new SkinData[skinCount];
         for (int i = 0; i < skins.Length; i++)
         {
             string skinName = block.String();
-            Matrix4x4 meshToModel = placed ? block.Mat() : Matrix4x4.Identity;
+            Matrix4x4 meshToModel = block.Mat();
             if (!IsFinite(meshToModel))
             {
                 throw Wrong(Name, $"has skin {i} with a number that is not valid");
             }
 
-            int jointCount = block.Count(MaxJoints, 4 + 4 + 64 + 12 + 16 + 12 + (placed ? 64 : 0), "joints");
+            int jointCount = block.Count(MaxJoints, 4 + 4 + 64 + 12 + 16 + 12 + 64, "joints");
             var joints = new SkeletonJoint[jointCount];
             for (int j = 0; j < joints.Length; j++)
             {
@@ -218,7 +214,7 @@ public sealed partial class WmdlFile
                 Vector3 translation = block.V3();
                 Vector4 rotation = block.V4();
                 Vector3 scale = block.V3();
-                Matrix4x4 between = placed ? block.Mat() : Matrix4x4.Identity;
+                Matrix4x4 between = block.Mat();
                 if (parent < -1 || parent >= jointCount || parent == j || !IsFinite(inverse) || !IsFinite(between) || !IsFinite(translation) || !IsFinite(rotation) || !IsFinite(scale))
                 {
                     throw Wrong(Name, $"has joint '{Clean(jointName)}' of skin {i} with a parent or a number that is not valid");
@@ -331,7 +327,7 @@ public sealed partial class WmdlFile
     }
 
     /// <summary>
-    /// The animation clips of the model, its joints, its sockets and the skeleton it names; no clips and no joints for one that has none and for every file before version 6: what plays the clips on another model needs nothing else of the file. The block that holds them is decoded
+    /// The animation clips of the model, its joints, its sockets and the skeleton it names; no clips and no joints for one that has none: what plays the clips on another model needs nothing else of the file. The block that holds them is decoded
     /// here, its checksum is verified and every clip is checked.
     /// </summary>
     /// <exception cref="ContentException">The block does not decode, its checksum fails, or what it holds is not valid.</exception>
@@ -389,7 +385,7 @@ public sealed partial class WmdlFile
     }
 
     /// <summary>
-    /// The ragdoll of the model (<see cref="ModelRagdoll.None"/> for a model imported without one, and for every file before version 6): its parts in the model's space at the bind pose. The block is decoded here, its
+    /// The ragdoll of the model (<see cref="ModelRagdoll.None"/> for a model imported without one): its parts in the model's space at the bind pose. The block is decoded here, its
     /// checksum is verified and every part is checked.
     /// </summary>
     /// <exception cref="ContentException">The block does not decode, its checksum fails, or a part is not valid.</exception>

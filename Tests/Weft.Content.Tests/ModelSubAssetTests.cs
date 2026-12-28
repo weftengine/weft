@@ -520,7 +520,7 @@ public class ModelSubAssetTests
         Assert.Contains(mention, Assert.Throws<ContentException>(() => ImportSettings.Parse($"<Import skeleton=\"{written}\"/>", "a.glb.wimp")).Message, StringComparison.Ordinal);
 
     [Fact]
-    public void AModelFileFromBeforeSkeletonsNamesNoneAndADamagedNameIsRefused()
+    public void AModelFileWhoseSkeletonIsDamagedIsRefused()
     {
         using var project = new Project();
         project.Write("models/crate.glb", Crate());
@@ -528,9 +528,9 @@ public class ModelSubAssetTests
         Assert.True(project.Import().Success);
         BinaryAsset now = BinaryAsset.Read(project.Read("imported/models/crate.glb.wmdl"), "crate");
 
-        byte[] With(int version, byte[] meta)
+        byte[] With(byte[] meta)
         {
-            var writer = new BinaryAssetWriter(WmdlFile.Magic, version);
+            var writer = new BinaryAssetWriter(WmdlFile.Magic, WmdlFile.FormatVersion);
             writer.AddMeta(meta);
             for (int i = 1; i < now.Blocks.Count; i++)
             {
@@ -542,12 +542,8 @@ public class ModelSubAssetTests
         }
 
         byte[] meta = now.Meta.ToArray();
-        int name = "res://hero.wskl".Length;
-        WmdlFile old = WmdlFile.Read(With(7, meta[..^(4 + name)]), "old.wmdl");
-        Assert.True(old.Skeleton.IsEmpty);
-        Assert.Empty(old.ReadAnimations().Sockets);
-        Assert.Contains("skeleton", Assert.Throws<ContentException>(() => WmdlFile.Read(With(8, [.. meta[..^1], (byte)'x']), "x.wmdl")).Message, StringComparison.Ordinal);
-        Assert.Throws<ContentException>(() => WmdlFile.Read(With(8, meta[..^1]), "x.wmdl"));
+        Assert.Contains("skeleton", Assert.Throws<ContentException>(() => WmdlFile.Read(With([.. meta[..^1], (byte)'x']), "x.wmdl")).Message, StringComparison.Ordinal);
+        Assert.Throws<ContentException>(() => WmdlFile.Read(With(meta[..^1]), "x.wmdl"));
     }
 
     [Fact]

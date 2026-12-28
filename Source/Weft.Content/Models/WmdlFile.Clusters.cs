@@ -6,7 +6,7 @@ using Weft.Content.Formats;
 
 namespace Weft.Content.Models;
 
-/// <summary>The meshes' cluster hierarchies in a model file (version 5): two counts a mesh at the end of <c>META</c>, the levels' indices after the mesh's own in its index block, and the clusters in <c>CLUS</c>.</summary>
+/// <summary>The meshes' cluster hierarchies in a model file: two counts a mesh at the end of <c>META</c>, the levels' indices after the mesh's own in its index block, and the clusters in <c>CLUS</c>.</summary>
 public sealed partial class WmdlFile
 {
     /// <summary>The kind of the block that holds the clusters of every mesh that has a hierarchy, mesh after mesh: <c>CLUS</c>.</summary>

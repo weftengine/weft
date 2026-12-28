@@ -275,18 +275,6 @@ public sealed class ClusterLodTests
     }
 
     [Fact]
-    public void AVersion4FileIsReadAsAModelWithNoClusters()
-    {
-        byte[] file = WmdlFile.Write(Model(Triangle()));
-
-        WmdlFile read = WmdlFile.Read(Rewrap(file, 4, meta => meta[..^(8 + 12 + 4)]), "old.wmdl"); // version 5 added a mesh's two cluster counts at the end of META (and version 6 three numbers after them, version 8 an empty name)
-
-        Assert.Equal(4, read.Container.FormatVersion);
-        Assert.Null(Assert.Single(read.ToModelData([]).Meshes).Clusters);
-        Assert.DoesNotContain(read.Container.Blocks, b => b.Kind == WmdlFile.ClusterKindId);
-    }
-
-    [Fact]
     public void ClustersThatARendererCouldNotTrustAreRefused()
     {
         byte[] file = WmdlFile.Write(Model(Clustered()));

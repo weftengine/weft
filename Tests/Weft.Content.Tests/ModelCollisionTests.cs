@@ -330,27 +330,6 @@ public sealed unsafe class ModelCollisionTests
         AssertSame(terrain, read.ReadCollision());
     }
 
-    [Fact]
-    public void AVersion3FileIsReadAsAModelWithNoShape()
-    {
-        byte[] v5 = WriteWith(null);
-        BinaryAsset asset = BinaryAsset.Read(v5, "x");
-        var v3 = new BinaryAssetWriter(WmdlFile.Magic, 3);
-        v3.AddMeta(asset.Meta[..^(1 + 8 + 12 + 4)]); // a version 3 META ends with the sockets: the shape's kind byte is version 4's, the mesh's two cluster counts version 5's, the skin and ragdoll sizes version 6's, the skeleton's name version 8's
-        for (int i = 1; i < asset.Blocks.Count; i++)
-        {
-            BinaryBlock b = asset.Blocks[i];
-            v3.AddBlock(b.Kind, asset.ReadBlock(i).ToArray(), b.Codec, b.AlignmentLog2, b.Stride, b.Flags);
-        }
-
-        WmdlFile read = WmdlFile.Read(v3.ToArray(), "old.wmdl");
-
-        Assert.Equal(3, read.Container.FormatVersion);
-        Assert.Equal(CollisionKind.None, read.CollisionKind);
-        Assert.Same(ModelCollision.None, read.ReadCollision());
-        Assert.Single(read.ToModelData([]).Meshes);
-    }
-
     /// <summary>The same file with another META, and other bytes in the <c>COLL</c> block where asked: the checksums are right, so the reader has to judge the content.</summary>
     private static byte[] Rewrap(byte[] file, Func<byte[], byte[]> meta, Func<byte[], byte[]>? collisionBlock = null, bool dropCollision = false, bool addBlock = false)
     {
