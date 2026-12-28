@@ -229,7 +229,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         DrawLevels(model);
         canvas = CanvasOf(model);
         DrawBody(ctx, model, canvas);
-        DrawStatus(ctx, model, canvas);
+        DrawStatus(ctx, model);
         HandleShortcuts(ctx, model, canvas);
         if (!ImGui.IsAnyItemActive())
         {
@@ -238,7 +238,17 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
 
         Ui.End();
         DrawCodeWindow(ctx, model);
+        if (_opened is { } opened)
+        {
+            _opened = null;
+            ctx.OpenAnimationGraph?.Invoke(opened);
+        }
     }
+
+    private string? _opened;
+
+    /// <summary>Opens the animation graph at <paramref name="path"/> once this window has been drawn: it may take the place of the graph that is open here.</summary>
+    private protected void OpenAfter(string path) => _opened = path;
 
     // Where the graph that is edited is in the file: each of the graphs it is inside is a button that goes back to it.
     private static void DrawLevels(GraphEditorModel model)
@@ -437,13 +447,11 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         ImGui.EndChild();
     }
 
-    // What the graph compiles to, in one line under the canvas: a check or a cross, the first thing that is wrong (a click selects the node it names), and how big the graph is.
-    private void DrawStatus(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas)
+    // What the graph compiles to, in one line under the canvas: a check or a cross, the first thing that is wrong (a click goes to it) and a list of the others, and how big the graph is.
+    private void DrawStatus(EditorContext ctx, GraphEditorModel model)
     {
-        IReadOnlyList<string> diagnostics = model.LastCompile is { Success: false } failed ? failed.Diagnostics
-            : model.LastAnimationCompile is { Success: false } animationFailed ? animationFailed.Diagnostics
-            : [];
-        bool good = diagnostics.Count == 0;
+        IReadOnlyList<GraphProblem> problems = model.Problems;
+        bool good = problems.Count == 0;
         uint color = good ? GraphStyle.Good : GraphStyle.Bad;
         IconUi.Inline(ctx.Icons, good ? IconId.Check : IconId.Error, tint: color);
         if (good)
@@ -454,27 +462,27 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         }
         else
         {
-            ImGui.PushStyleColorU32(ImGuiCol.Text, color);
-            string first = diagnostics[0];
-            string? node = GraphLinking.NodeNamedIn(model.Document, first);
-            bool picked;
-            fixed (byte* label = Weft.Interop.Utf8.ToZeroTerminated($"{first}##diagnostic"))
-            {
-                picked = ImGui.SelectableBool(label, false, ImGuiSelectableFlags.None, Gui.V(new Vector2(Math.Min(Gui.Scaled(520f), Gui.Available.X * 0.6f), 0f)));
-            }
-
-            if (picked && node is not null)
-            {
-                canvas.Select(node);
-            }
-
-            ImGui.PopStyleColor(1);
-            Gui.Tooltip(string.Join('\n', diagnostics) + (node is null ? "" : "\nClick to select the node."));
-            if (diagnostics.Count > 1)
+            DrawProblem(model, problems[0], Math.Min(Gui.Scaled(520f), Gui.Available.X * 0.6f));
+            if (problems.Count > 1)
             {
                 Gui.SameLine();
-                Ui.Text($"(+{diagnostics.Count - 1} more)");
+                if (Gui.SmallButton($"{problems.Count - 1} more...###more_problems"))
+                {
+                    Gui.OpenPopup("problems");
+                }
             }
+        }
+
+        if (Gui.BeginPopup("problems"))
+        {
+            for (int i = 0; i < problems.Count; i++)
+            {
+                Gui.PushId(i);
+                DrawProblem(model, problems[i], 0f);
+                Gui.PopId();
+            }
+
+            Gui.EndPopup();
         }
 
         Gui.SameLine(Gui.Scaled(16f));
@@ -489,6 +497,36 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         }
 
         ImGui.PopStyleColor(1);
+    }
+
+    // One thing that is wrong: a click goes to it, through the levels.
+    private void DrawProblem(GraphEditorModel model, GraphProblem problem, float width)
+    {
+        bool picked;
+        ImGui.PushStyleColorU32(ImGuiCol.Text, GraphStyle.Bad);
+        fixed (byte* label = Weft.Interop.Utf8.ToZeroTerminated($"{problem.Text}###problem"))
+        {
+            picked = ImGui.SelectableBool(label, false, ImGuiSelectableFlags.None, Gui.V(new Vector2(width, 0f)));
+        }
+
+        ImGui.PopStyleColor(1);
+        Gui.Tooltip(problem.HasPlace ? $"{problem.Text}\nClick to go there." : problem.Text);
+        if (!picked || !problem.HasPlace || !model.GoTo(problem))
+        {
+            return;
+        }
+
+        GraphCanvas canvas = CanvasOf(model);
+        if (problem.Node is { } node)
+        {
+            canvas.Select(node);
+            canvas.Reveal(node);
+        }
+        else
+        {
+            canvas.SelectTransition(problem.Transition);
+            canvas.Reveal(model.Document.Transitions[problem.Transition].From);
+        }
     }
 
     /// <summary>How much there is in the graph that is edited, in words.</summary>

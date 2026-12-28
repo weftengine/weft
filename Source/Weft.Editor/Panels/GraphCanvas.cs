@@ -30,6 +30,12 @@ internal sealed class GraphCanvasHooks
 
     /// <summary>What the header of a node says, when it is not the name of its type (null).</summary>
     public Func<ContentGraphNode, string?>? Title { get; init; }
+
+    /// <summary>Whether a node with no graph inside opens something else: a file that it names.</summary>
+    public Func<ContentGraphNode, bool>? Opens { get; init; }
+
+    /// <summary>Opens what <see cref="Opens"/> says a node does.</summary>
+    public Action<ContentGraphNode>? Open { get; init; }
 }
 
 /// <summary>
@@ -108,6 +114,31 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
     /// <summary>Selects the node <paramref name="nodeId"/> (and nothing else) once it has been drawn.</summary>
     public void Select(string nodeId) => _pendingSelect = nodeId;
 
+    /// <summary>Moves the view so that <paramref name="nodeId"/> is in the middle of it, when it is not in the view.</summary>
+    public void Reveal(string nodeId) => _revealed = nodeId;
+
+    private string? _revealed;
+
+    private void RevealAsked(GraphEditorModel model)
+    {
+        if (_revealed is null || !_isCentered)
+        {
+            return; // a level that is entered now shows the whole of its graph first
+        }
+
+        if (model.Document.FindNode(_revealed) is { } node && DrawnSize(node.Id) is { } size)
+        {
+            Vector2 min = new Vector2(node.X, node.Y) + _panning;
+            if (min.X < 0f || min.Y < 0f || min.X + size.Width > _canvasSize.X || min.Y + size.Height > _canvasSize.Y)
+            {
+                Vector2 pan = ((_canvasSize - new Vector2(size.Width, size.Height)) * 0.5f) - new Vector2(node.X, node.Y);
+                Nodes.EditorResetPanning(MathF.Round(pan.X), MathF.Round(pan.Y));
+            }
+        }
+
+        _revealed = null;
+    }
+
     /// <summary>Opens the menu of node types for a node that will be added in the middle of the canvas.</summary>
     public void OpenAddMenu()
     {
@@ -137,6 +168,7 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
         AnodesEditor* previousEditor = Enter();
         KeepSelection(model);
         CenterOnce(model);
+        RevealAsked(model);
         var linkedIn = new HashSet<(string Node, string Pin)>();
         var linkedOut = new HashSet<(string Node, string Pin)>();
         foreach (ContentGraphLink link in model.Document.Links)
@@ -244,7 +276,10 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
         if (_entered is { } entered)
         {
             _entered = null;
-            _ = model.Enter(entered); // after everything that is of this graph
+            if (!model.Enter(entered) && model.Document.FindNode(entered) is { } node && hooks.Opens?.Invoke(node) == true) // after everything that is of this graph
+            {
+                hooks.Open?.Invoke(node);
+            }
         }
     }
 
@@ -968,7 +1003,7 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
 
         if (_contextNode is { } nodeId && model.Document.FindNode(nodeId) is { } node)
         {
-            if (node.Inner is not null && IconUi.MenuItem(ctx.Icons, IconId.FolderOpen, "Open"))
+            if ((node.Inner is not null || hooks.Opens?.Invoke(node) == true) && IconUi.MenuItem(ctx.Icons, IconId.FolderOpen, "Open"))
             {
                 _entered = nodeId;
             }

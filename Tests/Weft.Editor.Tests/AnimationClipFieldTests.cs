@@ -187,10 +187,10 @@ public sealed class AnimationClipFieldTests : IDisposable
     [Fact]
     public void ANodeOfAGraphShowsTheClipByFileAndName()
     {
-        Assert.Equal("Walk", Panels.AnimationGraphPanel.ClipText(GraphProperty.Text("clip", "Walk")));
-        Assert.Equal("walk.gltf#Walk", Panels.AnimationGraphPanel.ClipText(GraphProperty.Asset("clip", new AssetRef("res://anims/walk.gltf#Walk", _walk))));
-        Assert.Equal("walk.gltf#A|B", Panels.AnimationGraphPanel.ClipText(GraphProperty.Text("clip", "res://anims/walk.gltf#A|B")));
-        Assert.Equal($"{_walk}#Walk", Panels.AnimationGraphPanel.ClipText(GraphProperty.Text("clip", $"{_walk}#Walk")));
+        Assert.Equal("Walk", Panels.AnimationNodeView.AssetText(GraphProperty.Text("clip", "Walk")));
+        Assert.Equal("walk.gltf#Walk", Panels.AnimationNodeView.AssetText(GraphProperty.Asset("clip", new AssetRef("res://anims/walk.gltf#Walk", _walk))));
+        Assert.Equal("walk.gltf#A|B", Panels.AnimationNodeView.AssetText(GraphProperty.Text("clip", "res://anims/walk.gltf#A|B")));
+        Assert.Equal($"{_walk}#Walk", Panels.AnimationNodeView.AssetText(GraphProperty.Text("clip", $"{_walk}#Walk")));
     }
 
     [Fact]

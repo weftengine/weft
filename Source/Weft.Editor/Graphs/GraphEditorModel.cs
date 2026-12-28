@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Weft.Content;
 using Weft.Content.Animation;
 using Weft.Content.Assets;
@@ -28,8 +29,8 @@ public sealed partial class GraphEditorModel
     private int _nextId = 1;
     private string? _gesture;
 
-    /// <summary>The file as it was before an edit, and the level the edit was made in.</summary>
-    private readonly record struct Step(GraphDocument Root, IReadOnlyList<string> Level);
+    /// <summary>The file as it was before an edit, and the level the edit was made in; null for one that is seen at every level (the parameters).</summary>
+    private readonly record struct Step(GraphDocument Root, IReadOnlyList<string>? Level);
 
     /// <summary>Creates an editing model for the graph file at <paramref name="path"/>: its extension says which format it is.</summary>
     public GraphEditorModel(
@@ -115,6 +116,8 @@ public sealed partial class GraphEditorModel
             Show(Empty(Path), []);
             LoadProblem = e.Message;
             LastCompile = null;
+            LastAnimationCompile = null;
+            Problems = [];
         }
     }
 
@@ -135,6 +138,11 @@ public sealed partial class GraphEditorModel
         }
 
         ChangedOnDisk = stale;
+        if (LastAnimationCompile is { Uses.Count: > 0 })
+        {
+            Compile(); // one of the graphs that this one uses may be the file that changed
+        }
+
         return false;
     }
 
@@ -563,7 +571,7 @@ public sealed partial class GraphEditorModel
         _gesture = null;
         Step step = _undo.Pop();
         _redo.Push(new Step(Root, step.Level));
-        Show(step.Root, step.Level);
+        Show(step.Root, step.Level ?? Level);
         Dirty = true;
         Compile();
         return true;
@@ -580,7 +588,7 @@ public sealed partial class GraphEditorModel
         _gesture = null;
         Step step = _redo.Pop();
         _undo.Push(new Step(Root, step.Level));
-        Show(step.Root, step.Level);
+        Show(step.Root, step.Level ?? Level);
         Dirty = true;
         Compile();
         return true;
@@ -595,6 +603,9 @@ public sealed partial class GraphEditorModel
         LastAnimationCompile = Root.Format == AssetFormats.AnimationGraph
             ? AnimationGraphCompiler.Compile(Root, _open, Path)
             : null;
+        Problems = LastCompile is { Success: false } shader ? [.. shader.Diagnostics.Select(ProblemOf)]
+            : LastAnimationCompile is { Success: false } animation ? [.. animation.Problems.Select(ProblemOf)]
+            : [];
     }
 
     /// <summary>
@@ -654,7 +665,7 @@ public sealed partial class GraphEditorModel
     // A mutation with a gesture key that is the key of the last one, and no other edit in between, replaces the document the last one made instead of adding a step: a drag over a number is one step.
     private void PushMutation(GraphDocument next, string? gesture = null) => PushRoot(Replace(Root, Level, 0, next), gesture);
 
-    private void PushRoot(GraphDocument root, string? gesture = null)
+    private void PushRoot(GraphDocument root, string? gesture = null, bool isOfLevel = true)
     {
         if (ReadOnly)
         {
@@ -665,7 +676,7 @@ public sealed partial class GraphEditorModel
         _gesture = gesture;
         if (!joins)
         {
-            _undo.Push(new Step(Root, Level));
+            _undo.Push(new Step(Root, isOfLevel ? Level : null));
         }
 
         _redo.Clear();

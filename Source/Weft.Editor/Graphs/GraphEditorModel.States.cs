@@ -99,6 +99,13 @@ public sealed partial class GraphEditorModel
 
     // ---- States -------------------------------------------------------------------------------------------------------------------------
 
+    /// <summary>The id of the state that the state machine <paramref name="machine"/> starts in, or null when it says one that is not there.</summary>
+    public static string? StartOf(GraphNode machine)
+    {
+        ArgumentNullException.ThrowIfNull(machine);
+        return machine.Inner is { } states ? StartOf(machine, states) : null;
+    }
+
     // The first state, for a machine that does not say.
     private static string? StartOf(GraphNode machine, GraphDocument states) =>
         machine.FindProperty("default") is not { Value.Length: > 0 } start ? FirstOf(states) : states.FindNode(start.Value) is { Type: AnimationGraphRegistry.State } node ? node.Id : null;

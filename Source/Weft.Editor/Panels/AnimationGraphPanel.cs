@@ -27,12 +27,31 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
     internal override GraphEditorModel CreateModel(EditorProject project, string path) => new(project.Session.World.Files!, path, AnimationGraphRegistry.CreateNode, assets: project.Session.World.Assets);
 
     /// <inheritdoc/>
-    internal override GraphCanvasHooks CreateHooks() => new() { DrawNodeBody = DrawNodeBody, Title = static node => node.Type == AnimationGraphRegistry.State ? GraphEditorModel.NameOf(node) : null };
+    internal override GraphCanvasHooks CreateHooks() => new()
+    {
+        DrawNodeBody = DrawNodeBody,
+        Title = static node => node.Type == AnimationGraphRegistry.State ? GraphEditorModel.NameOf(node) : null,
+        Opens = node => AnimationNodeView.FileOf(Ctx!, node) is not null,
+        Open = OpenNode,
+    };
 
-    private const string ClipProperty = "clip";
+    /// <inheritdoc/>
+    protected override void OnOpened(EditorProject project) => _parameters.Clear();
 
-    // What a person reads for the clip of a node: its name, or for one of another file the file's and its own (walk.glb#Walk).
-    internal static string ClipText(GraphProperty clip) => VfsPath.IsVirtual(clip.Value) && AssetRef.TryParse(clip.Value, out AssetRef reference) ? AssetCatalog.NameOf(reference.HasPath ? reference.Path : clip.Value) : clip.Value;
+    private readonly AnimationParametersView _parameters = new();
+
+    // Goes into the graph inside a node, or opens the file it names.
+    private void OpenNode(ContentGraphNode node)
+    {
+        if (node.Inner is not null)
+        {
+            Canvas?.Enter(node.Id);
+        }
+        else if (AnimationNodeView.FileOf(Ctx!, node) is { } file)
+        {
+            OpenAfter(file);
+        }
+    }
 
     // A line in the node that says what it plays or reads: the clip, the parameter. One with a graph has a button that opens it.
     private void DrawNodeBody(ContentGraphNode node, float width)
@@ -52,6 +71,18 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
             return;
         }
 
+        if (AnimationNodeView.FileOf(Ctx!, node) is { } file)
+        {
+            ImGui.Dummy(Gui.V(new Vector2(0f, 2f)));
+            if (Gui.SmallButton($"{VfsPath.FileName(file)}...##open_{node.Id}"))
+            {
+                OpenNode(node);
+            }
+
+            Gui.Tooltip("Open this graph (or double-click the node)");
+            return;
+        }
+
         GraphProperty? summary = node.FindProperty("clip") is { Value.Length: > 0 } clip ? clip : node.FindProperty("param") is { Value.Length: > 0 } param ? param : null;
         if (summary is null)
         {
@@ -60,58 +91,14 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
 
         ImGui.Dummy(Gui.V(new Vector2(0f, 2f)));
         ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
-        Ui.Text($"{FieldLabels.Humanize(summary.Name)}: {(summary.Name == ClipProperty ? ClipText(summary) : summary.Value)}");
+        Ui.Text($"{FieldLabels.Humanize(summary.Name)}: {AnimationNodeView.AssetText(summary)}");
         ImGui.PopStyleColor(1);
-    }
-
-    // The clip of a node: the name of one of the model's, typed (the graph does not know the model it will play on), or one of another file, picked from the list of the clips there are or dropped as a model file.
-    private static void DrawClip(EditorContext ctx, GraphEditorModel model, ContentGraphNode node, GraphProperty prop)
-    {
-        AssetCatalog catalog = ctx.Project.Catalog;
-        AssetPicker picker = catalog.PickerFor(AssetCatalog.ClipType);
-        string value = prop.Value;
-        Gui.PushId(node.Id);
-        ImGui.SetNextItemWidth(-(ImGui.GetFrameHeight() + ImGui.GetStyle()->ItemInnerSpacing.X));
-        if (Gui.InputText("##clip", ref value))
-        {
-            model.SetProperty(node.Id, GraphProperty.Text(prop.Name, value), merge: true);
-        }
-
-        if (VfsPath.IsVirtual(prop.Value))
-        {
-            Gui.Tooltip(prop.Value);
-        }
-
-        string? picked = null;
-        if (Gui.BeginDropTarget())
-        {
-            if (Gui.AcceptText("ASSET") is { } dropped)
-            {
-                picked = AssetPart.TrySplit(dropped, out _, out _) ? dropped : AssetKinds.TypeOfPath(dropped) == "model" && catalog.ClipsOf(dropped) is [string first, ..] ? AssetPart.Join(dropped, first) : null;
-            }
-
-            Gui.EndDropTarget();
-        }
-
-        ImGui.SameLine(0f, ImGui.GetStyle()->ItemInnerSpacing.X);
-        if (IconUi.IconButton(ctx.Icons, IconId.FileAnimationGraph, "pick_clip", "Pick a clip of a model file"))
-        {
-            picker.Open();
-            Gui.OpenPopup("pick");
-        }
-
-        picked = ImGuiInspectorUi.DrawPicker(picker) ?? picked;
-        if (picked is not null)
-        {
-            model.SetProperty(node.Id, GraphProperty.Asset(prop.Name, catalog.RefOf(picked)));
-        }
-
-        Gui.PopId();
     }
 
     /// <inheritdoc/>
     private protected override void DrawSidePanel(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas)
     {
+        _parameters.Draw(ctx, model);
         if (canvas.SelectedTransition is >= 0 and var transition && transition < model.Document.Transitions.Count)
         {
             TransitionView.Draw(ctx, model, canvas, transition);
@@ -128,31 +115,7 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
             Ui.Text($"{def?.Category ?? "Unknown"} node, id {node.Id}");
             ImGui.PopStyleColor(1);
             ImGui.Spacing();
-            Gui.SeparatorText("Properties");
-            bool any = false;
-            foreach (GraphProperty prop in node.Properties.Where(p => !p.IsRef || p.Name == ClipProperty))
-            {
-                any = true;
-                Ui.Text(FieldLabels.Humanize(prop.Name));
-                if (prop.Name == ClipProperty)
-                {
-                    DrawClip(ctx, model, node, prop);
-                    continue;
-                }
-
-                string value = prop.Value;
-                ImGui.SetNextItemWidth(-1f);
-                if (Gui.InputText($"##{node.Id}_{prop.Name}", ref value))
-                {
-                    model.SetProperty(node.Id, GraphProperty.Text(prop.Name, value), merge: true);
-                }
-            }
-
-            if (!any)
-            {
-                Ui.Text("This node has no properties.");
-            }
-
+            AnimationNodeView.Draw(ctx, model, node, OpenNode);
             if (model.IsMachine)
             {
                 TransitionView.DrawList(ctx, model, canvas, node.Id);

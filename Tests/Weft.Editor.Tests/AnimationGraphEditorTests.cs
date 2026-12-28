@@ -194,4 +194,129 @@ public sealed class AnimationGraphEditorTests : IDisposable
         model.SetProperty("u", GraphProperty.Text("graph", "res://hero.wagh"));
         Assert.Contains("uses itself", Assert.Single(model.LastAnimationCompile!.Problems).Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void AParameterIsRenamedWhereverItIsNamed()
+    {
+        GraphEditorModel model = OpenMachine(out string machine);
+        Assert.Equal(0, model.AddParameter(GraphParameterType.Number));
+        Assert.Equal(1, model.AddParameter(GraphParameterType.Number));
+        Assert.Equal(["value", "value2"], model.Root.Parameters.Select(static p => p.Name));
+        GraphNode run = model.AddNode(AnimationGraphRegistry.State, 200f, 0f);
+        model.SetProperty(run.Id, GraphProperty.Text("clip", "Run"));
+        model.SetProperty(model.StartState!, GraphProperty.Text("clip", "Idle"));
+        int transition = model.AddTransition(model.StartState!, run.Id);
+        Assert.True(model.SetTransition(transition, model.Document.Transitions[transition] with { Conditions = [new GraphCondition("value", TransitionCompare.Greater, "0.5"), new GraphCondition("value2", TransitionCompare.Less, "3")] }));
+        Assert.True(model.SetPlays(run.Id, StatePlays.Graph));
+        Assert.True(model.Enter(run.Id));
+        GraphNode blend = model.AddNode(AnimationGraphRegistry.Blend, 0f, 300f);
+        model.SetProperty(blend.Id, GraphProperty.Text("param", "value"));
+        Assert.Equal((2, 1), (model.UsesOf("value"), model.UsesOf("value2")));
+
+        Assert.False(model.RenameParameter(0, "value2", out string? error));
+        Assert.Contains("value2", error, StringComparison.Ordinal);
+        Assert.False(model.RenameParameter(0, "  ", out error));
+        Assert.NotNull(error);
+        Assert.False(model.RenameParameter(0, "value", out error));                                       // the name it has: nothing to do, nothing wrong
+        Assert.Null(error);
+        Assert.True(model.RenameParameter(0, " speed ", out error), error);
+        Assert.Equal((0, 2), (model.UsesOf("value"), model.UsesOf("speed")));
+        Assert.Equal("speed", model.Document.FindNode(blend.Id)!.FindProperty("param")!.Value);           // the level that is open is the one it was
+        Assert.Equal([machine, run.Id], model.Level);
+        model.GoTo([]);
+        Assert.True(model.Undo());
+        Assert.Equal((2, 0), (model.UsesOf("value"), model.UsesOf("speed")));
+        Assert.Empty(model.Level);                                                                        // the parameters are seen at every level: the one that is open stays
+    }
+
+    [Fact]
+    public void AParameterOfAnotherTypeIsAskedWhatItCanAnswer()
+    {
+        GraphEditorModel model = OpenMachine(out _);
+        _ = model.AddParameter(GraphParameterType.Number);
+        GraphNode run = model.AddNode(AnimationGraphRegistry.State, 200f, 0f);
+        model.SetProperty(run.Id, GraphProperty.Text("clip", "Run"));
+        model.SetProperty(model.StartState!, GraphProperty.Text("clip", "Idle"));
+        int transition = model.AddTransition(model.StartState!, run.Id);
+        Assert.True(model.SetTransition(transition, model.Document.Transitions[transition] with { Conditions = [new GraphCondition("value", TransitionCompare.Greater, "2.5")] }));
+        Assert.True(model.SetParameterValue(0, 1.6f));
+        Assert.Equal("1.6", model.Root.Parameters[0].Value);
+        GraphCondition Condition() => Assert.Single(model.Document.Transitions[transition].Conditions);
+
+        Assert.True(model.SetParameterType(0, GraphParameterType.Integer));
+        Assert.Equal(("2", TransitionCompare.Greater, "2.5"), (model.Root.Parameters[0].Value, Condition().Compare, Condition().Value));
+        Assert.True(model.SetParameterType(0, GraphParameterType.Boolean));
+        Assert.Equal(("true", new GraphCondition("value")), (model.Root.Parameters[0].Value, Condition()));
+        Assert.True(model.SetTransition(transition, model.Document.Transitions[transition] with { Conditions = [new GraphCondition("value", TransitionCompare.Equal, "false")] }));
+        Assert.True(model.SetParameterType(0, GraphParameterType.Trigger));
+        Assert.Equal(("", new GraphCondition("value")), (model.Root.Parameters[0].Value, Condition()));   // a trigger is set or it is not
+        Assert.False(model.SetParameterValue(0, 1f));
+        Assert.True(model.LastAnimationCompile!.Success, string.Join(" ", model.LastAnimationCompile.Diagnostics));
+
+        Assert.False(model.MoveParameter(0, 1));
+        _ = model.AddParameter(GraphParameterType.Boolean);
+        Assert.True(model.MoveParameter(1, -1));
+        Assert.Equal(["flag", "value"], model.Root.Parameters.Select(static p => p.Name));
+        Assert.True(model.RemoveParameter(1));
+        Assert.Equal(transition, Assert.Single(model.Problems).Transition);                              // what asked for it is for the author to change
+    }
+
+    [Fact]
+    public void AProblemSaysWhereItIsInTheNamesOfTheGraph()
+    {
+        GraphEditorModel model = OpenMachine(out string machine);
+        GraphNode run = model.AddNode(AnimationGraphRegistry.State, 200f, 0f);
+        model.SetProperty(run.Id, GraphProperty.Text("name", "Run"));
+        model.SetProperty(model.StartState!, GraphProperty.Text("clip", "Idle"));
+        model.SetProperty(run.Id, GraphProperty.Text("clip", "Run"));
+        int transition = model.AddTransition(model.StartState!, run.Id);
+        model.GoTo([]);
+
+        GraphProblem problem = Assert.Single(model.Problems);
+        Assert.StartsWith("State Machine: The transition State -> Run ", problem.Text, StringComparison.Ordinal);
+        Assert.True(problem.HasPlace);
+        Assert.True(model.GoTo(problem));
+        Assert.Equal([machine], model.Level);
+        Assert.Equal((null, transition), (problem.Node, problem.Transition));
+
+        Assert.True(model.RemoveTransition(transition));
+        Assert.False(model.GoTo(problem));                                                                // what it was about is gone
+        model.SetProperty(run.Id, GraphProperty.Text("speed", "fast"));
+        model.GoTo([]);
+        problem = Assert.Single(model.Problems);
+        Assert.StartsWith("State Machine > Run: ", problem.Text, StringComparison.Ordinal);
+        Assert.True(model.GoTo(problem));
+        Assert.Equal([machine], model.Level);
+        Assert.Equal(run.Id, problem.Node);
+    }
+
+    [Fact]
+    public void AGraphIsCompiledAgainWhenOneItUsesChanges()
+    {
+        GraphDocument used = AnimationGraphRegistry.CreateDefaultGraph(AssetUid.New());
+        _files.WriteAllText("res://arms.wagh", used.ToXml());
+        GraphEditorModel model = Open(AnimationGraphRegistry.CreateDefaultGraph(AssetUid.New()));
+        GraphNode use = model.AddNode(AnimationGraphRegistry.Use, 0f, 300f);
+        Assert.True(model.LinkToNode(use.Id, "out", GraphPinDirection.Out, model.Document.Nodes.First(static n => n.Type == AnimationGraphRegistry.Output).Id));
+        model.SetProperty(use.Id, GraphProperty.Asset("graph", AssetRef.Parse("res://arms.wagh")));
+        Assert.Empty(model.Problems);
+
+        _files.WriteAllText("res://arms.wagh", (used with { Links = [], Nodes = [used.Nodes[0]] }).ToXml());
+        Assert.False(model.FollowDisk());
+        Assert.Equal(use.Id, Assert.Single(model.Problems).Node);
+        _files.WriteAllText("res://arms.wagh", used.ToXml());
+        Assert.False(model.FollowDisk());
+        Assert.Empty(model.Problems);
+    }
+
+    [Fact]
+    public void ABlendHasAValueForEachInput()
+    {
+        GraphNode node = AnimationGraphRegistry.CreateNode("n1", AnimationGraphRegistry.Blend1D, 0f, 0f);
+        Assert.Equal([0f, 0.5f, 1f, 1.5f], BlendThresholds.Of(node));
+        GraphNode With(string text) => node with { Properties = [GraphProperty.Text(BlendThresholds.Property, text)] };
+        Assert.Equal([0f, 2f, 3f, 4f], BlendThresholds.Of(With("0, 2")));
+        Assert.Equal([-1f, 0f, 5f, 6f], BlendThresholds.Of(With("-1, fast, 5, NaN, 7")));
+        Assert.Equal("0,0.25,3", BlendThresholds.ToProperty([0f, 0.25f, 3f]).Value);
+    }
 }
