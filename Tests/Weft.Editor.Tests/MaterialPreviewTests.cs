@@ -25,7 +25,7 @@ public sealed class MaterialPreviewTests : IDisposable
     {
         NativeRequirements.Require(typeof(ImGui).Assembly, "cimgui");
         _host = new ImGuiHost();
-        _context = new EditorContext(_rig.Project, new EditorCamera(), new EditorLog(), _host);
+        _context = new EditorContext(_rig.Project, new EditorCamera(), new EditorLog());
         _preview = new MaterialPreview(() => _gpu);
     }
 

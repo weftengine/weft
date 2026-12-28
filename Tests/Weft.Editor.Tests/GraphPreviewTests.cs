@@ -24,7 +24,7 @@ public sealed class GraphPreviewTests
         NativeRequirements.Require(typeof(ImGui).Assembly, "cimgui");
         using var rig = new ProjectRig();
         using var host = new ImGuiHost();
-        var context = new EditorContext(rig.Project, new EditorCamera(), new EditorLog(), host);
+        var context = new EditorContext(rig.Project, new EditorCamera(), new EditorLog());
         var fails = true;
         var gpu = new FakeThumbnailGpu { Fails = () => fails };
         using var preview = new GraphPreview(() => gpu);

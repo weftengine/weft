@@ -114,7 +114,7 @@ public sealed unsafe class MaterialGraphPanel() : GraphPanelBase("Visual shader"
     {
         Gui.SeparatorText("Preview");
         bool settled = !ImGui.IsAnyItemActive() && !Gui.MouseDown(ImGuiMouseButton.Left);
-        _preview.Update(ctx, ctx.Project, model, ImGui.GetTime(), settled);
+        _preview.Update(ctx, ctx.Project, model, Gui.Now, settled);
         float side = Math.Min(Gui.Available.X, Gui.Scaled(Thumbnails.ThumbnailGpuSource.PreviewSize));
         ShapePreviewView.Draw(ctx, _preview, new Vector2(side, side));
     }

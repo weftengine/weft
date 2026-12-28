@@ -15,6 +15,9 @@ internal sealed class DocumentWindow(string id)
     /// <summary>Puts the window beside the viewport when it is drawn next.</summary>
     public void Dock() => _dockNext = true;
 
+    /// <summary>It is to have the focus when it is drawn next.</summary>
+    public bool WantsFocus => _focusNext;
+
     /// <summary>Gives the window the focus when it is drawn next.</summary>
     public void Focus() => _focusNext = true;
 
@@ -43,6 +46,7 @@ internal sealed class DocumentWindow(string id)
         }
 
         bool visible = Ui.Begin($"{title}###{id}", ref open, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+        ctx.TabMenu?.Invoke();
         _docked = ImGui.IsWindowDocked();
         return visible;
     }

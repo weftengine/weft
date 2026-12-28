@@ -30,7 +30,7 @@ public sealed unsafe class HierarchyPanelTests
 
         public PanelRig(ProjectRig rig)
         {
-            Context = new EditorContext(rig.Project, new EditorCamera(), new EditorLog(), _host) { Clipboard = new MemoryClipboard() };
+            Context = new EditorContext(rig.Project, new EditorCamera(), new EditorLog()) { Clipboard = new MemoryClipboard() };
             Frames(3);
         }
 

@@ -155,7 +155,7 @@ public sealed unsafe class ConsolePanel
                 ImGui.SetScrollHereY(1f);
             }
 
-            if (ImGui.IsWindowFocused(ImGuiFocusedFlags.None) && !Gui.WantsTextInput(ctx.Host) && Gui.Ctrl)
+            if (ImGui.IsWindowFocused(ImGuiFocusedFlags.None) && !Gui.WantsTextInput && Gui.Ctrl)
             {
                 if (Gui.KeyPressed(ImGuiKey.ImGuiKeyC) && model.Selected.Count > 0)
                 {

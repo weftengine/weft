@@ -148,7 +148,7 @@ public sealed unsafe class ViewportPanel
         bool held = project.Debugging.Holding; // the game is stopped in the debugger: nothing here may reach it or change it
         if (project.IsPlaying && !held)
         {
-            _gamePointer.Forward(project.Session.Ui, (Gui.Mouse - min) * density, hovered, ctx.Host.IO->MouseWheel);
+            _gamePointer.Forward(project.Session.Ui, (Gui.Mouse - min) * density, hovered, ImGui.GetIONil()->MouseWheel);
         }
 
         if (!ReferenceEquals(_history, project.History))
@@ -841,7 +841,7 @@ public sealed unsafe class ViewportPanel
     private void MoveCamera(EditorContext ctx, bool hovered, Vector2 size, float dt)
     {
         EditorCamera camera = ctx.Camera;
-        ImGuiIO* io = ctx.Host.IO;
+        ImGuiIO* io = ImGui.GetIONil();
         Vector2 delta = Gui.N(io->MouseDelta);
         bool rmb = Gui.MouseDown(ImGuiMouseButton.Right);
         if (hovered)

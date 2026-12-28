@@ -586,7 +586,7 @@ public sealed unsafe class PrefabModeTests
         using var rig = new ProjectRig();
         SeedPrefabs(rig);
         using var host = new Weft.DevTools.ImGuiHost();
-        var context = new EditorContext(rig.Project, new EditorCamera(), new EditorLog(), host);
+        var context = new EditorContext(rig.Project, new EditorCamera(), new EditorLog());
         context.Camera.View = new CameraView(new Double3(5000, 40, -3000), 90f, 1f, -0.2f, Orthographic: true);
         CameraView scene = context.Camera.View;
         context.FollowStage();

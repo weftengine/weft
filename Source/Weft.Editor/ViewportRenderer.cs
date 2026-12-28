@@ -53,7 +53,7 @@ public sealed class ViewportRenderer : IDisposable
     private uint _renderedHeight;
     private bool _hadScenePostProcess;
 
-    public ViewportRenderer(GraphicsDevice device, ShaderLibrary shaders, ScriptSession session, int framesInFlight, bool playing, Func<bool> viewportHasKeyboard, Func<bool> viewportHasMouse, uint windowId = 0)
+    public ViewportRenderer(GraphicsDevice device, ShaderLibrary shaders, ScriptSession session, int framesInFlight, bool playing, Func<bool> viewportHasKeyboard, Func<bool> viewportHasMouse)
     {
         _device = device;
         _shaders = shaders;
@@ -83,7 +83,7 @@ public sealed class ViewportRenderer : IDisposable
 
             // The game's UI gets the keys and the typed text while the viewport has the keyboard; the pointer is fed by the panel, in the panel's coordinates.
             _viewportHasKeyboard = viewportHasKeyboard;
-            _uiInput = new UiInput(session.Ui, windowId) { PointerEnabled = false, KeyboardEnabled = viewportHasKeyboard };
+            _uiInput = new UiInput(session.Ui, 0) { PointerEnabled = false, KeyboardEnabled = viewportHasKeyboard };
         }
     }
 

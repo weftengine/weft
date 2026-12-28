@@ -32,7 +32,7 @@ public sealed unsafe class PanelInteractionTests : IDisposable
     {
         NativeRequirements.Require(typeof(ImGui).Assembly, "cimgui");
         _host = new ImGuiHost();
-        _context = new EditorContext(_rig.Project, new EditorCamera(), _log, _host) { Clipboard = new MemoryClipboard() };
+        _context = new EditorContext(_rig.Project, new EditorCamera(), _log) { Clipboard = new MemoryClipboard() };
     }
 
     public void Dispose()
@@ -451,7 +451,7 @@ public sealed unsafe class PanelInteractionTests : IDisposable
     public void TheSettingsAreFoundByTheirNamesOnEveryPage()
     {
         _ = _rig.Write("game/game.wgam", "<Game name=\"Garden\" organization=\"Studio\" version=\"1.0.0\"/>");
-        var window = new SettingsWindow(EditorPreferences.Open(System.IO.Path.Combine(_rig.Root, "editor")), new Input.Keymap(), new GizmoSettings(), new Input.ImGuiKeyState(_host));
+        var window = new SettingsWindow(EditorPreferences.Open(System.IO.Path.Combine(_rig.Root, "editor")), new Input.Keymap(), new GizmoSettings(), new Input.ImGuiKeyState());
         window.Show();
         bool project = false;
         void Draw() => window.Draw(project ? _context : null);
@@ -480,7 +480,7 @@ public sealed unsafe class PanelInteractionTests : IDisposable
     [Fact]
     public void TheEscapeThatClosesAPopupIsNotAlsoAShortcut()
     {
-        var keys = new Input.ImGuiKeyState(_host);
+        var keys = new Input.ImGuiKeyState();
         bool open = true;
         var shortcut = new List<bool>();
         void Draw()

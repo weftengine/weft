@@ -22,6 +22,7 @@ using Weft.Editor.Panels;
 using Weft.Editor.Preview;
 using Weft.Editor.Search;
 using Weft.Editor.Thumbnails;
+using Weft.Editor.Windows;
 using Weft.Graphics;
 using Weft.Host;
 using Weft.Graphics.Shaders;
@@ -125,7 +126,6 @@ public static unsafe partial class EditorApp
         using FileLogSink logFile = RunDiagnostics.Start(EditorFolder, "Weft Editor");
         PlatformHost.Initialize();
         var preferences = EditorPreferences.Open(EditorFolder); // its own file in the editor's folder: never the game's user://settings.xml
-        nint ini = Marshal.StringToCoTaskMemUTF8(Path.Combine(EditorFolder, "imgui.ini"));
         try
         {
             (int startWidth, int startHeight) = StartSize(1600, 900);
@@ -133,25 +133,24 @@ public static unsafe partial class EditorApp
             _ = EngineIcon.Apply(window); // the Weft mark; a driver without window icons only returns false
             using var device = GraphicsDevice.Create(new GraphicsDeviceOptions { ApplicationName = "Weft editor", Window = window });
             CrashHandler.SetContext("GPU", device.Name);
-            using var swapchain = device.CreateSwapchain();
-            using var loop = device.CreateFrameLoop(swapchain);
-            using var pool = new TransientPool(device);
+            using var loop = device.CreateFrameLoop();   // what the windows show (the scene, the thumbnails) is drawn in its frames, whether or not the main window can be seen; each window has a loop of its own to be shown with
             ShaderLibrary shaders = ShaderLibrary.Standard(Path.Combine(UserFolders.LocalApplicationData, "Weft", "ShaderCache"));
             using var host = new ImGuiHost();
             EditorFonts.Load(host, FontSize); // Inter Regular and Bold: shared with Weft.UI
             EditorTheme.Select(preferences.BuildPalette());
             EditorTheme.Apply();
             host.EnableDocking();
-            host.Attach(window);
-            host.IO->IniFilename = (byte*)ini;
-            bool hasLayout = File.Exists(Path.Combine(EditorFolder, "imgui.ini"));
+            string layout = Path.Combine(EditorFolder, "imgui.ini");
+            bool hasLayout = File.Exists(layout);
+            using var main = new EditorWindow(PanelPlaces.Main, window, device, host, ownsWindow: false);
+            main.KeepLayoutIn(layout);
             using var imgui = new ImGuiRenderer(device, shaders);
 
             // The thumbnail renderer is declared before the projects, so that it is disposed after them: a project frees its thumbnails first, then this one goes, then the device.
             using var thumbnailGpu = new ThumbnailGpuSource(device, shaders);
             using var icons = new EditorIcons(thumbnailGpu.Get); // uploads through the thumbnail renderer: declared after it, so it is disposed first, with the frames done and before the device
             using var projects = new ProjectHost();
-            using var app = new Frames(log, window, device, loop, pool, imgui, host, shaders, projects, thumbnailGpu, icons, new SdlFileDialogs(window), preferences, hasLayout);
+            using var app = new Frames(log, main, device, loop, imgui, shaders, projects, thumbnailGpu, icons, new SdlFileDialogs(window), preferences, hasLayout);
             if (gameFolder is not null && !projects.TryOpen(gameFolder, user, out string? error))
             {
                 Console.Error.WriteLine(error);
@@ -161,14 +160,13 @@ public static unsafe partial class EditorApp
             app.ShowStartupProblems();
 
             app.Loop();
-            loop.WaitIdle();
+            device.WaitIdle();
             app.Release();
             return device.ValidationErrorCount == 0 ? 0 : 3;
         }
         finally
         {
             EditorFonts.Clear();
-            Marshal.FreeCoTaskMem(ini);
             PlatformHost.Shutdown();
         }
     }
@@ -187,9 +185,7 @@ public static unsafe partial class EditorApp
         private readonly Window _window;
         private readonly GraphicsDevice _device;
         private readonly FrameLoop _loop;
-        private readonly TransientPool _pool;
         private readonly ImGuiRenderer _imgui;
-        private readonly ImGuiHost _host;
         private readonly ShaderLibrary _shaders;
         private readonly ProjectHost _projects;
         private readonly ThumbnailGpuSource _thumbnailGpu;
@@ -250,15 +246,14 @@ public static unsafe partial class EditorApp
         private string _createPrefabPath = "";
         private bool _openCreatePrefab;
 
-        public Frames(EditorLog log, Window window, GraphicsDevice device, FrameLoop loop, TransientPool pool, ImGuiRenderer imgui, ImGuiHost host, ShaderLibrary shaders, ProjectHost projects, ThumbnailGpuSource thumbnailGpu, EditorIcons icons, IFileDialogs dialogs, EditorPreferences prefs, bool hasLayout)
+        public Frames(EditorLog log, EditorWindow main, GraphicsDevice device, FrameLoop loop, ImGuiRenderer imgui, ShaderLibrary shaders, ProjectHost projects, ThumbnailGpuSource thumbnailGpu, EditorIcons icons, IFileDialogs dialogs, EditorPreferences prefs, bool hasLayout)
         {
             _log = log;
-            _window = window;
+            _main = _drawing = _active = _dialogsIn = main;
+            _window = main.Window;
             _device = device;
             _loop = loop;
-            _pool = pool;
             _imgui = imgui;
-            _host = host;
             _shaders = shaders;
             _projects = projects;
             _thumbnailGpu = thumbnailGpu;
@@ -266,7 +261,7 @@ public static unsafe partial class EditorApp
             _layout = hasLayout ? null : PanelLayouts.Default;
             _prefs = prefs;
             _dialogs = dialogs;
-            _keys = new ImGuiKeyState(host);
+            _keys = new ImGuiKeyState();
             _startupProblems.AddRange(prefs.Problems);
             _startupProblems.AddRange(prefs.AttachKeymap(_keymap));
             prefs.ApplyTo(_gizmo);
@@ -274,10 +269,12 @@ public static unsafe partial class EditorApp
             _dialogFlow = new DialogFlow(dialogs, () => _projects.Current, Say, RequestProject, RequestScene, UseBuiltIn);
             _newProject = new NewProjectDialog(dialogs, _dialogFlow.ChooseProject) { Icons = icons };
             _leave = new LeaveGate(Say, then => _dialogFlow.SaveSceneAs(then));
-            _drops = new DropFlow(() => _projects.Current, _dropSurface, window.Id, Say);
+            _drops = new DropFlow(() => _projects.Current, _dropSurface, Say);
             PlatformHost.FilesDropped += _drops.Handle;
             _viewport = new ViewportPanel { ToggleAlone = ToggleMaximized };
             _quickSearch = new QuickSearchWindow(new QuickSearch(Searchable, () => ctx.Project.Catalog.Version));
+            _panels = AllPanels();
+            _places = PanelPlaces.Parse(prefs.Windows, [.. _panels.Select(p => p.Name)]);
             projects.Closing += OnClosing;
             projects.Opened += OnOpened;
         }
@@ -369,6 +366,7 @@ public static unsafe partial class EditorApp
         {
             _materialGraph.Dispose();
             _animationGraph.Dispose();
+            CloseWindows();
         }
 
         private void OnClosing(EditorProject project)
@@ -387,7 +385,8 @@ public static unsafe partial class EditorApp
             _leave.Cancel();
             _openPrefabOverwrite = false;
             _openCreatePrefab = false;
-            _loop.WaitIdle();
+            _device.WaitIdle();   // the frames of every window, which show what goes next
+            FreeDeferred();
             ctx.Viewport?.Dispose();
             ctx.Viewport = null;
 
@@ -417,7 +416,7 @@ public static unsafe partial class EditorApp
             if (_context is null)
             {
                 _prefs.ApplyTo(project.Browser);
-                _context = new EditorContext(project, new EditorCamera(), _log, _host) { Preferences = _prefs, Keymap = _keymap, Gizmo = _gizmo, Keys = _keys, Drops = _drops, Icons = _icons };
+                _context = new EditorContext(project, new EditorCamera(), _log) { Preferences = _prefs, Keymap = _keymap, Gizmo = _gizmo, Keys = _keys, Drops = _drops, Icons = _icons };
             }
             else
             {
@@ -517,6 +516,7 @@ public static unsafe partial class EditorApp
         private void KeepPreferences(EditorProject? project)
         {
             _prefs.CaptureFrom(_gizmo);
+            _prefs.Windows = _places.Format();
             if (project is not null)
             {
                 string folder = Path.GetFullPath(project.GameFolder);
@@ -547,7 +547,7 @@ public static unsafe partial class EditorApp
         private void MakeViewport()
         {
             EditorProject project = _projects.Current!;
-            ctx.Viewport = new ViewportRenderer(_device, _shaders, project.Session, _loop.FramesInFlight, project.IsPlaying, () => ctx.ViewportFocused, () => ctx.ViewportHovered, _window.Id);
+            ctx.Viewport = new ViewportRenderer(_device, _shaders, project.Session, _loop.FramesInFlight, project.IsPlaying, () => ctx.ViewportFocused, () => ctx.ViewportHovered);
         }
 
         /// <summary>Lets go of the open project's GPU objects; the loop has ended.</summary>
@@ -630,7 +630,7 @@ public static unsafe partial class EditorApp
                 if (project is not null)
                 {
                     using ProfilerZone updateZone = Profiler.Zone(s_updateZone);
-                    ctx.Viewport?.UpdateInput(_window);
+                    ctx.Viewport?.UpdateInput(WindowOf("Viewport").Window);
                     project.EffectPreview.Mode = ctx.Gizmo.Effects;
                     project.EffectPreview.Visible = _viewport.Wanted;
                     project.EffectPreview.LiveCount ??= _particlesAlive ??= id => ctx.Viewport?.Renderer.ParticlesAliveOf(id) ?? -1;
@@ -667,8 +667,11 @@ public static unsafe partial class EditorApp
         /// </summary>
         private void RunFrame(EditorProject? project, float delta, double now, bool held)
         {
-            Frame? frame = _loop.BeginFrame();
+            SyncWindows(project);
+            Frame frame = _loop.BeginFrame()!;   // without a window it always begins
+            GiveDeferredTo(frame);
             _inFrame = true;
+            bool shown;
             if (project is not null && ctx.Viewport is { } viewport)
             {
                 viewport.Frozen = held; // the game is stopped: the viewport shows the last image it drew
@@ -676,42 +679,57 @@ public static unsafe partial class EditorApp
 
             try
             {
-                ProfilerZone uiZone = Profiler.Zone(s_uiZone);
-                _host.BeginFrame(Math.Max(delta, 1e-4f));
-                Gui.HideNavCursorWhileMouseIsUsed();
-                Gui.NotePopups();
-                _quickSearch.SwallowSecondClick();
-                ApplyUiScale();
-                EditorTheme.Sync(_prefs);
-                KeepPreferences(project);
-                Gizmo.BeginFrame();
-                DrawUi(project, frame, _window.PixelDensity, delta, now);
-                if (project is not null)
+                using (ProfilerZone uiZone = Profiler.Zone(s_uiZone))
                 {
-                    ctx.ProfilerData = new DevOverlayData { GpuName = _device.Name, CpuFrameMilliseconds = _cpuMilliseconds, GpuTimings = _loop.Timings, ShaderErrors = [] };
-                    ctx.Profiler.Draw(ctx.ProfilerData);
+                    KeepPreferences(project);
+                    if (project is not null)
+                    {
+                        ctx.ThumbnailGpu = _thumbnailGpu;
+                        ctx.Defer = Defer;
+                    }
+
+                    foreach (EditorWindow window in InDrawingOrder())
+                    {
+                        BeginWindow(window, delta);
+                        if (window != _main)
+                        {
+                            DrawOther(window, project!, frame, delta, now);   // only while a project is open
+                        }
+                        else
+                        {
+                            DrawUi(project, frame, delta, now);
+                            if (project is not null)
+                            {
+                                ctx.ProfilerData = new DevOverlayData { GpuName = _device.Name, CpuFrameMilliseconds = _cpuMilliseconds, GpuTimings = _loop.Timings, ShaderErrors = [] };
+                                ctx.Profiler.Draw(ctx.ProfilerData);
+                            }
+                        }
+
+                        EndWindow(window);
+                    }
+
+                    _main.Host.MakeCurrent();
+                    if (project is not null)
+                    {
+                        RecordDropSurface();
+                    }
                 }
 
-                _host.EndFrame();
-                uiZone.Dispose();
-
-                if (frame is not null)
-                {
-                    using ProfilerZone recordZone = Profiler.Zone(s_recordZone);
-                    // Before the frame is recorded: what the thumbnails draw is submitted first, on the same queue, and what they free waits for this frame.
-                    UpdateThumbnails(project, frame, delta, now);
-                    Record(project, frame, held);
-                    _loop.EndFrame(frame);
-                }
+                using ProfilerZone recordZone = Profiler.Zone(s_recordZone);
+                // What the thumbnails draw is submitted first, on the same queue, then the scene, then the windows that show them.
+                UpdateThumbnails(project, delta, now);
+                DrawScene(project, frame, held);
+                _loop.EndFrame(frame);
+                shown = PresentWindows();
             }
             finally
             {
                 _inFrame = false;
             }
 
-            if (frame is null)
+            if (!shown)
             {
-                Thread.Sleep(10); // a minimized window: nothing waits for the screen
+                Thread.Sleep(10); // the main window cannot be seen: nothing waits for the screen
             }
 
             if (!held)
@@ -758,27 +776,21 @@ public static unsafe partial class EditorApp
         /// </summary>
         private void RunStartupFrame(EditorProject project)
         {
-            Frame? frame = _loop.BeginFrame();
             _inFrame = true;
+            bool shown;
             try
             {
-                _host.BeginFrame(1f / 60f);
-                ApplyUiScale();
-                EditorTheme.Sync(_prefs);
+                BeginWindow(_main, 1f / 60f);
                 DrawStartupWindow(project.Debugging, project);
-                _host.EndFrame();
-                if (frame is not null)
-                {
-                    Record(null, frame, held: true);
-                    _loop.EndFrame(frame);
-                }
+                EndWindow(_main);
+                shown = _main.Present(_imgui);   // the other windows keep their last picture: there is no project to draw their panels of
             }
             finally
             {
                 _inFrame = false;
             }
 
-            if (frame is null)
+            if (!shown)
             {
                 Thread.Sleep(10); // a minimized window: nothing waits for the screen
             }
@@ -821,24 +833,25 @@ public static unsafe partial class EditorApp
         }
 
         /// <summary>Makes a few thumbnails and frees the ones over the budget (see <see cref="ThumbnailService.Update"/>). While an import runs or the game plays the project is left alone and what is cached is drawn.</summary>
-        private void UpdateThumbnails(EditorProject? project, Frame frame, float delta, double now)
+        private void UpdateThumbnails(EditorProject? project, float delta, double now)
         {
             if (project is not null && ctx.Thumbnails is { } thumbnails)
             {
-                thumbnails.Update(frame.Defer, now, allowWork: !project.IsPlaying && !project.ImportBusy);
+                thumbnails.Update(Defer, now, allowWork: !project.IsPlaying && !project.ImportBusy);
             }
 
             if (project is not null)
             {
-                ctx.PreviewModels?.Update(frame.Defer, now, allowWork: !project.IsPlaying && !project.ImportBusy);
-                ctx.Preview?.Update(frame.Defer);
-                ctx.ClipPreview?.Update(delta, frame.Defer);
-                ctx.SkeletonPreview?.Update(delta, frame.Defer);
-                ctx.GraphPreview?.Update(delta, frame.Defer);
+                ctx.PreviewModels?.Update(Defer, now, allowWork: !project.IsPlaying && !project.ImportBusy);
+                ctx.Preview?.Update(Defer);
+                ctx.ClipPreview?.Update(delta, Defer);
+                ctx.SkeletonPreview?.Update(delta, Defer);
+                ctx.GraphPreview?.Update(delta, Defer);
             }
         }
 
-        private void Record(EditorProject? project, Frame frame, bool held)
+        /// <summary>Records the scene as the viewport shows it into the frame.</summary>
+        private void DrawScene(EditorProject? project, Frame frame, bool held)
         {
             if (project is not null && _viewport.Wanted && ctx.Viewport is { } viewport && !held)
             {
@@ -905,17 +918,11 @@ public static unsafe partial class EditorApp
                     _ = Editing.NavigationGizmos.DrawAllShapes(project.Session.DebugDraw, project.World, ctx.Gizmo.Navigation, project.Selected.Items);
                 }
 
-                viewport.Render(frame, project.World, ctx.Camera, project.IsPlaying, ctx.Gizmo.PreferGameCamera, _window.PixelDensity);
+                viewport.Render(frame, project.World, ctx.Camera, project.IsPlaying, ctx.Gizmo.PreferGameCamera, WindowOf("Viewport").Window.PixelDensity);
             }
-
-            var graph = new RenderGraph(_device, _pool);
-            ImageHandle output = graph.ImportBackbuffer(frame.Backbuffer!.Value);
-            graph.AddPass("Clear", PassType.Graphics, pass => pass.WriteColor(output, EditorTheme.ClearColor));
-            _imgui.AddPasses(graph, output, frame);
-            graph.Execute(frame);
         }
 
-        private void DrawUi(EditorProject? project, Frame? frame, float density, float delta, double now)
+        private void DrawUi(EditorProject? project, Frame frame, float delta, double now)
         {
             if (project is null)
             {
@@ -928,43 +935,36 @@ public static unsafe partial class EditorApp
                 return;
             }
 
+            KeyboardOf(_main, project, () => DrawMain(project, frame, delta, now));
+        }
+
+        private void DrawMain(EditorProject project, Frame frame, float delta, double now)
+        {
             ImGuiViewport* main = ImGui.GetMainViewport();
-            Shortcuts(project);
-            ctx.GraphFocused = false;   // set again by the graph editor that has the keyboard, drawn below
-            ctx.ThumbnailGpu = _thumbnailGpu;
-            ctx.Defer = frame is null ? null : frame.Defer;
 
             // The bars take their part of the window first; the panels are docked in what is left.
             DrawMenu(project);
             DrawToolbar(project, main);
             DrawStatusBar(project, main, delta);
 
-            LayPanels(main);
-
-            // Before the panels: making a package reads the packages again, which makes a new session, and the viewport panel then sizes the new viewport's target in this same frame (as it does after Play and Stop).
-            _packageDialogs.Draw(project.Browser);
-            DrawPanels(frame, density, delta, now);
-            _newProject.Draw();
+            uint dock = LayPanels(main);
+            DrawDialogs(_main, project);
+            DrawPanels(_main, dock, frame, delta, now);
             _settings.Draw(ctx);
             _export?.Draw();
-            _quickSearch.Draw(_icons);
-            DrawModals(project);
-            if (project.Debugging.Holding)
-            {
-                DrawHoldBlocker();
-            }
-
-            RecordDropSurface();
+            DrawBlockers(_main, project);
         }
 
         /// <summary>What the panels drew this frame, for routing the files the user drops before the next one (see <see cref="PanelDropSurface"/>).</summary>
         private void RecordDropSurface()
         {
             _dropSurface.ViewportRect = _viewport.WindowRect;
+            _dropSurface.ViewportWindow = WindowOf("Viewport").Window.Id;
             _dropSurface.AssetsRect = _assets.WindowRect;
+            _dropSurface.AssetsWindow = WindowOf("Assets").Window.Id;
             _dropSurface.AssetFolder = _assets.Folder;
             _dropSurface.Placer = point => _viewport.PlacementAt(ctx, point);
-            _dropSurface.ModalOpen = Gui.AnyPopupOpen();
+            _dropSurface.ModalOpen = _popupOpen;
         }
 
         /// <summary>The global shortcuts: what each action of the keymap does and when it is allowed. Only one fires per frame.</summary>
@@ -1396,7 +1396,8 @@ public static unsafe partial class EditorApp
         /// While the game is stopped in the debugger: a window over the panels (below the menu bar) that takes the pointer and the keyboard, so that nothing in them can change the game (it is a window of its own, which
         /// tints what is under it a little). The menu bar stays alive for Debug, Continue and Stop.
         /// </summary>
-        private static void DrawHoldBlocker()
+        /// <returns>True while the pointer is over it.</returns>
+        private static bool DrawBlocker()
         {
             ImGuiViewport* main = ImGui.GetMainViewport();
             ImGui.SetNextWindowPos(main->WorkPos, ImGuiCond.Always, default);
@@ -1407,7 +1408,9 @@ public static unsafe partial class EditorApp
                 ImGui.ImDrawListAddRectFilled(draw, main->WorkPos, new ImVec2 { X = main->WorkPos.X + main->WorkSize.X, Y = main->WorkPos.Y + main->WorkSize.Y }, 0x30000000, 0f, ImDrawFlags.None);
             }
 
+            bool hovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.None);
             Ui.End();
+            return hovered;
         }
 
         /// <summary>

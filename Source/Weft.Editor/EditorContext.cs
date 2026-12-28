@@ -9,7 +9,7 @@ using Weft.Rendering;
 namespace Weft.Editor;
 
 /// <summary>What the panels share: the project, the camera, the log, the profiler and the viewport renderer of the current session.</summary>
-public sealed class EditorContext(EditorProject project, EditorCamera camera, EditorLog log, ImGuiHost host)
+public sealed class EditorContext(EditorProject project, EditorCamera camera, EditorLog log)
 {
     /// <summary>The open project. Opening another project (<see cref="Editing.ProjectHost"/>) replaces it; the rest of the context (the log, the keymap, the gizmo settings) stays.</summary>
     public EditorProject Project { get; set; } = project;
@@ -17,8 +17,6 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
     public EditorCamera Camera { get; } = camera;
 
     public EditorLog Log { get; } = log;
-
-    public ImGuiHost Host { get; } = host;
 
     /// <summary>The system clipboard that Copy, Cut and Paste of entities use.</summary>
     public IClipboard Clipboard { get; init; } = new SdlClipboard();
@@ -30,7 +28,7 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
     public EditorPreferences Preferences { get; init; } = EditorPreferences.InMemory();
 
     /// <summary>The keyboard the shortcuts read: ImGui's, or a fake in tests.</summary>
-    public IKeyState Keys { get; init; } = new ImGuiKeyState(host);
+    public IKeyState Keys { get; init; } = new ImGuiKeyState();
 
     /// <summary>True on the frame the action's chord went down while <paramref name="focused"/> has the keyboard (see <see cref="Input.Keymap.Pressed"/>).</summary>
     public bool Pressed(string id, KeyContext focused = KeyContext.Global) => Keymap.Pressed(id, focused, Keys);
@@ -72,6 +70,9 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
 
     /// <summary>The ImGui id of the dock node the viewport is in (what the graph windows open as a tab of), set by the viewport panel each frame; 0 while it floats.</summary>
     public uint CentralDockId { get; set; }
+
+    /// <summary>Draws the menu of the tab (or title bar) that was just begun, for the panel being drawn: where it can be moved to. Set by the app; null in tests that make a context without it.</summary>
+    public Action? TabMenu { get; set; }
 
     /// <summary>Counts the arrangements of the panels that were chosen: the window of a document that was docked goes beside the viewport again when it changes.</summary>
     public int LayoutVersion { get; set; }

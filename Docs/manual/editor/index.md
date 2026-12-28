@@ -23,6 +23,14 @@ With no game folder, the editor opens the **Start screen** listing recent projec
 
 Drag the tab of a panel to put it elsewhere, beside or behind another; the editor remembers where everything is. The **Window** menu brings back a panel that is hidden, and **Window > Layout** puts all of them in one of four orders: *Default*, *Wide assets*, *Tall viewport* and *Lists on the right*. `F11` gives the whole window to the Viewport, and gives it back.
 
+A panel can have a window of its own, on a second screen for example:
+
+- **To move it out,** drag its tab out of the window and let go, or right-click the tab and choose **Open in a window of its own**. **Window > In a window of its own** does the same.
+- **To put several panels in one window,** let go of a tab over a window that is open, or choose **Move to the window of** in the menu of the tab. Inside a window, panels are arranged like in the main one.
+- **To bring it back,** close its window: the panel goes back to its place in the main window. **Window > Bring every panel back** does it for all of them, and so does choosing a layout.
+
+Everything works from any of the windows: the shortcuts, the dialogs, and dragging an asset or an entity from one window to another. What you drag lands where you let go; the target is not marked on the way when it is in another window. The windows are there again the next time you open the editor. Where they were on the desktop is remembered on Windows, macOS and X11; Wayland places windows itself.
+
 ## Search
 
 `Ctrl+K`, or the field at the right of the toolbar, finds anything by a part of its name: an entity to select, an asset to open, or a command of the menus to run. The arrows move through the results and Enter takes one.
@@ -39,7 +47,7 @@ Drag the tab of a panel to put it elsewhere, beside or behind another; the edito
 | **Navigation** | Bake all volumes, Cancel baking, and which navigation meshes the Viewport shows (none, the selected volumes', every volume's): see [Navigation](../navigation/navigation.md#in-the-editor) |
 | **Effects** | Restart every effect, Pause or resume the preview, and which particle effects play in the Viewport while you edit (none, the selected emitters', every emitter's): see [Particle effects](../graphics/particle-effects.md#in-the-editor) |
 | **Project** | Settings of the game, Export |
-| **Window** | The panels, Viewport alone, Layout |
+| **Window** | The panels, Viewport alone, windows of their own, Layout |
 | **Debug** | Physics shapes, RmlUi debugger, Engine objects, Profiling with Tracy, Luau debugger (see [Debugging scripts](../scripting/debugging.md#in-the-editor)) |
 
 New scene, Open scene (also a double click in the Assets panel), Open project, opening another graph, Quit and the window's close button first ask about what is not saved (the scene, open prefabs, graphs, the project settings), and can save it.

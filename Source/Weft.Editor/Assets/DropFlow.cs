@@ -25,8 +25,11 @@ public enum DropArea
 /// <summary>What <see cref="DropFlow"/> needs to know about the editor's screen; the panels answer in the app, a fake in tests.</summary>
 public interface IDropSurface
 {
-    /// <summary>Which panel is at the window point (in window points, the unit of <see cref="FileDrop.X"/>).</summary>
-    DropArea AreaAt(float x, float y);
+    /// <summary>Which panel is at the point of the window (in window points, the unit of <see cref="FileDrop.X"/>).</summary>
+    /// <param name="window">The window the files were dropped on: the editor may have several.</param>
+    /// <param name="x">The point, from the left.</param>
+    /// <param name="y">The point, from the top.</param>
+    DropArea AreaAt(uint window, float x, float y);
 
     /// <summary>The folder the asset browser shows (a virtual path, <c>res://</c> at the top).</summary>
     string AssetFolder { get; }
@@ -52,9 +55,8 @@ public sealed record PendingDrop(IReadOnlyList<string> Clashes);
 /// </summary>
 /// <param name="current">The open project, or null.</param>
 /// <param name="surface">The screen.</param>
-/// <param name="windowId">The editor's window: a drop on another window is not ours.</param>
 /// <param name="tell">Shows a message the user must read.</param>
-public sealed class DropFlow(Func<EditorProject?> current, IDropSurface surface, uint windowId, Action<string> tell)
+public sealed class DropFlow(Func<EditorProject?> current, IDropSurface surface, Action<string> tell)
 {
     /// <summary>The folder a model dropped on the viewport goes to when the asset browser is not in a folder of the game.</summary>
     public const string ModelFolder = "res://models";
@@ -85,11 +87,6 @@ public sealed class DropFlow(Func<EditorProject?> current, IDropSurface surface,
     public void Handle(FileDrop drop)
     {
         ArgumentNullException.ThrowIfNull(drop);
-        if (drop.WindowId != windowId)
-        {
-            return;
-        }
-
         if (current() is not { } project)
         {
             tell("Open a project first: files are added to the project that is open.");
@@ -103,7 +100,7 @@ public sealed class DropFlow(Func<EditorProject?> current, IDropSurface surface,
         }
 
         // No position: the system did not say where. The asset browser is the safe answer; a point is never guessed.
-        DropArea area = drop.HasPosition ? surface.AreaAt(drop.X, drop.Y) : DropArea.AssetBrowser;
+        DropArea area = drop.HasPosition ? surface.AreaAt(drop.WindowId, drop.X, drop.Y) : DropArea.AssetBrowser;
         if (area == DropArea.None)
         {
             tell("Drop the files on the Assets panel (to add them to its folder) or on the Viewport (to add models to the scene).");

@@ -32,8 +32,12 @@ internal sealed class FakeSurface : IDropSurface
 
     public int AreaCalls { get; private set; }
 
-    public DropArea AreaAt(float x, float y)
+    /// <summary>The window that was asked about last.</summary>
+    public uint AskedWindow { get; private set; }
+
+    public DropArea AreaAt(uint window, float x, float y)
     {
+        AskedWindow = window;
         AreaCalls++;
         return Area;
     }
@@ -67,7 +71,7 @@ public sealed class DropFlowTests
         public Rig(ProjectRig project)
         {
             Open = project.Project;
-            Flow = new DropFlow(() => Open, Surface, Window, Messages.Add);
+            Flow = new DropFlow(() => Open, Surface, Messages.Add);
         }
 
         public EditorProject? Open { get; set; }
@@ -206,11 +210,9 @@ public sealed class DropFlowTests
         editor.Surface.Area = DropArea.None;                                                        // over the inspector, say
         editor.Flow.Handle(Drop(true, file));
         Assert.Contains("Assets panel", Assert.Single(editor.Messages), StringComparison.Ordinal);
+        Assert.Equal(Window, editor.Surface.AskedWindow);
         editor.Surface.Area = DropArea.AssetBrowser;
         editor.Messages.Clear();
-
-        editor.Flow.Handle(new FileDrop(Window + 1, [file], 1, 1, true));                           // another window's: not ours, not even a message
-        Assert.Empty(editor.Messages);
 
         editor.Open = null;
         editor.Flow.Handle(Drop(true, file));
@@ -400,20 +402,22 @@ public sealed class DropFlowTests
     {
         var surface = new PanelDropSurface
         {
+            ViewportWindow = 1,
+            AssetsWindow = 1,
             ViewportRect = (new System.Numerics.Vector2(100, 20), new System.Numerics.Vector2(600, 400)),
             AssetsRect = (new System.Numerics.Vector2(100, 420), new System.Numerics.Vector2(600, 200)),
             Placer = point => new Double3(point.X, 0, point.Y),
         };
 
-        Assert.Equal(DropArea.Viewport, surface.AreaAt(100, 20));                                    // the top-left corner is inside
-        Assert.Equal(DropArea.Viewport, surface.AreaAt(699.5f, 419.5f));
-        Assert.Equal(DropArea.AssetBrowser, surface.AreaAt(300, 420));                               // the edge belongs to the panel below
-        Assert.Equal(DropArea.None, surface.AreaAt(50, 50));                                         // the hierarchy, say
-        Assert.Equal(DropArea.None, surface.AreaAt(700, 100));
+        Assert.Equal(DropArea.Viewport, surface.AreaAt(1, 100, 20));                                    // the top-left corner is inside
+        Assert.Equal(DropArea.Viewport, surface.AreaAt(1, 699.5f, 419.5f));
+        Assert.Equal(DropArea.AssetBrowser, surface.AreaAt(1, 300, 420));                               // the edge belongs to the panel below
+        Assert.Equal(DropArea.None, surface.AreaAt(1, 50, 50));                                         // the hierarchy, say
+        Assert.Equal(DropArea.None, surface.AreaAt(1, 700, 100));
         Assert.Equal(new Double3(7, 0, 9), surface.PlacementAt(7, 9));
 
         surface.AssetsRect = null;                                                                  // a panel behind another tab was not drawn: it takes nothing
-        Assert.Equal(DropArea.None, surface.AreaAt(300, 500));
+        Assert.Equal(DropArea.None, surface.AreaAt(1, 300, 500));
     }
 
     [Fact]

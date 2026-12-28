@@ -35,6 +35,9 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
     /// <summary>Whether the window is open.</summary>
     public bool Open { get; set; }
 
+    /// <summary>A document was just opened in it, and it is to be in front.</summary>
+    public bool WantsFocus => _window.WantsFocus;
+
     /// <summary>Path of the graph file that is open, or null.</summary>
     public string? CurrentPath => _model?.Path;
 

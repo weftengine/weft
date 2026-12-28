@@ -6,9 +6,11 @@ using Weft.Editor.Editing;
 using Weft.Editor.Icons;
 using Weft.Editor.Panels;
 using Weft.Editor.Search;
+using Weft.Editor.Windows;
 using Weft.Native.CImGui;
 using Weft.Reflection;
 using Weft.Graphics;
+using Weft.Native.ImGuizmo;
 
 namespace Weft.Editor;
 
@@ -33,10 +35,18 @@ public static unsafe partial class EditorApp
             }
         }
 
-        // The panel's tab in front; with the viewport alone the others come back first.
+        // The panel's tab in front; with the viewport alone the others come back first. A panel in another window than the one being drawn is brought to the front when that is drawn.
         private void ShowPanel(string name)
         {
-            if (_maximized && name != "Viewport")
+            EditorWindow window = WindowOf(name);
+            if (window != _drawing)
+            {
+                window.Show = name;
+                window.Window.Raise();
+                return;
+            }
+
+            if (AloneIn(window) && name != "Viewport")
             {
                 _maximized = false;
                 (_restoreFrames, _shownNext) = (2, name);
@@ -46,24 +56,79 @@ public static unsafe partial class EditorApp
             FocusPanel(name);
         }
 
-        /// <summary>The place the panels are docked in. While the viewport is alone it is only kept alive: nothing in it is drawn, and every panel is where it was afterwards.</summary>
-        private void LayPanels(ImGuiViewport* main)
+        /// <summary>The place the main window's panels are docked in. While the viewport is alone it is only kept alive: nothing in it is drawn, and every panel is where it was afterwards.</summary>
+        private uint LayPanels(ImGuiViewport* main)
         {
-            uint dock = ImGui.DockSpaceOverViewport(0, main, _maximized ? ImGuiDockNodeFlags.KeepAliveOnly : ImGuiDockNodeFlags.None, null);
-            if (_layout is { } layout && !_maximized)
+            bool alone = AloneIn(_main);
+            uint dock = ImGui.DockSpaceOverViewport(0, main, alone ? ImGuiDockNodeFlags.KeepAliveOnly : ImGuiDockNodeFlags.None, null);
+            if (_layout is { } layout && !alone)
             {
                 PanelLayouts.Build(layout, dock, main->WorkSize);
                 _layout = null;
                 ctx.LayoutVersion++;
                 _selectAssetsFrames = 4;
             }
+
+            return dock;
         }
 
-        private void DrawPanels(Frame? frame, float density, float delta, double now)
+        // The viewport has taken the room of the panels of this window.
+        private bool AloneIn(EditorWindow window) => _maximized && WindowOf("Viewport") == window;
+
+        /// <summary>A panel of the editor.</summary>
+        /// <param name="Name">What its tab, the Window menu and the preferences call it.</param>
+        /// <param name="Icon">Its icon in the menus.</param>
+        /// <param name="Draw">Draws it.</param>
+        /// <param name="Shown">It is there: the windows of documents and the engine objects are closed until something opens them.</param>
+        /// <param name="Asked">It has something to show and wants to be in front, where its window has to come forward for that; null for a panel that never does.</param>
+        private sealed record PanelEntry(string Name, IconId Icon, Action<PanelFrame> Draw, Func<bool> Shown, Func<bool>? Asked = null);
+
+        private readonly record struct PanelFrame(Frame Frame, float Density, float Delta, double Now);
+
+        // In the order they are drawn. The first seven are always there, and in the Window menu.
+        private List<PanelEntry> AllPanels()
         {
-            if (_maximized)
+            static bool Always() => true;
+            return
+            [
+                new("Viewport", IconId.Frame, f => _viewport.Draw(ctx, f.Frame, f.Density, f.Delta), Always),
+                new("Hierarchy", IconId.Hierarchy, _ => _hierarchy.Draw(ctx), Always),
+                new("Inspector", IconId.Inspector, _ => _inspector.Draw(ctx), Always),
+                new("Assets", IconId.Folder, f => _assets.Draw(ctx, f.Now), Always),
+                new("Console", IconId.Console, _ => _console.Draw(ctx), Always),
+                new("Profiler", IconId.Speed, _ => ProfilerPanel.Draw(ctx), Always),
+                new("Render graph", IconId.Layers, _ => _graph.Draw(ctx), Always),
+                new("Visual shader", IconId.VisualShader, _ => _materialGraph.Draw(ctx), () => _materialGraph.Open, () => _materialGraph.WantsFocus),
+                new("Animation graph", IconId.Animation, _ => _animationGraph.Draw(ctx), () => _animationGraph.Open, () => _animationGraph.WantsFocus),
+                new("Skeleton", IconId.Bone, _ => _skeleton.Draw(ctx), () => _skeleton.Open, () => _skeleton.WantsFocus),
+                new("Curve", IconId.Curve, _ => _curve.Draw(ctx), () => _curve.Open, () => _curve.WantsFocus),
+                new("Engine objects", IconId.Data, _ => _engineObjects.Draw(ctx), () => _engineObjects.IsOpen),
+            ];
+        }
+
+        private const int FixedPanels = 7;
+
+        private readonly List<PanelEntry> _panels;
+        private uint _viewportDock;
+
+        /// <summary>Draws the panels that are in a window.</summary>
+        /// <param name="window">The window, whose frame is open.</param>
+        /// <param name="dock">Its dock space.</param>
+        /// <param name="frame">The frame that the scene is drawn in.</param>
+        /// <param name="delta">The time since the last frame, in seconds.</param>
+        /// <param name="now">The time, in seconds.</param>
+        private void DrawPanels(EditorWindow window, uint dock, Frame frame, float delta, double now)
+        {
+            var shared = new PanelFrame(frame, window.Window.PixelDensity, delta, now);
+            bool viewportHere = WindowOf("Viewport") == window;
+            if (viewportHere)
             {
-                _viewport.Draw(ctx, frame, density, delta, alone: true);
+                Gizmo.BeginFrame();
+            }
+
+            if (viewportHere && _maximized)
+            {
+                _viewport.Draw(ctx, frame, shared.Density, delta, alone: true);
                 if (_toggleMaximized)
                 {
                     (_maximized, _toggleMaximized, _restoreFrames, _shownNext) = (false, false, 2, "Viewport");
@@ -72,11 +137,23 @@ public static unsafe partial class EditorApp
                 return;
             }
 
-            _hierarchy.Draw(ctx);
-            _inspector.Draw(ctx);
-            _viewport.Draw(ctx, frame, density, delta);
-            _assets.Draw(ctx, now);
-            if (_selectAssetsFrames > 0)
+            // What the windows of documents open beside: the viewport, or in the middle of a window that has it not (which ImGui finds in the dock space).
+            foreach (PanelEntry panel in _panels)
+            {
+                if (WindowOf(panel.Name) != window || !panel.Shown())
+                {
+                    continue;
+                }
+
+                ctx.CentralDockId = viewportHere && _viewportDock != 0 && panel.Name != "Viewport" ? _viewportDock : dock;
+                DrawPanel(window, panel, shared, dock);
+                if (panel.Name == "Viewport")
+                {
+                    _viewportDock = ctx.CentralDockId;
+                }
+            }
+
+            if (window == _main && _selectAssetsFrames > 0)
             {
                 // A fresh layout opens on the last tab docked in a node. One tab a frame comes to the front.
                 switch (--_selectAssetsFrames)
@@ -86,14 +163,17 @@ public static unsafe partial class EditorApp
                 }
             }
 
-            _console.Draw(ctx);
-            ProfilerPanel.Draw(ctx);
-            _graph.Draw(ctx);
-            _materialGraph.Draw(ctx);
-            _animationGraph.Draw(ctx);
-            _skeleton.Draw(ctx);
-            _curve.Draw(ctx);
-            _engineObjects.Draw(ctx);
+            if (window.Show is { } shown)
+            {
+                window.Show = null;
+                FocusPanel(shown);
+            }
+
+            if (!viewportHere)
+            {
+                return;
+            }
+
             if (_restoreFrames > 0 && --_restoreFrames == 0)
             {
                 // Panels that were not drawn for a while come back as new tabs, the last one in front. ImGui brings one tab a frame in front, the one that is focused last.
@@ -112,8 +192,61 @@ public static unsafe partial class EditorApp
             if (_toggleMaximized)
             {
                 _front.Clear();
-                _front.AddRange(s_panels.Select(p => p.Panel).Where(IsInFront));
+                _front.AddRange(_panels.Take(FixedPanels).Select(p => p.Name).Where(p => WindowOf(p) == window && IsInFront(p)));
                 (_maximized, _toggleMaximized) = (true, false);
+            }
+        }
+
+        private void DrawPanel(EditorWindow window, PanelEntry panel, in PanelFrame frame, uint dock)
+        {
+            bool document = panel.Asked is not null;
+            ctx.TabMenu = document ? () => TabMenu(panel) : null;   // the name of its window changes with the document: it asks for the menu itself
+            if (panel.Asked?.Invoke() == true && window != _main)
+            {
+                window.Window.Raise();
+            }
+
+            if (window.ToDock.Remove(panel.Name))
+            {
+                EditorUi.DockNext = dock;
+                ImGui.SetNextWindowDockID(dock, ImGuiCond.Always);
+            }
+
+            panel.Draw(frame);
+            EditorUi.DockNext = 0;
+            if (!document && panel.Shown())
+            {
+                _ = Ui.Begin(panel.Name);
+                TabMenu(panel);
+                Ui.End();
+            }
+        }
+
+        // The menu of the tab of the panel, or of its title bar while it floats: right after the panel's window was begun.
+        private void TabMenu(PanelEntry panel)
+        {
+            if (Gui.IsWindowDragged())
+            {
+                _draggedPanels.Add(panel.Name);
+            }
+            else
+            {
+                _panelSizes[panel.Name] = Gui.N(ImGui.GetWindowSize());
+            }
+
+            if (Gui.BeginContextMenu("##tab_menu"))
+            {
+                DrawPlaceMenu(panel.Name);
+                if (panel.Name == "Viewport")
+                {
+                    Ui.Separator();
+                    if (IconUi.MenuItem(_icons, IconId.Maximize, "Viewport alone", ctx.Shortcut("view.maximize")))
+                    {
+                        ToggleMaximized();
+                    }
+                }
+
+                Gui.EndPopup();
             }
         }
 
@@ -129,11 +262,11 @@ public static unsafe partial class EditorApp
 
         private void DrawWindowMenu()
         {
-            foreach ((string panel, IconId icon) in s_panels)
+            foreach (PanelEntry panel in _panels.Take(FixedPanels))
             {
-                if (IconUi.MenuItem(_icons, icon, panel))
+                if (IconUi.MenuItem(_icons, panel.Icon, panel.Name))
                 {
-                    ShowPanel(panel);
+                    ShowPanel(panel.Name);
                 }
             }
 
@@ -148,6 +281,8 @@ public static unsafe partial class EditorApp
                 ToggleMaximized();
             }
 
+            DrawPlacesMenu();
+            Ui.Separator();
             if (IconUi.BeginMenu(_icons, IconId.Layout, "Layout"))
             {
                 foreach (PanelLayout layout in PanelLayouts.All)
@@ -168,18 +303,8 @@ public static unsafe partial class EditorApp
         {
             _layout = layout;
             _maximized = false;
+            MoveAllBack();
         }
-
-        private static readonly (string Panel, IconId Icon)[] s_panels =
-        [
-            ("Viewport", IconId.Frame),
-            ("Hierarchy", IconId.Hierarchy),
-            ("Inspector", IconId.Inspector),
-            ("Assets", IconId.Folder),
-            ("Console", IconId.Console),
-            ("Profiler", IconId.Speed),
-            ("Render graph", IconId.Layers),
-        ];
 
         // ---- What the quick search finds ----
 
@@ -260,12 +385,25 @@ public static unsafe partial class EditorApp
             yield return Command("New project", "File", IconId.New, ShowNewProject);
             yield return Command("Settings of the editor", "Edit", IconId.Preferences, _settings.ShowEditor);
             yield return Command("Viewport alone", "Window", IconId.Maximize, ToggleMaximized, "view.maximize");
-            foreach ((string panel, IconId icon) in s_panels)
+            foreach (PanelEntry panel in _panels.Where(p => p.Shown()))
             {
-                yield return Command(panel, "Window", icon, () => ShowPanel(panel));
+                yield return Command(panel.Name, "Window", panel.Icon, () => ShowPanel(panel.Name));
+                if (_places.WindowOf(panel.Name) == PanelPlaces.Main)
+                {
+                    yield return Command($"{panel.Name} in a window of its own", "Window", panel.Icon, () => MoveToNewWindow(panel.Name));
+                }
             }
 
-            yield return Command("Engine objects", "Window", IconId.Data, _engineObjects.Toggle);
+            if (_places.Windows.Count > 0)
+            {
+                yield return Command("Bring every panel back", "Window", IconId.Undo, MoveAllBack);
+            }
+
+            if (!_engineObjects.IsOpen)
+            {
+                yield return Command("Engine objects", "Window", IconId.Data, _engineObjects.Toggle);
+            }
+
             foreach (PanelLayout layout in PanelLayouts.All)
             {
                 yield return Command("Layout: " + layout.Name, "Window > Layout", IconId.Layout, () => Arrange(layout));

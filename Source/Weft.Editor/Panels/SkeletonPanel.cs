@@ -43,6 +43,9 @@ public sealed unsafe class SkeletonPanel
     /// <summary>Whether the window is open.</summary>
     public bool Open { get; set; }
 
+    /// <summary>A document was just opened in it, and it is to be in front.</summary>
+    public bool WantsFocus => _window.WantsFocus;
+
     /// <summary>The skeleton that is edited, or null.</summary>
     internal SkeletonEditorModel? Model => _model;
 

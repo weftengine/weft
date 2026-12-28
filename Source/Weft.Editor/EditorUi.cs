@@ -384,10 +384,19 @@ public static unsafe class EditorUi
 
     // ---- Dialogs ------------------------------------------------------------------------------------------------------------------
 
+    /// <summary>The dock node that the panel being drawn goes into instead of where <see cref="PlaceDialog"/> puts it: it has just come to this window of the editor. 0 for none.</summary>
+    public static uint DockNext { get; set; }
+
     /// <summary>Puts the window that begins next in the middle of the editor's the first time it is opened, <paramref name="width"/> by <paramref name="height"/> points at a scale of 1 and never larger than the editor's window; 0 by 0 for one that goes by what is in it.</summary>
     public static void PlaceDialog(float width, float height)
     {
         ImGuiViewport* main = ImGui.GetMainViewport();
+        if (DockNext != 0)
+        {
+            ImGui.SetNextWindowDockID(DockNext, ImGuiCond.Always); // a position would undock it again
+            return;
+        }
+
         ImGui.SetNextWindowPos(new ImVec2 { X = main->Pos.X + (main->Size.X * 0.5f), Y = main->Pos.Y + (main->Size.Y * 0.45f) }, ImGuiCond.FirstUseEver, new ImVec2 { X = 0.5f, Y = 0.5f });
         if (width > 0f)
         {
@@ -402,15 +411,13 @@ public static unsafe class EditorUi
         int frame = ImGui.GetFrameCount();
         if (ImGui.IsAnyItemActive() || Gui.AnyPopupOpen())
         {
-            s_escapeTaken = frame;
+            Gui.State.EscapeTaken = frame;
         }
-        else if (open && frame - s_escapeTaken is not (0 or 1) && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && Gui.KeyPressed(ImGuiKey.ImGuiKeyEscape))
+        else if (open && frame - Gui.State.EscapeTaken is not (0 or 1) && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && Gui.KeyPressed(ImGuiKey.ImGuiKeyEscape))
         {
             open = false;
         }
     }
-
-    private static int s_escapeTaken;
 
     /// <summary>A text that is cut with dots at the end of its row, and has the whole of it as its tooltip then.</summary>
     public static void CutText(string text)

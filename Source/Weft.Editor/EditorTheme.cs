@@ -30,11 +30,15 @@ public static unsafe class EditorTheme
     /// <summary>The palette in use.</summary>
     public static ThemePalette Palette => s_palette;
 
+    /// <summary>Counts the palettes that were in use: each window of the editor has a style of its own, which takes the colors of a new one (<see cref="ApplyColors"/>) when it is drawn next.</summary>
+    public static int Version { get; private set; }
+
     /// <summary>Makes <paramref name="palette"/> the palette in use. Only the data changes: <see cref="ApplyColors"/> (or <see cref="Sync"/>) carries it into Dear ImGui's style.</summary>
     public static void Select(ThemePalette palette)
     {
         ArgumentNullException.ThrowIfNull(palette);
         s_palette = palette;
+        Version++;
     }
 
     /// <summary>

@@ -17,6 +17,12 @@ public sealed class PanelDropSurface : IDropSurface
     /// <summary>The asset browser's window, or null when it was not drawn.</summary>
     public (Vector2 Min, Vector2 Size)? AssetsRect { get; set; }
 
+    /// <summary>The window the viewport is in (<see cref="Weft.Platform.Window.Id"/>).</summary>
+    public uint ViewportWindow { get; set; }
+
+    /// <summary>The window the asset browser is in.</summary>
+    public uint AssetsWindow { get; set; }
+
     /// <inheritdoc/>
     public string AssetFolder { get; set; } = "res://";
 
@@ -27,15 +33,15 @@ public sealed class PanelDropSurface : IDropSurface
     public Func<Vector2, Double3?>? Placer { get; set; }
 
     /// <inheritdoc/>
-    public DropArea AreaAt(float x, float y)
+    public DropArea AreaAt(uint window, float x, float y)
     {
         var point = new Vector2(x, y);
-        if (Contains(ViewportRect, point))
+        if (window == ViewportWindow && Contains(ViewportRect, point))
         {
             return DropArea.Viewport;
         }
 
-        return Contains(AssetsRect, point) ? DropArea.AssetBrowser : DropArea.None;
+        return window == AssetsWindow && Contains(AssetsRect, point) ? DropArea.AssetBrowser : DropArea.None;
     }
 
     /// <inheritdoc/>

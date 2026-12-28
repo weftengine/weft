@@ -106,6 +106,9 @@ public sealed class EditorPreferences
     /// <summary>Whether that order is reversed.</summary>
     public const string AssetDescendingKey = "editor.assets.descending";
 
+    /// <summary>The windows that panels were moved to (<see cref="Weft.Editor.Windows.PanelPlaces.Format"/>).</summary>
+    public const string WindowsKey = "editor.windows";
+
     /// <summary>The scale of the interface, 1 being normal.</summary>
     public const string UiScaleKey = "editor.ui.scale";
 
@@ -283,6 +286,7 @@ public sealed class EditorPreferences
         _store.Define(SettingDef.OfNumber(AssetTileKey, 96, min: AssetBrowserModel.MinTile, max: AssetBrowserModel.MaxTile));
         _store.Define(SettingDef.OfChoice(AssetSortKey, "name", AssetSorts));
         _store.Define(SettingDef.OfBool(AssetDescendingKey, false));
+        _store.Define(SettingDef.OfString(WindowsKey, ""));
         _store.Define(SettingDef.OfNumber(UiScaleKey, 1, min: 0.5, max: 3, help: "The scale of the interface."));
         _store.Define(SettingDef.OfString(ThemeKey, ThemePreset.Dark.Name, help: "The editor's colors: Dark, Slate or Light."));
         _store.Define(SettingDef.OfString(AccentKey, ThemePreset.DefaultAccent.ToHex(), help: "The accent color, as #RRGGBB."));
@@ -320,6 +324,13 @@ public sealed class EditorPreferences
     {
         get => _store.GetBool(GraphMinimapKey);
         set => _store.Set(GraphMinimapKey, Value.Bool(value));
+    }
+
+    /// <summary>The windows besides the main one and the panels in them, as <see cref="Weft.Editor.Windows.PanelPlaces.Format"/> writes them; empty for none.</summary>
+    public string Windows
+    {
+        get => _store.GetString(WindowsKey);
+        set => _store.Set(WindowsKey, Value.String(value));
     }
 
     /// <summary>The interface scale (applied at once).</summary>

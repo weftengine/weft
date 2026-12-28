@@ -1,5 +1,7 @@
 using System;
+using System.Diagnostics;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Text;
 using Weft.DevTools;
 using Weft.Editor.Assets;
@@ -17,6 +19,12 @@ public static unsafe class Gui
     public static Vector2 N(ImVec2 v) => new(v.X, v.Y);
 
     public static Vector2 Mouse => N(ImGui.GetMousePos());
+
+    /// <summary>The time in seconds, on one clock for every window: ImGui's own starts with each of its contexts.</summary>
+    public static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+
+    /// <summary>The pointer is in the window, or a button that went down there is still held.</summary>
+    public static bool IsMouseKnown => ImGui.IsMousePosValid(null);
 
     public static Vector2 Available => N(ImGui.GetContentRegionAvail());
 
@@ -446,6 +454,67 @@ public static unsafe class Gui
         }
     }
 
+    // The type of what ImGui drags itself: a window by its tab or its title bar.
+    private const string WindowPayload = "_IMWINDOW";
+
+    /// <summary>What is being dragged in the window that is drawn now, or was let go in this frame: its type and its bytes. False when nothing is, or when it is a window of ImGui (<see cref="IsWindowDragged"/>).</summary>
+    public static bool DraggedPayload(out string type, out byte[] data)
+    {
+        ImGuiPayload* payload = ImGui.GetDragDropPayload();
+        (type, data) = ("", []);
+        if (payload is null || payload->DataFrameCount == -1)
+        {
+            return false;
+        }
+
+        type = Marshal.PtrToStringUTF8((nint)payload->DataType) ?? "";
+        if (type == WindowPayload)
+        {
+            return false;
+        }
+
+        data = new ReadOnlySpan<byte>(payload->Data, payload->DataSize).ToArray();
+        return true;
+    }
+
+    /// <summary>The ImGui window that is current (between its Begin and End) is dragged by its tab or its title bar, alone or with the ones it is docked with.</summary>
+    public static bool IsWindowDragged()
+    {
+        ImGuiPayload* payload = ImGui.GetDragDropPayload();
+        return payload is not null && payload->DataFrameCount != -1 && payload->DataSize == sizeof(void*) && Marshal.PtrToStringUTF8((nint)payload->DataType) == WindowPayload
+            && ImGui.IsWindowChildOf(ImGui.GetCurrentWindow(), *(ImGuiWindow**)payload->Data, false, true);
+    }
+
+    /// <summary>Offers a payload that came from outside of the ImGui context to the targets under the pointer. The frame after the last one it is offered in delivers it, without a mouse button.</summary>
+    public static void OfferPayload(string type, ReadOnlySpan<byte> data)
+    {
+        if (ImGui.BeginDragDropSource(ImGuiDragDropFlags.SourceExtern | ImGuiDragDropFlags.SourceNoPreviewTooltip | ImGuiDragDropFlags.PayloadAutoExpire))
+        {
+            SetPayload(type, data);
+            ImGui.EndDragDropSource();
+        }
+    }
+
+    // ---- The arrangement of ImGui's windows ----
+
+    /// <summary>Where every window of the context is and what it is docked in, as text.</summary>
+    public static string Arrangement()
+    {
+        nuint length;
+        byte* text = ImGui.SaveIniSettingsToMemory(&length);
+        return Encoding.UTF8.GetString(text, (int)length);
+    }
+
+    /// <summary>Puts the windows where <see cref="Arrangement"/> says. Between frames.</summary>
+    public static void Arrange(string arrangement)
+    {
+        byte[] text = Encoding.UTF8.GetBytes(arrangement);
+        fixed (byte* bytes = text)
+        {
+            ImGui.LoadIniSettingsFromMemory(bytes, (nuint)text.Length);
+        }
+    }
+
     public static bool BeginDropTarget() => ImGui.BeginDragDropTarget();
 
     public static void EndDropTarget() => ImGui.EndDragDropTarget();
@@ -500,9 +569,38 @@ public static unsafe class Gui
 
     public static bool MouseReleased(ImGuiMouseButton button) => ImGui.IsMouseReleasedNil(button);
 
-    public static bool WantsTextInput(ImGuiHost host) => host.IO->WantTextInput;
+    /// <summary>A field is being typed in.</summary>
+    public static bool WantsTextInput => ImGui.GetIONil()->WantTextInput;
 
-    private static bool s_keyboardNavigation;
+    /// <summary>What is remembered from frame to frame, for each window of the editor (each ImGui context has its own popups, keyboard and count of frames).</summary>
+    internal sealed class WindowState
+    {
+        public bool KeyboardNavigation;
+        public bool PopupWasOpen;
+        public bool PopupJustClosed;
+        public int OverDialog = -2;
+        public int EscapeTaken = -2;
+    }
+
+    private static readonly System.Collections.Generic.Dictionary<nint, WindowState> s_states = [];
+
+    /// <summary>The state of the window that is being drawn.</summary>
+    internal static WindowState State
+    {
+        get
+        {
+            var context = (nint)ImGui.GetCurrentContext();
+            if (!s_states.TryGetValue(context, out WindowState? state))
+            {
+                s_states[context] = state = new WindowState();
+            }
+
+            return state;
+        }
+    }
+
+    /// <summary>Forgets the state of a window: the next context may be made at the same address.</summary>
+    internal static void Forget(ImGuiContext* context) => _ = s_states.Remove((nint)context);
 
     /// <summary>
     /// Makes this frame's press of the left button one that nothing answers: no widget is clicked and no window comes to the front. For the second click of a double click on something that the first one has closed, which would
@@ -518,7 +616,7 @@ public static unsafe class Gui
     }
 
     /// <summary>The person is navigating with the keyboard (see <see cref="HideNavCursorWhileMouseIsUsed"/>).</summary>
-    public static bool KeyboardNavigation => s_keyboardNavigation;
+    public static bool KeyboardNavigation => State.KeyboardNavigation;
 
     /// <summary>
     /// Hides the rectangle ImGui draws on the widget the keyboard would act on, unless the person is navigating with the keyboard: that is from the frame a key that moves through the widgets goes down (Tab, the arrows, Enter, Space) until the
@@ -533,14 +631,14 @@ public static unsafe class Gui
             || KeyPressed(ImGuiKey.ImGuiKeyDownArrow, true) || KeyPressed(ImGuiKey.ImGuiKeyEnter) || KeyPressed(ImGuiKey.ImGuiKeySpace);
         if (keys)
         {
-            s_keyboardNavigation = true;
+            State.KeyboardNavigation = true;
         }
         else if (mouse)
         {
-            s_keyboardNavigation = false;
+            State.KeyboardNavigation = false;
         }
 
-        if (!s_keyboardNavigation)
+        if (!State.KeyboardNavigation)
         {
             ImGui.SetNavCursorVisible(false);
         }
@@ -548,22 +646,20 @@ public static unsafe class Gui
 
     public static bool AnyPopupOpen() => ImGui.IsPopupOpenStr(null, ImGuiPopupFlags.AnyPopup);
 
-    private static bool s_popupIsOpen;
 
     /// <summary>
     /// A popup was open until this frame: the key that closed it (Escape, which ImGui answers when the frame begins) is spent, and is not also a shortcut of the panel under it. Kept by <see cref="NotePopups"/>.
     /// </summary>
-    public static bool PopupJustClosed { get; private set; }
+    public static bool PopupJustClosed => State.PopupJustClosed;
 
     /// <summary>Remembers whether a popup is open, for <see cref="PopupJustClosed"/>. Call once per frame, after the frame began.</summary>
     public static void NotePopups()
     {
         bool open = AnyPopupOpen();
-        PopupJustClosed = s_popupIsOpen && !open;
-        s_popupIsOpen = open;
+        WindowState state = State;
+        state.PopupJustClosed = state.PopupWasOpen && !open;
+        state.PopupWasOpen = open;
     }
-
-    private static int s_overDialog = -2;
 
     /// <summary>
     /// Begins the dialog <paramref name="title"/> that <see cref="OpenPopup"/> opened, as large as what is in it and in the middle of the window: true while it is open (then <see cref="EndPopup"/>). Escape closes it, which ImGui
@@ -586,10 +682,10 @@ public static unsafe class Gui
         int frame = ImGui.GetFrameCount();
         if (ImGui.IsPopupOpenStr(null, ImGuiPopupFlags.AnyPopupId))
         {
-            s_overDialog = frame;
+            State.OverDialog = frame;
         }
 
-        if (!KeyPressed(ImGuiKey.ImGuiKeyEscape) || frame - s_overDialog is 0 or 1)
+        if (!KeyPressed(ImGuiKey.ImGuiKeyEscape) || frame - State.OverDialog is 0 or 1)
         {
             return true;
         }
