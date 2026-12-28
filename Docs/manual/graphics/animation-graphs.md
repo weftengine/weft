@@ -123,31 +123,7 @@ end)
 
 ## Root motion
 
-With root motion on, the clips do not move the root joint: it stays where each clip starts, and `root_motion_delta` is what they moved it by in the last frame, for the script to move the entity with. It goes on across the end of a loop, and is blended as the poses are. It works for a graph, for clips played without one, and for [actions](animation-actions.md).
-
-```lua
-local Animator, Transform = world:component("Animator"), world:component("Transform")
-animation:set_graph(hero, "res://hero.wagh")
-animation:set_root_motion(hero, true, "Hips")
-
-world:system("Walk", { Animator, Transform }, function(entity, _, transform)
-    transform.Position += transform.Rotation * animation:root_motion_delta(entity)
-end, "on_update")
-```
-
-The delta is seen from the model, so the rotation of the entity turns it. A turn of the root stays in the pose, unless you ask for it: then the character walks round a bend as the clip does, and goes on from there when the clip loops.
-
-```lua
-animation:set_root_motion(hero, true, "Hips", true)    -- the last one: turns too
--- and in the system, after the position:
-transform.Rotation *= animation:root_motion_turn(entity)
-```
-
-Not every clip should move the character. Select the model in the Assets panel: under **Clips** in its import settings, each clip says whether it moves over the ground, moves up and down and turns. What you turn off stays in the pose. Turn off the first for an idle that sways, and the second for a jump when the physics has the character jump. The settings are in the `.wimp` of the model:
-
-```xml
-<Clip name="Jump" height="false"/>
-```
+The clips of a graph can move the character, so that its feet do not slide: see [Root motion](root-motion.md). A blend of a walk and a run moves it as far as both do together.
 
 ## The file
 

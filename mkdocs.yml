@@ -113,6 +113,7 @@ nav:
           - Animation: manual/graphics/animation.md
           - Animation graphs: manual/graphics/animation-graphs.md
           - Actions: manual/graphics/animation-actions.md
+          - Root motion: manual/graphics/root-motion.md
           - Particle effects: manual/graphics/particle-effects.md
           - Shadows: manual/graphics/shadows.md
           - Ray-traced shadows: manual/graphics/ray-traced-shadows.md

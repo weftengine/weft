@@ -22,10 +22,10 @@ internal static class AttachmentRows
     public static void RegisterIn(DrawerTable table) => table.RegisterAssetType(JointType, Draw);
 
     /// <summary>The sockets, then the joints as a tree: the names that the popup lists for <paramref name="model"/>.</summary>
-    public static List<ListedName> NamesOf(ModelLibrary models, uint model)
+    public static List<ListedName> NamesOf(ModelLibrary models, uint model, bool withSockets = true)
     {
         IReadOnlyList<ModelJoint> joints = models.JointsOf(model);
-        List<ListedName> names = [.. joints.Where(j => j.IsSocket).Select(j => new ListedName(j.Name, 0, "socket"))];
+        List<ListedName> names = [.. joints.Where(j => withSockets && j.IsSocket).Select(j => new ListedName(j.Name, 0, "socket"))];
         HashSet<string> sockets = [.. names.Select(n => n.Name)];
         ILookup<int, int> below = Enumerable.Range(0, joints.Count).Where(i => !joints[i].IsSocket).ToLookup(i => joints[i].Parent);
         var next = new Stack<(int Joint, int Depth)>(below[-1].Reverse().Select(i => (i, 0)));
@@ -58,13 +58,14 @@ internal static class AttachmentRows
         Entity entity = edit.Entity;
         Entity parent = entity.Id == 0 ? default : world.GetParent(entity);
         bool attachment = edit.Component.Name == nameof(Attachment);
+        bool carries = edit.Component.Name == nameof(RootMotion);
         Entity character = !attachment && entity.Id != 0 && world.Has<ModelRenderer>(entity) ? entity : parent;
         ModelLibrary models = edit.Project.Session.Models;
         uint model = !character.IsNull && world.TryGet(character, out ModelRenderer renderer) ? renderer.Model : 0;
-        List<ListedName> names = NamesOf(models, model);
+        List<ListedName> names = NamesOf(models, model, withSockets: !carries);
 
         uint handle = MemoryMarshal.Read<uint>(edit.Bytes);
-        AssetFieldResult result = edit.Ui.NameReference(edit.Label, ViewOf(in edit, handle, models, model, names), "Pick a joint or a socket", names);
+        AssetFieldResult result = edit.Ui.NameReference(edit.Label, ViewOf(in edit, handle, models, model, names, carries), carries ? "Pick a joint" : "Pick a joint or a socket", names);
         if (attachment && !edit.Mixed && entity.Id != 0 && model == 0)
         {
             edit.Ui.ErrorText(parent.IsNull ? "Nothing to hang from: put it under a character in the Hierarchy." : $"{world.GetName(parent) ?? "Its parent"} has no model, so it has no joints.");
@@ -94,7 +95,7 @@ internal static class AttachmentRows
         return true;
     }
 
-    private static AssetFieldView ViewOf(in FieldEdit edit, uint handle, ModelLibrary models, uint model, List<ListedName> names)
+    private static AssetFieldView ViewOf(in FieldEdit edit, uint handle, ModelLibrary models, uint model, List<ListedName> names, bool carries)
     {
         if (edit.Mixed)
         {
@@ -103,10 +104,10 @@ internal static class AttachmentRows
 
         if (handle == 0 || models.Joints.NameOf(handle) is not { } name)
         {
-            return new AssetFieldView(AssetFieldView.NoneText, null, false, false, false, Placeholder: "The model itself");
+            return new AssetFieldView(AssetFieldView.NoneText, null, false, false, false, Placeholder: carries ? "The first joint" : "The model itself");
         }
 
         bool missing = model != 0 && names.Count > 0 && !names.Exists(n => n.Name == name);
-        return new AssetFieldView(name, missing ? $"The model has no joint and no socket named {name}: it hangs from the model itself." : null, missing, false, false);
+        return new AssetFieldView(name, !missing ? null : carries ? $"The model has no joint named {name}: its animation does not move it." : $"The model has no joint and no socket named {name}: it hangs from the model itself.", missing, false, false);
     }
 }

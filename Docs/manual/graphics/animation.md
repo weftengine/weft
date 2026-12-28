@@ -163,7 +163,7 @@ Double-click a `.wskl` (or click **Open in Skeleton Editor** in the Inspector). 
 | `animation:set_flag(entity, name, value)` / `get_flag(entity, name)` | Sets or reads one that is yes or no. |
 | `animation:set_trigger(entity, name)` / `reset_trigger(entity, name)` | Sets a trigger, or takes back one that no transition has used. |
 | `animation:state(entity, machine)` | The name of the state that plays, or the one it goes to during a transition. `machine` names a state machine when the graph has several. |
-| `animation:set_root_motion(entity, enabled, joint, turn)` / `root_motion_delta(entity)` / `root_motion_turn(entity)` | Enables [root motion](animation-graphs.md#root-motion) and reads what the last frame moved, and with `turn` how it turned. `joint` is the root (the first joint of the skin without it). |
+| `animation:set_root_motion(entity, enabled, joint, turn)` / `root_motion_delta(entity)` / `root_motion_turn(entity)` | For a script that moves the entity itself, instead of the [RootMotion](root-motion.md) component: takes the movement out of the poses, and reads what the last frame moved, and with `turn` how it turned. `joint` is the root (the first joint of the skin without it). |
 | `animation.event_fired` | Signal `(entity, eventName)` raised by the [events](animation-graphs.md#events) of a graph. |
 | `animation:set_two_bone_ik(entity, root, mid, tip, target, pole, weight)` | Analytical two-bone IK solver. `mid` is below `root` and `tip` below `mid`; twist bones between them are fine. Returns `false` for joints that are not such a chain. |
 | `animation:set_look_at_ik(entity, joint, target, localForward, maxAngleRad, weight)` | Constrained look-at IK solver. |

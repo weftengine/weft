@@ -14,6 +14,7 @@ using Weft.Content.Import;
 using Weft.Content.Models;
 using Weft.Core.Assets;
 using Weft.Core.Logging;
+using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Graphics;
 using Weft.Graphics.Tests;
@@ -307,6 +308,51 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
         animation.SetRootMotion(actor, false);
         animation.Update(0f);
         Assert.Equal((new Vector3(2, 1, 0), Vector3.Zero), (stage.At(actor, 0), animation.RootMotionDelta(actor)));
+    }
+
+    [Fact]
+    public void AnEntityWithRootMotionMovesInTheFrameOfItsPose()
+    {
+        using var stage = new Stage();
+        Entity actor = stage.Spawn();
+        World world = stage.World;
+        AnimationSystem animation = stage.Animation;
+        Entity crew = world.CreateEntity("crew");
+        Entity hat = world.CreateEntity("hat");
+        world.SetParent(actor, crew);
+        world.SetParent(hat, actor);
+        world.Set(crew, Transform.Identity with { Position = new Double3(10, 0, 0) });
+        world.Set(actor, Transform.Identity with { Scale = new Vector3(2f), Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2) });
+        world.Set(hat, Transform.Identity with { Position = new Double3(0, 1, 0) });
+        world.Set(actor, new RootMotion());
+        Assert.True(animation.Play(actor, "Walk"));
+        world.Progress(0.3f);
+        animation.Update(0.3f);
+
+        // The walk goes along x, which the entity has turned to -z, and is twice as big.
+        Assert.Equal(new Vector3(0, 1, 0), stage.At(actor, 0));
+        Vector3 at = (Vector3)world.Get<Transform>(actor).Position;
+        Assert.Equal((0f, 0f, -1.2f), (MathF.Round(at.X, 4), MathF.Round(at.Y, 4), MathF.Round(at.Z, 4)));
+        Assert.Equal(0.6f, animation.RootMotionDelta(actor).X, 3);
+        Vector3 above = (Vector3)world.Get<WorldTransform>(hat).Position; // the frame is drawn with it
+        Assert.Equal((10f, 2f, -1.2f), (MathF.Round(above.X, 4), MathF.Round(above.Y, 4), MathF.Round(above.Z, 4)));
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+        {
+            animation.Update(0.05f);
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        world.Set(actor, new RootMotion { Joint = stage.Models.Joints.IdOf("Tail") }); // no such joint: the clip stays in the pose
+        Double3 stopped = world.Get<Transform>(actor).Position;
+        animation.Update(0.1f);
+        Assert.Equal(stopped, world.Get<Transform>(actor).Position);
+        Assert.NotEqual(new Vector3(0, 1, 0), stage.At(actor, 0));
+        world.Remove<RootMotion>(actor);
+        animation.Update(0.1f);
+        Assert.Equal(stopped, world.Get<Transform>(actor).Position);
     }
 
     [Fact]

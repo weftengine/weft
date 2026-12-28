@@ -130,6 +130,29 @@ public struct Attachment
 }
 
 /// <summary>
+/// The animation of the entity moves it: what its clips, its graph and its actions move the joint that carries the body by goes to the entity, in the same frame, and the pose stays over it. What a clip keeps in the pose is said in
+/// the import settings of its model. It is only for the machine that animates the entity: it is not sent to the clients of a network game, who see the entity move.
+/// </summary>
+[Component(Local = true)]
+public struct RootMotion
+{
+    /// <summary>
+    /// The joint that carries the body, by the id of its name in <see cref="ModelLibrary.Joints"/> (scripts get one from <c>animation:joint</c>); a scene has the name after a <c>#</c>: <c>&lt;RootMotion Joint="#Hips"/&gt;</c>. 0 for the
+    /// first joint of the skeleton.
+    /// </summary>
+    [Property(Asset = "joint")]
+    public uint Joint;
+
+    /// <summary>The ups and downs stay in the pose, for a character that something else keeps on the ground.</summary>
+    [Property]
+    public bool HeightInPose;
+
+    /// <summary>The turns stay in the pose, for a character that a script turns.</summary>
+    [Property]
+    public bool TurnsInPose;
+}
+
+/// <summary>
 /// Plays skeletal animations on an entity that also has a <see cref="ModelRenderer"/>.
 /// <see cref="AnimationSystem"/> advances <see cref="Time"/> each frame, evaluates the active clip, and uploads skinning matrices to the GPU.
 /// </summary>

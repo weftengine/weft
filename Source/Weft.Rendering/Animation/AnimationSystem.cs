@@ -74,6 +74,10 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         public RootMotionParts RootParts;
         public RootPath? Path;
 
+        /// <summary>The entity's <see cref="RootMotion"/>, null without one, and the name of its joint.</summary>
+        public RootMotion? Moves;
+        public string MovesJoint = string.Empty;
+
         /// <summary>What the last update moved the root by.</summary>
         public RootStep RootStep;
         public readonly Entity Entity;
@@ -155,11 +159,14 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         /// <summary>Gives the graph, and what plays the clips without one, the entity's root motion setting, which is kept apart from it: it can be set before the graph is, and stays when the graph is replaced.</summary>
         public void ApplyRootMotion()
         {
-            int joint = RootJoint.Length > 0 ? Skin.FindJoint(RootJoint) : 0;
-            Path = RootMotion && (uint)joint < (uint)Skin.Joints.Length ? new RootPath(Skin, joint, RootParts) : null;
+            bool enabled = Moves is not null || RootMotion;
+            string name = Moves is null ? RootJoint : MovesJoint;
+            RootMotionParts parts = Moves is { } moves ? RootMotionParts.All & ~(moves.HeightInPose ? RootMotionParts.Height : 0) & ~(moves.TurnsInPose ? RootMotionParts.Turn : 0) : RootParts;
+            int joint = name.Length > 0 ? Skin.FindJoint(name) : 0;
+            Path = enabled && (uint)joint < (uint)Skin.Joints.Length ? new RootPath(Skin, joint, parts) : null;
             if (GraphInstance is { } graph)
             {
-                (graph.RootMotion, graph.RootJointIndex, graph.RootParts) = (RootMotion, joint, RootParts);
+                (graph.RootMotion, graph.RootJointIndex, graph.RootParts) = (enabled, joint, parts);
             }
         }
     }
@@ -180,7 +187,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     [Signal]
     public Signal<Entity, string> EventFired { get; } = new();
 
-    /// <summary>Advances all active <see cref="Animator"/> components by <paramref name="deltaSeconds"/>, updates skinning matrices and puts the entities with an <see cref="Attachment"/> where the joints now are.</summary>
+    /// <summary>Advances all active <see cref="Animator"/> components by <paramref name="deltaSeconds"/>, updates skinning matrices, moves the entities with a <see cref="RootMotion"/> and puts those with an <see cref="Attachment"/> where the joints now are.</summary>
     public void Update(float deltaSeconds)
     {
         _tick++;
@@ -209,7 +216,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             _states.Remove(_staleKeys[i]);
         }
 
-        _attachments.Update();
+        _attachments.Update(MoveEntities());
         TellEndedActions();
     }
 
@@ -245,6 +252,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         state.Use(skin);
         IReadOnlyList<AnimationClipData> clips = animData.Animations;
         Follow(state, animator.Graph);
+        FollowRootMotion(entity, state, renderer.Model);
 
         if (state.GraphInstance is { } graph)
         {
@@ -390,6 +398,11 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     private void Finish(Entity entity, EntityAnimState state, SkinData skin, float deltaSeconds)
     {
         state.IsPosed = true;
+        if (state.Moves is not null && state.RootStep != default)
+        {
+            _steps.Add((entity, state.RootStep));
+        }
+
         if (PoseModifier is { } modifier && modifier.Wants(entity))
         {
             AnimationPose output = state.ModifiedPose ??= AnimationPose.FromRestPose(skin, state.CurrentPose.MorphWeightCount);
@@ -731,6 +744,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     /// <summary>
     /// Takes the movement of <paramref name="rootJoint"/> (the first joint of the skin, when it is empty) out of the poses of <paramref name="entity"/>, of its animation graph, its clips and its actions, to move the entity by
     /// (<see cref="RootMotionDelta"/>). With <paramref name="turn"/> its turns about the up axis are taken too (<see cref="RootMotionTurn"/>); without it they stay in the pose. It can be set before the graph or after.
+    /// This is for a script that moves the entity by itself; an entity with a <see cref="RootMotion"/> component is moved, as the component says.
     /// </summary>
     [Method]
     public void SetRootMotion(Entity entity, bool enabled, string rootJoint = "", bool turn = false)

@@ -87,7 +87,7 @@ animation:stop_action(hero, "", 0.3)                   -- lets go
 
 ## With root motion
 
-While a character has [root motion](animation-graphs.md#root-motion), an action for the whole body moves the character too: `root_motion_delta` has the step of a lunge, blended as the pose is.
+While a character has [root motion](root-motion.md), an action for the whole body moves the character too, blended as the pose is: a lunge steps forward.
 
 ## Luau API
 

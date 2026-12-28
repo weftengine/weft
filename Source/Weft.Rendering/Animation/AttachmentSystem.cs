@@ -50,9 +50,10 @@ public sealed unsafe class AttachmentSystem : IDisposable
     }
 
     /// <summary>Puts every attached entity where its joint is now, and composes the world's transforms again when one of them has moved.</summary>
-    public void Update()
+    /// <param name="moved">Whether transforms were changed since the world's were composed: they are then composed again even when nothing that is attached has moved.</param>
+    public void Update(bool moved = false)
     {
-        _moved = false;
+        _moved = moved;
         _attached.ForEachTable(_place);
         _detached.ForEachTable(_collect);
         foreach ((Entity entity, ParentAnchor anchor) in _added)
