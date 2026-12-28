@@ -119,16 +119,19 @@ public sealed record CompiledAnimNode(string Id, string Type, int[] InputNodeInd
     /// <summary>Whether a blend plays its inputs in step: all at the same share of their lengths, which take as long as the blend of them does.</summary>
     public bool Sync { get; init; }
 
-    /// <summary>The part of the body that a <c>blend.layer</c> node is for: a mask of the model's skeleton (<see cref="SkeletonAsset.Masks"/>), or a joint with those below it. Empty for the whole body.</summary>
+    /// <summary>The slot whose actions an <c>action.slot</c> node shows. Empty for the one that actions play in which name none.</summary>
+    public string Slot { get; init; } = "";
+
+    /// <summary>The part of the body that a <c>blend.layer</c> node, or an <c>action.slot</c> node, is for: a mask of the model's skeleton (<see cref="SkeletonAsset.Masks"/>), or a joint with those below it. Empty for the whole body.</summary>
     public string Mask { get; init; } = "";
 
-    /// <summary>Whether a <c>blend.layer</c> node is added to the pose under it, as what it does away from another pose, and not shown in its place.</summary>
+    /// <summary>Whether a <c>blend.layer</c> node, or what an <c>action.slot</c> node shows, is added to the pose under it, as what it does away from another pose, and not shown in its place.</summary>
     public bool Adds { get; init; }
 
     /// <summary>Whether that other pose is the rest pose, and not the start of the clips of the layer.</summary>
     public bool FromRest { get; init; }
 
-    /// <summary>Whether the joints of a <c>blend.layer</c> node are turned as they are in the character, and not relative to what they hang from.</summary>
+    /// <summary>Whether the joints of a <c>blend.layer</c> or <c>action.slot</c> node are turned as they are in the character, and not relative to what they hang from.</summary>
     public bool InCharacter { get; init; }
 
     /// <summary>Where the parameter has each input of a <c>blend.1d</c> node.</summary>

@@ -332,6 +332,17 @@ public static class AnimationGraphCompiler
                 };
                 break;
 
+            case AnimationGraphRegistry.Slot:
+                compiled = compiled with
+                {
+                    Slot = Text(node, "slot").Trim(),
+                    Mask = Text(node, "mask").Trim(),
+                    Adds = Is(work, node, path, "mode", AnimationGraphRegistry.LayerReplaces, AnimationGraphRegistry.LayerAdds),
+                    FromRest = Is(work, node, path, "from", AnimationGraphRegistry.LayerFromStart, AnimationGraphRegistry.LayerFromRest),
+                    InCharacter = Is(work, node, path, "space", AnimationGraphRegistry.LayerInJoints, AnimationGraphRegistry.LayerInCharacter),
+                };
+                break;
+
             case AnimationGraphRegistry.Blend1D:
                 compiled = compiled with { Parameter = Parameter(work, node, path), Thresholds = Thresholds(work, Text(node, "thresholds"), path), Sync = Flag(node, "sync") };
                 if (inputs.Skip(compiled.Thresholds.Count).Any(static input => input >= 0))

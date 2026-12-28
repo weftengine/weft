@@ -173,6 +173,10 @@ Double-click a `.wskl` (or click **Open in Skeleton Editor** in the Inspector). 
 
 For a character that walks, runs and jumps, let a graph play the clips: states with transitions between them, blends that follow a parameter, layers for a part of the body, and events. A script then only says how fast the character goes and that it jumps. See [Animation graphs](animation-graphs.md).
 
+## Actions
+
+An attack, a wave or a reload plays once over the walk or the graph, for the whole body or a part: `animation:play_action(hero, "Wave")`. See [Actions](animation-actions.md).
+
 ## Ragdolls
 
-To transition a skinned character into physics bodies and blend back to animation, add a `Ragdoll` component ([Ragdolls](../physics/ragdolls.md)). Ragdoll poses apply after clips, graphs, and IK.
+To transition a skinned character into physics bodies and blend back to animation, add a `Ragdoll` component ([Ragdolls](../physics/ragdolls.md)). Ragdoll poses apply after clips, graphs, actions, and IK.

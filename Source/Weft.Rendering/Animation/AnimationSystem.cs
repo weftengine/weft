@@ -29,6 +29,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     private readonly AttachmentSystem _attachments;
     private uint _tick;
     private float _deltaSeconds;
+    private readonly List<(Entity Entity, ActionEnd End)> _endedActions = [];
 
     /// <summary>
     /// What changes the pose of an entity after its animation made it (the physics ragdoll, through the host): asked once a frame for each animated entity, between the pose and the skinning matrices. Null, the default, for
@@ -56,6 +57,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         public float BlendElapsed;
         public float BlendDuration;
         public AnimationGraphInstance? GraphInstance;
+        public ActionPlayer? Actions;
 
         /// <summary>The graph that <see cref="GraphInstance"/> is of (<see cref="Animator.Graph"/>), and its <see cref="AnimationGraphLibrary.VersionOf"/>.</summary>
         public uint Graph;
@@ -69,6 +71,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         /// <summary>The masks that the graph names and the model has not, which the log has been told of.</summary>
         public IReadOnlyList<string> UnknownMasks = [];
         public string RootJoint = string.Empty;
+        public readonly Entity Entity;
         public readonly Action<string> OnEvent;
         public List<TwoBoneIkRequest>? TwoBoneIks;
         public List<LookAtIkRequest>? LookAtIks;
@@ -77,8 +80,9 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         /// <summary>Whether <see cref="WorldScratch"/> holds the matrices of the joints in the model's space, of the pose that the skinning matrices are of.</summary>
         public bool IsPosed;
 
-        public EntityAnimState(SkinData skin, Action<string> onEvent)
+        public EntityAnimState(Entity entity, SkinData skin, Action<string> onEvent)
         {
+            Entity = entity;
             Skin = skin;
             OnEvent = onEvent;
             CurrentPose = AnimationPose.FromRestPose(skin);
@@ -185,6 +189,13 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             {
                 _staleKeys.Add(pair.Key);
             }
+            else
+            {
+                while (pair.Value.Actions is { } actions && actions.TakeEnded(out ActionEnd end))
+                {
+                    _endedActions.Add((pair.Value.Entity, end));
+                }
+            }
         }
 
         for (int i = 0; i < _staleKeys.Count; i++)
@@ -193,6 +204,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         }
 
         _attachments.Update();
+        TellEndedActions();
     }
 
     // What an entity has whose model has not been read yet: what scripts say about its animation is kept in its state until then.
@@ -200,7 +212,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
 
     private EntityAnimState NewState(Entity entity, SkinData skin)
     {
-        var state = new EntityAnimState(skin, name => EventFired.Emit(entity, name));
+        var state = new EntityAnimState(entity, skin, name => EventFired.Emit(entity, name));
         _states[entity.Id] = state;
         return state;
     }
@@ -236,6 +248,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             }
 
             graph.Skeleton = SkeletonOf(state, renderer.Model);
+            graph.Actions = AdvanceActions(state, renderer.Model, skin, clips, deltaSeconds);
             graph.Evaluate(skin, clips, deltaSeconds, state.CurrentPose, state.OnEvent);
             if (!ReferenceEquals(state.UnknownMasks, graph.UnknownMasks))
             {
@@ -323,6 +336,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             state.EndBlend(); // nothing to fade from
         }
 
+        AdvanceActions(state, renderer.Model, skin, clips, deltaSeconds)?.ShowOthers([], state.CurrentPose, 0, rootMotion: false);
         ApplyIk(state, skin);
         Finish(entity, state, skin, deltaSeconds);
     }

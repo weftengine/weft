@@ -63,6 +63,9 @@ public static class AnimationGraphRegistry
     /// <summary>The <c>space</c> of a <see cref="Layer"/> whose joints are turned as they are in the character, whatever the joints under them do.</summary>
     public const string LayerInCharacter = "character";
 
+    /// <summary>Where the actions of a slot, which scripts play, show over the pose that comes in: as a <see cref="Layer"/> does, with its <c>mask</c>, <c>mode</c>, <c>from</c> and <c>space</c>.</summary>
+    public const string Slot = "action.slot";
+
     /// <summary>A state machine: the graph inside the node holds its <see cref="State"/> nodes and the transitions between them.</summary>
     public const string Machine = "state.machine";
 
@@ -124,6 +127,12 @@ public static class AnimationGraphRegistry
             "Blending",
             [new("base", GraphPinDirection.In), new("layer", GraphPinDirection.In), new("out", GraphPinDirection.Out)],
             new Dictionary<string, string> { ["param"] = "", ["weight"] = "1", ["mask"] = "", ["mode"] = LayerReplaces, ["from"] = LayerFromStart, ["space"] = LayerInJoints }),
+        new(
+            Slot,
+            "Action Slot",
+            "Blending",
+            [new("in", GraphPinDirection.In), new("out", GraphPinDirection.Out)],
+            new Dictionary<string, string> { ["slot"] = "", ["mask"] = "", ["mode"] = LayerReplaces, ["from"] = LayerFromStart, ["space"] = LayerInJoints }),
         new(
             "state.machine",
             "State Machine",

@@ -28,6 +28,7 @@ public sealed class AnimationGraphInstance
     private readonly Node[] _nodes;
     private readonly int _source;
     private readonly int _nearest;
+    private readonly string[] _slots;
     private readonly List<AnimationPose> _spare = [];
     private int _spareUsed;
     private uint _frame;
@@ -51,6 +52,7 @@ public sealed class AnimationGraphInstance
         Blend1D,
         Blend2D,
         Layer,
+        Slot,
         StateMachine,
     }
 
@@ -120,10 +122,11 @@ public sealed class AnimationGraphInstance
         /// <summary>Whether a blend plays its inputs in step, and how much it has played, in lengths.</summary>
         public bool Sync;
         public double Position;
+        public string Slot = "";
         public string MaskName = "";
         public float[]? Mask;
 
-        /// <summary>How a layer is put over the pose under it (<see cref="CompiledAnimNode"/>).</summary>
+        /// <summary>How a layer, or an action, is put over the pose under it (<see cref="CompiledAnimNode"/>).</summary>
         public bool Adds;
         public bool FromRest;
         public bool InCharacter;
@@ -166,6 +169,7 @@ public sealed class AnimationGraphInstance
         _usedTriggers = new bool[_values.Length];
         _nodes = [.. graph.Nodes.Select(Make)];
         _source = graph.Nodes[graph.OutputNodeIndex].InputNodeIndices[0];
+        _slots = [.. graph.Nodes.Where(static node => node.Type == AnimationGraphRegistry.Slot).Select(static node => node.Slot)];
         _nearest = NearestMachine(graph, _source, new bool[graph.Nodes.Count]);
         if (library is not null)
         {
@@ -254,6 +258,7 @@ public sealed class AnimationGraphInstance
                 AnimationGraphRegistry.Blend1D => NodeKind.Blend1D,
                 AnimationGraphRegistry.Blend2D => NodeKind.Blend2D,
                 AnimationGraphRegistry.Layer => NodeKind.Layer,
+                AnimationGraphRegistry.Slot => NodeKind.Slot,
                 AnimationGraphRegistry.Machine => NodeKind.StateMachine,
                 _ => NodeKind.Other,
             },
@@ -264,6 +269,7 @@ public sealed class AnimationGraphInstance
             ParameterY = node.ParameterY,
             Weight = node.Weight,
             Sync = node.Sync && node.Type != AnimationGraphRegistry.Layer,
+            Slot = node.Slot,
             MaskName = node.Mask,
             Adds = node.Adds,
             FromRest = node.FromRest,
@@ -292,6 +298,15 @@ public sealed class AnimationGraphInstance
             _skeleton = value;
         }
     }
+
+    /// <summary>
+    /// The actions that show in the pose, or null for none: those of a slot where the graph has a node for it, the others over the whole pose. Who sets them moves them on (<see cref="ActionPlayer.Advance"/>) before each
+    /// <see cref="Evaluate"/>.
+    /// </summary>
+    public ActionPlayer? Actions { get; set; }
+
+    /// <summary>Whether the graph has a node for the actions of <paramref name="slot"/>.</summary>
+    public bool HasSlot(string slot) => Array.IndexOf(_slots, slot) >= 0;
 
     /// <summary>
     /// Whether the translation of the root joint is taken out of the pose and given as <see cref="LastRootMotionDelta"/> instead: the root of each clip stays where the clip starts, and what the clips move it by, across the
@@ -446,6 +461,7 @@ public sealed class AnimationGraphInstance
         }
 
         Pose(_source, output);
+        Actions?.ShowOthers(_slots, output, RootJointIndex, HasRoot(skin));
         LastRootMotionDelta = HasRoot(skin) ? ToModel(output, skin, RootJointIndex, output.RootTravel) : Vector3.Zero;
     }
 
@@ -494,7 +510,7 @@ public sealed class AnimationGraphInstance
                 machine.Fade = machine.Leaving < 0 ? null : machine.Fade;
             }
 
-            if ((node.Adds || node.InCharacter) && _layers?.IsFor(skin) != true)
+            if (node.Kind == NodeKind.Layer && (node.Adds || node.InCharacter) && _layers?.IsFor(skin) != true)
             {
                 _layers = new LayerBlender(skin);
             }
@@ -514,25 +530,13 @@ public sealed class AnimationGraphInstance
     // How much of each joint is in a part of the body: in a mask of the skeleton, or below a joint. Nothing is in one that is not there.
     private float[] MaskOf(SkinData skin, string name, ref List<string>? unknown)
     {
-        if (_skeleton?.Masks.FirstOrDefault(mask => mask.Name == name) is { } named)
+        if (JointMasks.Find(skin, _skeleton, name) is { } mask)
         {
-            return _skeleton.WeightsOf(named, skin);
-        }
-
-        var mask = new float[skin.Joints.Length];
-        int root = skin.FindJoint(name);
-        if (root < 0)
-        {
-            (unknown ??= []).Add(name);
             return mask;
         }
 
-        for (int joint = 0; joint < mask.Length; joint++)
-        {
-            mask[joint] = skin.IsInSubtree(joint, root) ? 1f : 0f;
-        }
-
-        return mask;
+        (unknown ??= []).Add(name);
+        return new float[skin.Joints.Length];
     }
 
     // The clips of other files: when one is read, or read again because it changed, the nodes look theirs up again.
@@ -601,6 +605,10 @@ public sealed class AnimationGraphInstance
                 Advance(node.B, dt, heard && node.Mix > 0f);
                 break;
 
+            case NodeKind.Slot:
+                Advance(node.InputA, dt, heard);
+                break;
+
             case NodeKind.StateMachine:
                 Advance(node.Machine!, dt, heard);
                 break;
@@ -658,6 +666,11 @@ public sealed class AnimationGraphInstance
         if (node.Kind == NodeKind.Clip)
         {
             return node.Play!.Length;
+        }
+
+        if (node.Kind == NodeKind.Slot)
+        {
+            return Length(node.InputA);
         }
 
         if (!node.Sync)
@@ -961,6 +974,7 @@ public sealed class AnimationGraphInstance
             NodeKind.StateMachine => node.Machine is { Active: >= 0 } machine ? Progress(machine.States[machine.Active]) : 0,
             NodeKind.Lerp or NodeKind.Blend1D or NodeKind.Blend2D when node.Sync && Length(index) > 0f => node.Position,
             NodeKind.Lerp or NodeKind.Blend1D or NodeKind.Blend2D => Progress(node.Loudest),
+            NodeKind.Slot => Progress(node.InputA),
             _ => Progress(node.A),
         };
     }
@@ -1001,6 +1015,15 @@ public sealed class AnimationGraphInstance
         {
             case NodeKind.Clip:
                 Pose(node.Play!, pose);
+                break;
+
+            case NodeKind.Slot:
+                Pose(node.InputA, pose);
+                if (!_atStart) // what a layer does away from its start has the action in it
+                {
+                    Actions?.Show(node.Slot, pose, new ActionPlace(node.Mask, node.Adds, node.FromRest, node.InCharacter), RootJointIndex, HasRoot(_skin!));
+                }
+
                 break;
 
             case NodeKind.StateMachine:

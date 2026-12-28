@@ -99,6 +99,37 @@ public sealed class SharedClipSessionTests : IDisposable
     }
 
     [Fact]
+    public void AScriptPlaysActionsOneAfterAnother()
+    {
+        Write("packages/core/main.luau", """
+            local knight = world:create_entity("knight")
+            world:set(knight, world:component("ModelRenderer"), { Model = models:load("res://knight.gltf") })
+            local told = {}
+            animation.action_ended:connect(function(entity, clip, finished)
+                table.insert(told, `{entity == knight} {clip} {finished}`)
+                if finished then
+                    assert(animation:play_action(knight, "res://anims/walk.gltf#Walk", "arms", 0, 0, "Hips"))
+                    assert(animation:action(knight, "arms") == "res://anims/walk.gltf#Walk")
+                    assert(animation:action(knight) == "" and animation:action_time(knight) == -1)
+                    print(table.concat(told, ", "))
+                end
+            end)
+            assert(animation:play_action(knight, "res://anims/walk.gltf"))
+            assert(animation:stop_action(knight) and not animation:stop_action(knight))
+            assert(animation:play_action(knight, "res://anims/walk.gltf"))
+            assert(not animation:play_action(knight, "none"))
+            """);
+        using ScriptSession session = Start();
+        Entity knight = session.World.Lookup("knight");
+        session.Animation.Update(1f);
+        session.Animation.Update(0.1f);
+        Assert.Equal("res://anims/walk.gltf#Walk", session.Animation.Action(knight, "arms"));
+        Assert.True(session.Animation.SetActionTime(knight, 0.5f, "arms"));
+        session.Animation.Update(0.1f);
+        Assert.Equal(1f, X(session, knight), 3);
+    }
+
+    [Fact]
     public void ASceneNamesTheAnimationGraphAndAScriptDrivesIt()
     {
         Write("hero.wagh", $"""
