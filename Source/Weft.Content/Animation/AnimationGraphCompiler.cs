@@ -214,6 +214,7 @@ public static class AnimationGraphCompiler
         {
             Id = node.Id,
             Offset = Number(work, node, path, "offset", 0f),
+            Mirror = Flag(node, "mirror"),
             Events = [.. node.Events],
         };
 

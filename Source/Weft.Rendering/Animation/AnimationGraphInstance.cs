@@ -32,6 +32,7 @@ public sealed class AnimationGraphInstance
     private uint _frame;
     private Action<string>? _onEvent;
     private SkinData? _skin;
+    private PoseMirror? _mirror;
     private IReadOnlyList<AnimationClipData>? _clips;
     private readonly AnimationLibrary? _library;
     private readonly Dictionary<string, uint> _shared = new(StringComparer.Ordinal); // the clips of other files that the nodes name, by what they name them
@@ -345,9 +346,11 @@ public sealed class AnimationGraphInstance
             node.Mask = node.MaskJoint.Length > 0 && skin.FindJoint(node.MaskJoint) is >= 0 and var root ? MaskFrom(skin, root) : null;
         }
 
+        _mirror = null;
         foreach (Play play in Plays())
         {
             play.Clip = FindClip(clips, play.Def.ClipName, skin);
+            _mirror ??= play.Def.Mirror ? PoseMirror.For(skin) : null;
         }
     }
 
@@ -885,8 +888,23 @@ public sealed class AnimationGraphInstance
         _ => x,
     };
 
-    // The pose of a clip that played from one place to another. With root motion the root stays where the clip starts and what it moved by goes with the pose, whole loops included.
+    // The pose of a state or of a clip node, with its sides changed when it says so.
     private void Pose(Play play, AnimationPose pose)
+    {
+        if (!play.Def.Mirror)
+        {
+            PoseAsIs(play, pose);
+            return;
+        }
+
+        AnimationPose other = Spare();
+        PoseAsIs(play, other);
+        _mirror!.Apply(other, pose, RootJointIndex);
+        _spareUsed--;
+    }
+
+    // The pose of a clip that played from one place to another. With root motion the root stays where the clip starts and what it moved by goes with the pose, whole loops included.
+    private void PoseAsIs(Play play, AnimationPose pose)
     {
         SkinData skin = _skin!;
         if (play.Def.Graph >= 0)

@@ -55,6 +55,9 @@ public sealed record AnimationStateDef(string Name, string ClipName, bool Loop, 
     /// <summary>Where it begins, as a share of its length.</summary>
     public float Offset { get; init; }
 
+    /// <summary>Whether it is played with the left and the right changed.</summary>
+    public bool Mirror { get; init; }
+
     /// <summary>The index of the node whose pose the state shows when it has a graph of its own, or -1.</summary>
     public int Graph { get; init; } = -1;
 

@@ -147,11 +147,10 @@ internal sealed class HumanoidGuess
         return words;
     }
 
-    private void Read(int joint)
+    /// <summary>The same with the side as a word of its own in "leftarm" and "armright" too.</summary>
+    internal static List<string> SidedWordsOf(string name)
     {
-        List<string> words = WordsOf(_joints[joint].Name);
-
-        // "leftarm" and "armright" in one word.
+        List<string> words = WordsOf(name);
         for (int i = 0; i < words.Count; i++)
         {
             foreach (string side in new[] { "left", "right" })
@@ -169,12 +168,21 @@ internal sealed class HumanoidGuess
             }
         }
 
+        return words;
+    }
+
+    /// <summary>Which side a word says, 1 for left and -1 for right; 0 for a word that says none.</summary>
+    internal static int SideOf(string word) => word switch { "left" or "l" or "lft" or "lt" => 1, "right" or "r" or "rgt" or "rt" => -1, _ => 0 };
+
+    private void Read(int joint)
+    {
+        List<string> words = SidedWordsOf(_joints[joint].Name);
         foreach (string word in words)
         {
-            _side[joint] = _side[joint] != Side.None ? _side[joint] : word switch { "left" or "l" or "lft" or "lt" => Side.Left, "right" or "r" or "rgt" or "rt" => Side.Right, _ => Side.None };
+            _side[joint] = _side[joint] != Side.None ? _side[joint] : SideOf(word) switch { 1 => Side.Left, -1 => Side.Right, _ => Side.None };
         }
 
-        string name = string.Concat(words.Where(w => !char.IsAsciiDigit(w[0]) && w is not ("left" or "l" or "lft" or "lt" or "right" or "r" or "rgt" or "rt")));
+        string name = string.Concat(words.Where(static w => !char.IsAsciiDigit(w[0]) && SideOf(w) == 0));
         _kind[joint] = KindOf(name, words, joint);
         _helper[joint] = words.Exists(s_helpers.Contains) && !(_kind[joint] == Kind.Neck && !words.Contains("end")); // the neck of Character Creator is called a twist joint
     }

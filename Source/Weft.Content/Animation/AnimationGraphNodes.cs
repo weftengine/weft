@@ -67,7 +67,7 @@ public static class AnimationGraphRegistry
             "Sample Clip",
             "Clips",
             [new("out", GraphPinDirection.Out)],
-            new Dictionary<string, string> { ["clip"] = "", ["loop"] = "true", ["speed"] = "1", ["offset"] = "0" }),
+            new Dictionary<string, string> { ["clip"] = "", ["loop"] = "true", ["speed"] = "1", ["offset"] = "0", ["mirror"] = "false" }),
         new(
             "blend.lerp",
             "Blend",
@@ -103,7 +103,7 @@ public static class AnimationGraphRegistry
     /// <summary>The nodes of the graph inside a state machine: they have no pins, transitions go between them.</summary>
     public static IReadOnlyList<AnimationNodeDef> MachineNodes { get; } =
     [
-        new(State, "State", "Flow", [], new Dictionary<string, string> { ["name"] = "State", ["clip"] = "", ["loop"] = "true", ["speed"] = "1", ["offset"] = "0" }),
+        new(State, "State", "Flow", [], new Dictionary<string, string> { ["name"] = "State", ["clip"] = "", ["loop"] = "true", ["speed"] = "1", ["offset"] = "0", ["mirror"] = "false" }),
         new(AnyState, "Any State", "Flow", [], EmptyProps),
     ];
 
