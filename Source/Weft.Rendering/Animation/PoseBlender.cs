@@ -12,18 +12,22 @@ public static class PoseBlender
     /// </summary>
     public static void Blend(AnimationPose a, AnimationPose b, float weight, AnimationPose output) => Blend(a, b, weight, output, null, 0);
 
-    /// <summary>The same for the joints <paramref name="mask"/> has set (every joint without one): the others, the morph weights and, unless joint <paramref name="root"/> is set, the root's movement are those of <paramref name="a"/>.</summary>
-    internal static void Blend(AnimationPose a, AnimationPose b, float weight, AnimationPose output, bool[]? mask, int root)
+    /// <summary>
+    /// The same as much as <paramref name="mask"/> has of each joint (all of each without one): at 0 a joint is that of <paramref name="a"/>. The root's movement goes with joint <paramref name="root"/>, and the morph weights are those of
+    /// <paramref name="a"/> when there is a mask.
+    /// </summary>
+    internal static void Blend(AnimationPose a, AnimationPose b, float weight, AnimationPose output, float[]? mask, int root)
     {
         ArgumentNullException.ThrowIfNull(a);
         ArgumentNullException.ThrowIfNull(b);
         ArgumentNullException.ThrowIfNull(output);
 
-        float w = float.IsFinite(weight) ? Math.Clamp(weight, 0f, 1f) : 0f;
+        float all = float.IsFinite(weight) ? Math.Clamp(weight, 0f, 1f) : 0f;
         int jointCount = Math.Min(output.JointCount, Math.Min(a.JointCount, b.JointCount));
         for (int i = 0; i < jointCount; i++)
         {
-            if (mask is not null && !mask[i])
+            float w = mask is null ? all : all * mask[i];
+            if (w <= 0f && mask is not null)
             {
                 output.Translations[i] = a.Translations[i];
                 output.Rotations[i] = a.Rotations[i];
@@ -44,13 +48,13 @@ public static class PoseBlender
             output.Rotations[i] = AnimationPose.NormalizeSafe(Quaternion.Slerp(qa, qb, w));
         }
 
-        output.RootTravel = mask is null || ((uint)root < (uint)mask.Length && mask[root]) ? Vector3.Lerp(a.RootTravel, b.RootTravel, w) : a.RootTravel;
+        output.RootTravel = Vector3.Lerp(a.RootTravel, b.RootTravel, mask is null ? all : (uint)root < (uint)mask.Length ? all * mask[root] : 0f);
         int morphCount = Math.Min(output.MorphWeightCount, Math.Min(a.MorphWeightCount, b.MorphWeightCount));
         for (int i = 0; i < morphCount; i++)
         {
             float ma = a.MorphWeights[i];
             float mb = b.MorphWeights[i];
-            output.MorphWeights[i] = mask is null ? ma + ((mb - ma) * w) : ma;
+            output.MorphWeights[i] = mask is null ? ma + ((mb - ma) * all) : ma;
         }
     }
 }

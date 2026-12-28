@@ -323,7 +323,7 @@ public static class AnimationGraphCompiler
                 {
                     Parameter = Parameter(work, node, path),
                     Weight = Number(work, node, path, "weight", node.Type == AnimationGraphRegistry.Blend ? 0.5f : 1f),
-                    MaskJoint = Text(node, "maskJoint"),
+                    Mask = Text(node, "mask").Trim(),
                     Sync = Flag(node, "sync"),
                 };
                 break;

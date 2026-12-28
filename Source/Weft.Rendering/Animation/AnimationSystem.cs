@@ -65,6 +65,9 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         /// <summary>The skeleton that the model shares with others, and when it was looked up (<see cref="SkeletonLibrary.Version"/>): -1 for not yet.</summary>
         public SkeletonAsset? Skeleton;
         public int SkeletonVersion = -1;
+
+        /// <summary>The masks that the graph names and the model has not, which the log has been told of.</summary>
+        public IReadOnlyList<string> UnknownMasks = [];
         public string RootJoint = string.Empty;
         public readonly Action<string> OnEvent;
         public List<TwoBoneIkRequest>? TwoBoneIks;
@@ -234,6 +237,15 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
 
             graph.Skeleton = SkeletonOf(state, renderer.Model);
             graph.Evaluate(skin, clips, deltaSeconds, state.CurrentPose, state.OnEvent);
+            if (!ReferenceEquals(state.UnknownMasks, graph.UnknownMasks))
+            {
+                state.UnknownMasks = graph.UnknownMasks;
+                foreach (string mask in graph.UnknownMasks)
+                {
+                    _models.AnimationGraphs.Warn(animator.Graph, "mask " + mask, $"has a layer for '{mask}', which is neither a mask of the skeleton of {_models.PathOf(renderer.Model)} nor a joint of it: the layer does not show");
+                }
+            }
+
             ApplyIk(state, skin);
             Finish(entity, state, skin, deltaSeconds);
             return;

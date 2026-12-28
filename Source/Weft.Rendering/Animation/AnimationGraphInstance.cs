@@ -111,8 +111,8 @@ public sealed class AnimationGraphInstance
         /// <summary>Whether a blend plays its inputs in step, and how much it has played, in lengths.</summary>
         public bool Sync;
         public double Position;
-        public string MaskJoint = "";
-        public bool[]? Mask;
+        public string MaskName = "";
+        public float[]? Mask;
         public (float Threshold, int Node)[] Entries = [];
         public Machine? Machine;
     }
@@ -245,7 +245,7 @@ public sealed class AnimationGraphInstance
             Parameter = node.Parameter,
             Weight = node.Weight,
             Sync = node.Sync && node.Type != AnimationGraphRegistry.Layer,
-            MaskJoint = node.MaskJoint,
+            MaskName = node.Mask,
             Entries = [.. node.InputNodeIndices.Zip(node.Thresholds, static (input, threshold) => (Threshold: threshold, Node: input)).Where(static entry => entry.Node >= 0).OrderBy(static entry => entry.Threshold)],
             Machine = node.Type == AnimationGraphRegistry.Machine ? new Machine(node) : null,
         };
@@ -257,7 +257,8 @@ public sealed class AnimationGraphInstance
     public CompiledAnimationGraph Graph => _graph;
 
     /// <summary>
-    /// The skeleton (<c>.wskl</c>) that the model shares with others, or null for one without: it says which joints are the left and the right of each other for what is played mirrored. Without it that is told from their names.
+    /// The skeleton (<c>.wskl</c>) that the model shares with others, or null for one without: its masks are the parts of the body that layers name, and it says which joints are the left and the right of each other for what is played mirrored. Without it a layer can
+    /// name a joint, and the sides are told from the names.
     /// </summary>
     public SkeletonAsset? Skeleton
     {
@@ -280,6 +281,9 @@ public sealed class AnimationGraphInstance
 
     /// <summary>How far the most recent <see cref="Evaluate"/> moved the root joint, in the model's space (<see cref="RootMotion"/>).</summary>
     public Vector3 LastRootMotionDelta { get; private set; }
+
+    /// <summary>The masks that layers name and that the model has not, neither as a mask of its skeleton nor as a joint: those layers do not show. Another list when it changes.</summary>
+    public IReadOnlyList<string> UnknownMasks { get; private set; } = [];
 
     /// <summary>Whether a clip of another file that the graph names is still being read: evaluated now, the node that plays it would be at rest.</summary>
     public bool IsReading
@@ -458,6 +462,7 @@ public sealed class AnimationGraphInstance
 
         _skin = skin;
         _clips = clips;
+        List<string>? unknown = null;
         foreach (Node node in _nodes)
         {
             if (node.Machine is { } machine && resized)
@@ -466,9 +471,10 @@ public sealed class AnimationGraphInstance
                 machine.Fade = machine.Leaving < 0 ? null : machine.Fade;
             }
 
-            node.Mask = node.MaskJoint.Length > 0 && skin.FindJoint(node.MaskJoint) is >= 0 and var root ? MaskFrom(skin, root) : null;
+            node.Mask = node.MaskName.Length > 0 ? MaskOf(skin, node.MaskName, ref unknown) : null;
         }
 
+        UnknownMasks = unknown ?? [];
         _mirror = null;
         foreach (Play play in Plays())
         {
@@ -477,12 +483,25 @@ public sealed class AnimationGraphInstance
         }
     }
 
-    private static bool[] MaskFrom(SkinData skin, int root)
+    // How much of each joint is in a part of the body: in a mask of the skeleton, or below a joint. Nothing is in one that is not there.
+    private float[] MaskOf(SkinData skin, string name, ref List<string>? unknown)
     {
-        bool[] mask = new bool[skin.Joints.Length];
+        if (_skeleton?.Masks.FirstOrDefault(mask => mask.Name == name) is { } named)
+        {
+            return _skeleton.WeightsOf(named, skin);
+        }
+
+        var mask = new float[skin.Joints.Length];
+        int root = skin.FindJoint(name);
+        if (root < 0)
+        {
+            (unknown ??= []).Add(name);
+            return mask;
+        }
+
         for (int joint = 0; joint < mask.Length; joint++)
         {
-            mask[joint] = skin.IsInSubtree(joint, root);
+            mask[joint] = skin.IsInSubtree(joint, root) ? 1f : 0f;
         }
 
         return mask;
@@ -625,7 +644,7 @@ public sealed class AnimationGraphInstance
         return a <= 0f ? b : b <= 0f ? a : a + ((b - a) * node.Mix);
     }
 
-    // What a blend mixes with the parameter as it is.
+    // What a blend mixes with the parameter as it is. Without its first pose it is the second alone; a layer with nothing under it is over the rest pose.
     private void Weigh(Node node)
     {
         if (node.Kind == NodeKind.Blend1D)
@@ -635,7 +654,7 @@ public sealed class AnimationGraphInstance
         }
 
         (node.A, node.B) = (node.InputA, node.InputB);
-        node.Mix = node.A < 0 ? 1f : node.B < 0 ? 0f : Math.Clamp(node.Parameter >= 0 ? _values[node.Parameter] : node.Weight, 0f, 1f);
+        node.Mix = node.A < 0 && node.Kind != NodeKind.Layer ? 1f : node.B < 0 ? 0f : Math.Clamp(node.Parameter >= 0 ? _values[node.Parameter] : node.Weight, 0f, 1f);
     }
 
     // The two inputs of a 1D blend the parameter is between, and how far.
@@ -951,11 +970,11 @@ public sealed class AnimationGraphInstance
                 break;
 
             case NodeKind.Lerp or NodeKind.Blend1D or NodeKind.Layer:
-                if (node.Mix <= 0f || (node.A < 0 && node.B < 0))
+                if (node.Mix <= 0f)
                 {
                     Pose(node.A, pose);
                 }
-                else if (node.Mix >= 1f && (node.Mask is null || node.A < 0))
+                else if (node.Mix >= 1f && node.Mask is null)
                 {
                     Pose(node.B, pose);
                 }

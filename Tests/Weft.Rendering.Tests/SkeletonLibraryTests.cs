@@ -171,6 +171,46 @@ public sealed class SkeletonLibraryTests : IDisposable, ILogSink
         Near(new Vector3(1, 1, 0), _animation.JointPose(hero, "b1").Position);
     }
 
+    [Fact]
+    public void ALayerMovesAsMuchOfAJointAsTheMaskOfTheSkeletonSays()
+    {
+        void Write(string mask) => Skeleton("person.wskl", $"<Mask name=\"Arm\"><Part joint=\"Hand\" weight=\"{mask}\"/></Mask>");
+        Write("0.5");
+        RigGltf rig = new(new("Hips", -1, Vector3.UnitY), new("Hand", 0, Vector3.UnitX), new("Glove", 1, Vector3.UnitX)) { Mesh = true };
+        var up = new RigGltf.Channel("Hips", new Vector3(0, 1, 0), new Vector3(0, 3, 0));
+        File.WriteAllBytes(Path.Combine(_folder, "hero.gltf"), rig.Clip("Raise", 1f, up, new("Hand", new Vector3(1, 0, 0), new Vector3(1, 2, 0)), new("Glove", new Vector3(1, 0, 0), new Vector3(1, 4, 0))).ToBytes());
+        File.WriteAllText(Path.Combine(_folder, "hero.gltf.wimp"), "<Import skeleton=\"person.wskl\"/>");
+        void Graph(string name, string mask) => File.WriteAllText(Path.Combine(_folder, name), $"""
+            <AnimationGraph version="2">
+              <Node id="c" type="clip.sample"><Pin name="out" direction="out"/><Property name="clip" value="Raise"/><Property name="loop" value="false"/></Node>
+              <Node id="l" type="blend.layer"><Pin name="base" direction="in"/><Pin name="layer" direction="in"/><Pin name="out" direction="out"/><Property name="mask" value="{mask}"/></Node>
+              <Node id="o" type="output.pose"><Pin name="in" direction="in"/></Node>
+              <Link from="c" fromPin="out" to="l" toPin="layer"/><Link from="l" fromPin="out" to="o" toPin="in"/>
+            </AnimationGraph>
+            """);
+        Graph("arm.wagh", "Arm");
+        Graph("typo.wagh", "Arn");
+        Assert.Empty(new AssetImporter(_files).Run().Failed);
+        _content.Refresh();
+        Entity hero = Character(_models.Load("res://hero.gltf"));
+        Assert.True(_animation.SetGraph(hero, "res://arm.wagh"));
+        _animation.Update(1f);
+        Near(new Vector3(0, 1, 0), _animation.JointPose(hero, "Hips").Position);
+        Near(new Vector3(1, 2, 0), _animation.JointPose(hero, "Hand").Position);
+        Near(new Vector3(2, 4, 0), _animation.JointPose(hero, "Glove").Position); // the skeleton does not know it: as the hand
+
+        Write("1");
+        Assert.True(_models.Skeletons.Reload("res://person.wskl"));
+        _animation.Update(0f);
+        Near(new Vector3(1, 3, 0), _animation.JointPose(hero, "Hand").Position);
+
+        Assert.True(_animation.SetGraph(hero, "res://typo.wagh"));
+        _animation.Update(1f);
+        _animation.Update(0f);
+        Near(new Vector3(1, 1, 0), _animation.JointPose(hero, "Hand").Position);
+        Assert.Equal(1, Logged("res://typo.wagh has a layer for 'Arn', which is neither a mask of the skeleton of res://hero.gltf nor a joint of it"));
+    }
+
     [Theory]
     [InlineData("There is no skeleton res://late.wskl", null)]
     [InlineData("The skeleton res://late.wskl does not load:", "<Skeleton>")]

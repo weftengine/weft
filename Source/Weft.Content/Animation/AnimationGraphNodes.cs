@@ -40,7 +40,7 @@ public static class AnimationGraphRegistry
     public const string Blend1D = "blend.1d";
 
     /// <summary>A pose over another, for the whole body or a part.</summary>
-    public const string Layer = "blend.additive";
+    public const string Layer = "blend.layer";
 
     /// <summary>A state machine: the graph inside the node holds its <see cref="State"/> nodes and the transitions between them.</summary>
     public const string Machine = "state.machine";
@@ -90,11 +90,11 @@ public static class AnimationGraphRegistry
             ],
             new Dictionary<string, string> { ["param"] = "speed", ["thresholds"] = "0,0.5,1,1.5", ["sync"] = "true" }),
         new(
-            "blend.additive",
+            Layer,
             "Layer Blend",
             "Blending",
             [new("base", GraphPinDirection.In), new("layer", GraphPinDirection.In), new("out", GraphPinDirection.Out)],
-            new Dictionary<string, string> { ["param"] = "", ["weight"] = "1", ["maskJoint"] = "" }),
+            new Dictionary<string, string> { ["param"] = "", ["weight"] = "1", ["mask"] = "" }),
         new(
             "state.machine",
             "State Machine",

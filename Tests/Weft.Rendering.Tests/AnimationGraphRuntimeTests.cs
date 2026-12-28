@@ -60,7 +60,7 @@ public class AnimationGraphRuntimeTests
         IReadOnlyList<AnimationClipData> clips = TestClips();
         GraphNode baseClip = TestGraphs.Node("c0", "clip.sample", ("clip", "Idle"));
         GraphNode layerClip = TestGraphs.Node("c1", "clip.sample", ("clip", "WaveArm"));
-        GraphNode layer = TestGraphs.Node("l", "blend.additive", ("weight", "1"), ("maskJoint", "Arm"));
+        GraphNode layer = TestGraphs.Node("l", "blend.layer", ("weight", "1"), ("mask", "Arm"));
         GraphDocument doc = TestGraphs.Of([baseClip, layerClip, layer], [new GraphLink("c0", "out", "l", "base"), new GraphLink("c1", "out", "l", "layer"), new GraphLink("l", "out", "o", "in")], "speed");
 
         var inst = new AnimationGraphInstance(AnimationGraphCompiler.Compile(doc).Graph!);

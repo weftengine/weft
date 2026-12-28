@@ -16,6 +16,28 @@ public sealed partial record SkeletonAsset
         return [.. says.Select(line => line < 0 ? 0f : mask.Parts[line].Weight)];
     }
 
+    /// <summary>The same for the joints of <paramref name="skin"/>, a model's that has this skeleton: they are found by their names, and one that the skeleton does not have (a cape, a twist joint) is in the mask as much as what it hangs from.</summary>
+    public float[] WeightsOf(SkeletonMask mask, SkinData skin)
+    {
+        ArgumentNullException.ThrowIfNull(skin);
+        float[] own = WeightsOf(mask);
+        var weights = new float[skin.Joints.Length];
+        for (int i = 0; i < weights.Length; i++)
+        {
+            int guard = weights.Length;
+            for (int joint = i; (uint)joint < (uint)weights.Length && guard-- > 0; joint = skin.Joints[joint].ParentIndex)
+            {
+                if (FindJoint(skin.Joints[joint].Name) is >= 0 and var known)
+                {
+                    weights[i] = own[known];
+                    break;
+                }
+            }
+        }
+
+        return weights;
+    }
+
     // The line of a mask that says how much of each joint is in it, the last one that is about the joint; -1 for none.
     private int[] LineOfEach(IReadOnlyList<SkeletonMaskPart> parts)
     {

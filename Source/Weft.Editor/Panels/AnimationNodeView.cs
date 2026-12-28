@@ -24,6 +24,8 @@ internal static unsafe class AnimationNodeView
 {
     private const string ClipProperty = "clip";
     private const string GraphFileProperty = "graph";
+    private const string MaskProperty = "mask";
+    private const string SkeletonType = "skeleton";
     private const string AnimationGraphType = "animationgraph";
 
     /// <summary>What a person reads for an asset a node names: the name of a clip of the model, or for one of another file the file's and its own (<c>walk.glb#Walk</c>).</summary>
@@ -54,7 +56,7 @@ internal static unsafe class AnimationNodeView
                 break;
 
             case AnimationGraphRegistry.Blend or AnimationGraphRegistry.Layer:
-                DrawBlend(model, node);
+                DrawBlend(ctx, model, node);
                 break;
 
             case AnimationGraphRegistry.Blend1D:
@@ -123,7 +125,7 @@ internal static unsafe class AnimationNodeView
         DrawOpen(ctx, model, node, open, "Open the states");
     }
 
-    private static void DrawBlend(GraphEditorModel model, ContentGraphNode node)
+    private static void DrawBlend(EditorContext ctx, GraphEditorModel model, ContentGraphNode node)
     {
         bool isLayer = node.Type == AnimationGraphRegistry.Layer;
         DrawParameter(model, node, "Always the same", "Goes from 0, only the first pose, to 1, only the second");
@@ -134,13 +136,7 @@ internal static unsafe class AnimationNodeView
 
         if (isLayer)
         {
-            string joint = Text(node, "maskJoint");
-            if (Gui.InputText(Gui.Field("From the joint"), ref joint, hint: "the whole body"))
-            {
-                Set(model, node, "maskJoint", joint.Trim(), merge: true);
-            }
-
-            Gui.Tooltip("The layer only moves this joint and those that hang from it: Spine for the upper body");
+            DrawMask(ctx, model, node);
         }
         else
         {
@@ -211,6 +207,62 @@ internal static unsafe class AnimationNodeView
             model.SetProperty(node.Id, GraphProperty.Asset(ClipProperty, catalog.RefOf(picked)));
         }
     }
+
+    // The part of the body that a layer is for: a mask of one of the skeletons there are, or a joint, typed (the graph does not know the model it will play on).
+    private static void DrawMask(EditorContext ctx, GraphEditorModel model, ContentGraphNode node)
+    {
+        Gui.PushId(MaskProperty);
+        string mask = Text(node, MaskProperty);
+        if (Gui.InputText(Gui.Field("Part of the body", ImGui.GetFrameHeight() + 6f + ImGui.GetStyle()->ItemInnerSpacing.X), ref mask, hint: "all of it"))
+        {
+            Set(model, node, MaskProperty, mask.Trim(), merge: true);
+        }
+
+        Gui.Tooltip("A mask of the model's skeleton (UpperBody), or a joint: the layer then moves it and those that hang from it");
+        ImGui.SameLine(0f, ImGui.GetStyle()->ItemInnerSpacing.X);
+        if (IconUi.IconButton(ctx.Icons, IconId.Expand, "pick_mask", "Pick a mask of a skeleton of the project"))
+        {
+            Gui.OpenPopup("masks");
+        }
+
+        if (Gui.BeginPopup("masks"))
+        {
+            if (Gui.MenuItem("All of it"))
+            {
+                Set(model, node, MaskProperty, "");
+            }
+
+            IReadOnlyList<(string Name, string Skeletons)> masks = MasksOf(ctx);
+            foreach ((string name, string skeletons) in masks)
+            {
+                if (Gui.MenuItem(name))
+                {
+                    Set(model, node, MaskProperty, name);
+                }
+
+                Gui.Tooltip($"Of {skeletons}");
+            }
+
+            if (masks.Count == 0)
+            {
+                _ = Gui.MenuItem("No skeleton of the project has masks", enabled: false);
+            }
+
+            Gui.EndPopup();
+        }
+
+        Gui.PopId();
+    }
+
+    /// <summary>The masks of the skeletons of the project, by name, and the files that have each.</summary>
+    internal static IReadOnlyList<(string Name, string Skeletons)> MasksOf(EditorContext ctx) =>
+    [
+        .. ctx.Project.Catalog.Entries(SkeletonType)
+            .SelectMany(file => (ctx.Project.Session.Models.Skeletons.Find(ctx.Project.Catalog.RefOf(file.Path))?.Masks ?? []).Select(mask => (mask.Name, File: VfsPath.FileName(file.Path))))
+            .GroupBy(static mask => mask.Name)
+            .Select(static mask => (mask.Key, string.Join(", ", mask.Select(static m => m.File))))
+            .OrderBy(static mask => mask.Key, StringComparer.OrdinalIgnoreCase),
+    ];
 
     // How a clip or a graph is played.
     private static void DrawPlaying(GraphEditorModel model, ContentGraphNode node, bool ofClip)

@@ -116,8 +116,8 @@ public sealed record CompiledAnimNode(string Id, string Type, int[] InputNodeInd
     /// <summary>Whether a blend plays its inputs in step: all at the same share of their lengths, which take as long as the blend of them does.</summary>
     public bool Sync { get; init; }
 
-    /// <summary>The joint that a <c>blend.additive</c> node begins at, or empty for the whole body.</summary>
-    public string MaskJoint { get; init; } = "";
+    /// <summary>The part of the body that a <c>blend.layer</c> node is for: a mask of the model's skeleton (<see cref="SkeletonAsset.Masks"/>), or a joint with those below it. Empty for the whole body.</summary>
+    public string Mask { get; init; } = "";
 
     /// <summary>Where the parameter has each input of a <c>blend.1d</c> node.</summary>
     public IReadOnlyList<float> Thresholds { get; init; } = [];

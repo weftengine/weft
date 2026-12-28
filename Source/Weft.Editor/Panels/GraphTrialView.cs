@@ -58,6 +58,11 @@ internal static unsafe class GraphTrialView
             ui.ErrorText($"{VfsPath.FileName(body)} has no clip {string.Join(", ", missing.Take(3).Select(static clip => $"'{clip}'"))}{(missing.Length > 3 ? $" and {missing.Length - 3} more" : "")}.");
         }
 
+        if (trial.Playing is { UnknownMasks: { Count: > 0 } masks } && preview.Body is { } wearer && preview.Problem is null)
+        {
+            ui.ErrorText($"{VfsPath.FileName(wearer)} has no mask or joint {string.Join(", ", masks.Select(static mask => $"'{mask}'"))}: the layer does not show.");
+        }
+
         if (trial.LastEvent is { } heard)
         {
             TransitionView.Dim($"Event {trial.Events}: {heard}");
