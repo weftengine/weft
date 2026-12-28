@@ -70,7 +70,7 @@ public sealed class RenderGraphPanel
 
     public void Draw(EditorContext ctx)
     {
-        if (!Ui.Begin("Render graph"))
+        if (!Ui.Begin("Render graph", Gui.PanelFlags))
         {
             Ui.End();
             return;

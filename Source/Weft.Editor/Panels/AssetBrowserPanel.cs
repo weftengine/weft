@@ -72,7 +72,7 @@ public sealed unsafe partial class AssetBrowserPanel
             ImGui.SetNextWindowFocus();
         }
 
-        if (!Ui.Begin("Assets"))
+        if (!Ui.Begin("Assets", Gui.PanelFlags))
         {
             Ui.End();
             return;

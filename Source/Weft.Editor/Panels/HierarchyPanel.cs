@@ -41,7 +41,7 @@ public sealed unsafe class HierarchyPanel
 
     public void Draw(EditorContext ctx)
     {
-        if (!Ui.Begin("Hierarchy"))
+        if (!Ui.Begin("Hierarchy", Gui.PanelFlags))
         {
             Ui.End();
             return;

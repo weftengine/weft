@@ -27,6 +27,9 @@ public static unsafe class Gui
 
     // ---- Widgets ----
 
+    /// <summary>What the windows of the panels that are always there begin with. A window that appears takes the focus, and so the front of its tabs: when all of them appear at once (the editor starts, a project opens) the last one would hide the tab that was left in front.</summary>
+    public const ImGuiWindowFlags PanelFlags = ImGuiWindowFlags.NoFocusOnAppearing;
+
     public static bool Button(string label, Vector2 size = default)
     {
         fixed (byte* text = Utf8.ToZeroTerminated(label))

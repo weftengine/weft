@@ -36,7 +36,7 @@ public sealed unsafe class ConsolePanel
 
         ConsoleModel model = _model;
         _ = model.Update();
-        if (!Ui.Begin("Console"))
+        if (!Ui.Begin("Console", Gui.PanelFlags))
         {
             Ui.End();
             return;

@@ -29,7 +29,7 @@ public static class ProfilerPanel
 
     public static void Draw(EditorContext ctx)
     {
-        if (Ui.Begin("Profiler"))
+        if (Ui.Begin("Profiler", Gui.PanelFlags))
         {
             ImGui.AlignTextToFramePadding();
             IconUi.Inline(ctx.Icons, IconId.Speed, field: true);

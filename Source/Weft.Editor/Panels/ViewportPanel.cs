@@ -82,7 +82,7 @@ public sealed unsafe class ViewportPanel
         Wanted = false;
         WindowRect = null;
         ImGui.PushStyleVarVec2(ImGuiStyleVar.WindowPadding, new ImVec2());
-        ImGuiWindowFlags flags = ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
+        ImGuiWindowFlags flags = Gui.PanelFlags | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
         if (alone)
         {
             ImGuiViewport* main = ImGui.GetMainViewport();

@@ -37,7 +37,7 @@ public sealed unsafe class InspectorPanel
 
     public void Draw(EditorContext ctx)
     {
-        if (!Ui.Begin("Inspector"))
+        if (!Ui.Begin("Inspector", Gui.PanelFlags))
         {
             Ui.End();
             return;
