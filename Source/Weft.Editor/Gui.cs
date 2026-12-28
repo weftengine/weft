@@ -547,6 +547,21 @@ public static unsafe class Gui
 
     public static bool AnyPopupOpen() => ImGui.IsPopupOpenStr(null, ImGuiPopupFlags.AnyPopup);
 
+    private static bool s_popupIsOpen;
+
+    /// <summary>
+    /// A popup was open until this frame: the key that closed it (Escape, which ImGui answers when the frame begins) is spent, and is not also a shortcut of the panel under it. Kept by <see cref="NotePopups"/>.
+    /// </summary>
+    public static bool PopupJustClosed { get; private set; }
+
+    /// <summary>Remembers whether a popup is open, for <see cref="PopupJustClosed"/>. Call once per frame, after the frame began.</summary>
+    public static void NotePopups()
+    {
+        bool open = AnyPopupOpen();
+        PopupJustClosed = s_popupIsOpen && !open;
+        s_popupIsOpen = open;
+    }
+
     /// <summary>Begins the dialog <paramref name="title"/> that <see cref="OpenPopup"/> opened, as large as what is in it and in the middle of the window: true while it is open (then <see cref="EndPopup"/>).</summary>
     public static bool Modal(string title)
     {

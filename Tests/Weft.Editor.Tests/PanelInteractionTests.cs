@@ -268,6 +268,76 @@ public sealed unsafe class PanelInteractionTests : IDisposable
     }
 
     [Fact]
+    public void AComponentIsAddedByTypingItsNameAndEnter()
+    {
+        EditorProject project = _rig.Project;
+        _ = _rig.Write("game/packages/scene/spinner.luau", "return {}");
+        Entity entity = project.CreateEmpty();
+        project.Selected.Set(entity);
+        var panel = new InspectorPanel();
+        void Draw() => panel.Draw(_context);
+        void OpenList()
+        {
+            for (float y = 40; y < 110 && !Gui.AnyPopupOpen(); y += 6)      // the row of the button Add, at the right
+            {
+                Click(Draw, 475, y);
+            }
+
+            Assert.True(Gui.AnyPopupOpen());
+            Frame(Draw);
+        }
+
+        OpenList();
+        Type("post", Draw);
+        Press(ImGuiKey.ImGuiKeyEnter, Draw);
+        Assert.False(Gui.AnyPopupOpen());
+        Assert.Contains(_rig.World.ComponentsOf(entity), c => c.Info.Name == nameof(Weft.Rendering.PostProcess));
+
+        OpenList();                                                          // the search is empty again, and finds scripts too
+        Type("spinner", Draw);
+        Press(ImGuiKey.ImGuiKeyEnter, Draw);
+        Assert.Contains(_rig.World.ComponentsOf(entity), c => c.Info.IsBehaviour);
+    }
+
+    [Fact]
+    public void TheEscapeThatClosesAPopupIsNotAlsoAShortcut()
+    {
+        var keys = new Input.ImGuiKeyState(_host);
+        bool open = true;
+        var shortcut = new List<bool>();
+        void Draw()
+        {
+            Gui.NotePopups();
+            if (keys.IsPressed(ImGuiKey.ImGuiKeyEscape))
+            {
+                shortcut.Add(!keys.KeyboardCaptured);
+            }
+
+            _ = Ui.Begin("Window");
+            if (open)
+            {
+                Gui.OpenPopup("list");
+                open = false;
+            }
+
+            if (Gui.BeginPopup("list"))
+            {
+                Ui.Text("a line");
+                Gui.EndPopup();
+            }
+
+            Ui.End();
+        }
+
+        Frame(Draw);
+        Frame(Draw);
+        Press(ImGuiKey.ImGuiKeyEscape, Draw);
+        Assert.False(Gui.AnyPopupOpen());
+        Press(ImGuiKey.ImGuiKeyEscape, Draw);
+        Assert.Equal([false, true], shortcut);
+    }
+
+    [Fact]
     public void TheConsoleFollowsTheNewestLineUntilItIsScrolledUp()
     {
         var panel = new ConsolePanel();
