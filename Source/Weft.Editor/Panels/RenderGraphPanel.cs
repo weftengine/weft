@@ -95,7 +95,7 @@ public sealed class RenderGraphPanel
 
         Gui.SameLine(0f);
         bool minimap = ctx.Preferences.GraphMinimap;
-        if (EditorUi.ToolButton(ctx.Icons, IconId.Frame, "rg_minimap", "The small map of the whole graph", active: minimap, text: "Map"))
+        if (EditorUi.ToolButton(ctx.Icons, IconId.Layout, "rg_minimap", "The small map of the whole graph", active: minimap, text: "Map"))
         {
             ctx.Preferences.GraphMinimap = !minimap;
         }

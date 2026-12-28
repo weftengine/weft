@@ -63,6 +63,7 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
     private bool _placeAll;
     private string? _pendingSelect;
     private bool _isCentered;
+    private bool _showSelection;
 
     private Vector2 _origin;
     private Vector2 _panning;
@@ -121,6 +122,9 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
     /// <summary>Moves the view so that <paramref name="nodeId"/> is in the middle of it, when it is not in the view.</summary>
     public void Reveal(string nodeId) => _revealed = nodeId;
 
+    /// <summary>Moves the view so that the selected nodes are in the middle of it, or the whole graph when none is selected.</summary>
+    public void ShowSelection() => _showSelection = true;
+
     private string? _revealed;
 
     private void RevealAsked(GraphEditorModel model)
@@ -171,7 +175,7 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
 
         AnodesEditor* previousEditor = Enter();
         KeepSelection(model);
-        CenterOnce(model);
+        CenterAsked(model);
         RevealAsked(model);
         var linkedIn = new HashSet<(string Node, string Pin)>();
         var linkedOut = new HashSet<(string Node, string Pin)>();
@@ -365,18 +369,24 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
         return width > 0 && height > 0 ? (width, height) : null;
     }
 
-    // The graph is in the middle of the window when it is first seen (or begins in its corner, when it is larger): the nodes have a size once they were drawn.
-    private void CenterOnce(GraphEditorModel model)
+    // The graph is in the middle of the window when it is first seen, and so is what ShowSelection asks for (what is larger than the window begins in its corner): the nodes have a size once they were drawn.
+    private void CenterAsked(GraphEditorModel model)
     {
-        if (_isCentered || model.Document.Nodes.Count == 0)
+        if ((_isCentered && !_showSelection) || model.Document.Nodes.Count == 0)
         {
             return;
         }
 
+        bool all = !_isCentered || _selected.Count == 0;
         var min = new Vector2(float.MaxValue);
         var max = new Vector2(float.MinValue);
         foreach (ContentGraphNode node in model.Document.Nodes)
         {
+            if (!all && !_selected.Contains(node.Id))
+            {
+                continue;
+            }
+
             if (DrawnSize(node.Id) is not { } size)
             {
                 return;
@@ -386,8 +396,18 @@ internal sealed unsafe partial class GraphCanvas(GraphKind kind, GraphCanvasHook
             max = Vector2.Max(max, new Vector2(node.X + size.Width, node.Y + size.Height));
         }
 
+        if (all)
+        {
+            foreach (GraphGroup group in model.Document.Groups)
+            {
+                min = Vector2.Min(min, new Vector2(group.X, group.Y));
+                max = Vector2.Max(max, new Vector2(group.X + group.Width, group.Y + group.Height));
+            }
+        }
+
         _isCentered = true;
-        Vector2 pan = Vector2.Max((_canvasSize - (max - min)) * 0.5f, new Vector2(48f)) - min;
+        _showSelection = false;
+        Vector2 pan = Vector2.Max((_canvasSize - (max - min)) * 0.5f, new Vector2(Gui.Scaled(24f))) - min;
         Nodes.EditorResetPanning(MathF.Round(pan.X), MathF.Round(pan.Y));
     }
 

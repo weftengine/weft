@@ -662,4 +662,54 @@ public sealed unsafe class PanelInteractionTests : IDisposable
         Frame(Draw);
         Assert.Empty(canvas.SelectedNodes);
     }
+
+    [Fact]
+    public void ShowingTheSelectionOfAGraphPutsItInTheMiddleAndNothingSelectedShowsTheWholeOfIt()
+    {
+        _rig.Write("game/shaders/water.vshd", MaterialGraphRegistry.CreateDefaultGraph(AssetUid.New()).ToXml());
+        var model = new GraphEditorModel(_rig.Project.Session.Files!, "res://shaders/water.vshd");
+        using var canvas = new GraphCanvas(GraphKind.Material, new GraphCanvasHooks());
+        void Draw()
+        {
+            ImGui.SetNextWindowSize(new ImVec2 { X = 900f, Y = 600f }, ImGuiCond.Always);
+            _ = Ui.Begin("Graph");
+            canvas.Draw(_context, model);
+            Ui.End();
+        }
+
+        Vector2 Pan()
+        {
+            float x = 0f;
+            float y = 0f;
+            AnodesEditor* before = canvas.Enter();
+            Nodes.GetPanning(&x, &y);
+            Nodes.EditorSet(before);
+            return new Vector2(x, y);
+        }
+
+        for (int i = 0; i < 4; i++)
+        {
+            Frame(Draw);
+        }
+
+        Vector2 whole = Pan();
+        Content.Graphs.GraphNode far = model.AddNode("math.add", 5000f, 4000f);
+        canvas.Select(far.Id);
+        Frame(Draw);
+        Frame(Draw);
+        Assert.Equal(whole, Pan());                         // a node that is added does not move the view
+        canvas.ShowSelection();
+        Frame(Draw);
+        Frame(Draw);
+        Vector2 seen = new Vector2(far.X, far.Y) + Pan();
+        Assert.InRange(seen.X, 200f, 600f);
+        Assert.InRange(seen.Y, 100f, 450f);
+
+        _ = model.Remove([far.Id], []);
+        Frame(Draw);
+        canvas.ShowSelection();
+        Frame(Draw);
+        Frame(Draw);
+        Assert.Equal(whole, Pan());
+    }
 }

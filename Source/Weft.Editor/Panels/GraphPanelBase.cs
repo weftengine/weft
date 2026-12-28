@@ -339,8 +339,13 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         }
 
         EditorUi.ToolbarSeparator();
+        if (Tool(IconId.Frame, "show", "Show the selected nodes, or the whole graph", "view.frame", true))
+        {
+            canvas.ShowSelection();
+        }
+
         bool minimap = ctx.Preferences.GraphMinimap;
-        if (EditorUi.ToolButton(icons, IconId.Frame, $"{id}_minimap", "The small map of the whole graph, at the bottom left", active: minimap, text: "Map"))
+        if (EditorUi.ToolButton(icons, IconId.Layout, $"{id}_minimap", "The small map of the whole graph, at the bottom left", active: minimap, text: "Map"))
         {
             ctx.Preferences.GraphMinimap = !minimap;     // kept in the editor's preferences: one switch for every graph editor
         }
@@ -567,6 +572,10 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         else if (ctx.Pressed("graph.delete", KeyContext.Graph))
         {
             canvas.DeleteSelection(model);
+        }
+        else if (ctx.Pressed("view.frame", KeyContext.Viewport))    // the same key as in the viewport and the curve editor
+        {
+            canvas.ShowSelection();
         }
     }
 
