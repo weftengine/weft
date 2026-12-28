@@ -525,11 +525,13 @@ public sealed class ExportDialogModelTests
     {
         using var rig = new ExportRig();
         using var proceed = new ManualResetEventSlim();
+        using var working = new ManualResetEventSlim();
         var exporter = new FakeExporter
         {
             Body = (_, log, _) =>
             {
                 log("Packing: a step that cannot be interrupted");
+                working.Set();
                 Assert.True(proceed.Wait(TimeSpan.FromSeconds(60), CancellationToken.None));   // it does not look at the cancellation
                 return new ExportResult("", "", [], []);
             },
@@ -538,7 +540,7 @@ public sealed class ExportDialogModelTests
         model.DisposeWait = TimeSpan.FromMilliseconds(100);
         Assert.True(model.Start(out _));
         ExportJob job = model.Job!;
-        Assert.True(exporter.Entered.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+        Assert.True(working.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));       // in the step: before it, the exporter still stops when it is told to
 
         model.Dispose();                                                                           // the short wait is over: it does not wait for ever, and it does not let go of the work
 
