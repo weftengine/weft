@@ -262,6 +262,33 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     [Fact]
+    public void AGraphIsReadAgainWhenOneThatItUsesChanges()
+    {
+        using var stage = new Stage();
+        string uses = TestGraphs.Of(TestGraphs.Node("u", "graph.use", ("graph", "res://legs.wagh")), "speed").ToXml();
+        stage.WriteGraph("actor", uses);
+        stage.WriteGraph("legs", uses);                                             // which uses itself
+        Entity actor = stage.Spawn();
+        stage.Animation.SetRootMotion(actor, true);
+        Assert.False(stage.Animation.SetGraph(actor, "res://actor.wagh"));
+        stage.WriteGraph("legs", Machine(TestGraphs.State("Walk", "Walk")));
+        Assert.True(stage.Animation.ReloadGraph("res://legs.wagh"));
+        stage.Animation.SetParam(actor, "speed", 3f);
+        stage.Animation.Update(0.1f);
+        Assert.Equal(0.2f, stage.Animation.RootMotionDelta(actor).X, 3);
+
+        stage.WriteGraph("legs", Machine(TestGraphs.State("Run", "")));             // which is wrong: the old one stays, and is replaced once it is right
+        Assert.False(stage.Animation.ReloadGraph("res://legs.wagh"));
+        stage.Animation.Update(0.1f);
+        Assert.Equal(0.2f, stage.Animation.RootMotionDelta(actor).X, 3);
+        stage.WriteGraph("legs", Machine(TestGraphs.State("Run", "Run")));
+        Assert.True(stage.Animation.ReloadGraph("res://legs.wagh"));
+        stage.Animation.Update(0.1f);
+        Assert.Equal(1f, stage.Animation.RootMotionDelta(actor).X, 3);
+        Assert.Equal(3f, stage.Animation.GetParam(actor, "speed"));
+    }
+
+    [Fact]
     public void AGraphThatDoesNotLoadIsPlayedOnceItsFileIsRight()
     {
         using var stage = new Stage();

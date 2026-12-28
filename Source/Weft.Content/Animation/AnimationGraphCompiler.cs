@@ -1,11 +1,21 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using Weft.Content.Assets;
+using Weft.Content.FileSystem;
 using Weft.Content.Graphs;
+using Weft.Core.Assets;
 
 namespace Weft.Content.Animation;
+
+/// <summary>Finds the animation graph that a <c>graph.use</c> node names.</summary>
+/// <param name="reference">What the node names: a path, a <c>uid://</c> or both.</param>
+/// <param name="path">The path of the file, also when it cannot be read.</param>
+/// <returns>The graph, as it is in the file.</returns>
+/// <exception cref="ContentException">There is no such file, or it is no animation graph.</exception>
+public delegate GraphDocument OpenAnimationGraph(string reference, out string path);
 
 /// <summary>Compiles an animation graph (<see cref="GraphDocument"/>, <c>.wagh</c>) into a <see cref="CompiledAnimationGraph"/>, all its levels into one list of nodes, and says what is wrong with it and where.</summary>
 public static class AnimationGraphCompiler
@@ -13,13 +23,23 @@ public static class AnimationGraphCompiler
     /// <summary>How long a chain of nodes that feed each other may be, through the graphs inside nodes too.</summary>
     public const int MaxChain = 256;
 
-    private sealed class Work(IReadOnlyDictionary<string, int> parameterIndices, IReadOnlyList<AnimationParameterDef> parameters)
+    private sealed class Work(OpenAnimationGraph? open)
     {
         public readonly List<CompiledAnimNode> Nodes = [];
         public readonly List<int> Depths = [];
         public readonly List<AnimationGraphProblem> Problems = [];
-        public readonly IReadOnlyDictionary<string, int> ParameterIndices = parameterIndices;
-        public readonly IReadOnlyList<AnimationParameterDef> Parameters = parameters;
+        public readonly Dictionary<string, int> ParameterIndices = new(StringComparer.Ordinal);
+        public readonly List<AnimationParameterDef> Parameters = [];
+        public readonly OpenAnimationGraph? Open = open;
+
+        /// <summary>The graphs that were asked for: the path and the document of each, or what is wrong with it.</summary>
+        public readonly Dictionary<string, (string Path, GraphDocument? Document, string Problem)> Opened = new(StringComparer.Ordinal);
+
+        /// <summary>The files that the one being compiled is used by.</summary>
+        public readonly List<string> Users = [];
+
+        /// <summary>Whether there are too many nodes: nothing more is added.</summary>
+        public bool IsFull;
 
         public int Add(CompiledAnimNode node, int depth)
         {
@@ -31,8 +51,40 @@ public static class AnimationGraphCompiler
         public int DepthOf(int node) => node < 0 ? 0 : Depths[node];
     }
 
+    /// <summary>What finds the graphs that others use in <paramref name="files"/>.</summary>
+    /// <param name="files">The files.</param>
+    /// <param name="assets">Where a <c>uid://</c> is looked up; without it only paths are found.</param>
+    public static OpenAnimationGraph From(VirtualFileSystem files, AssetDatabase? assets)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        return (string reference, out string path) =>
+        {
+            path = reference;
+            if (AssetRef.TryParse(reference, out AssetRef parsed))
+            {
+                path = assets?.Resolve(parsed) ?? (parsed.HasPath ? parsed.Path : reference);
+            }
+
+            if (!VfsPath.TryParse(path, out string canonical, out string? wrong))
+            {
+                throw new ContentException($"'{path}' is no path of an animation graph: {wrong}");
+            }
+
+            path = canonical;
+            if (!files.FileExists(path))
+            {
+                throw new ContentException($"There is no file at {path}.");
+            }
+
+            return GraphDocument.Load(files, path);
+        };
+    }
+
     /// <summary>Validates and compiles <paramref name="document"/>.</summary>
-    public static AnimationGraphCompileResult Compile(GraphDocument document)
+    /// <param name="document">The graph.</param>
+    /// <param name="open">What finds the graphs that it uses (<see cref="From"/>); without it a graph that uses one does not compile.</param>
+    /// <param name="path">The path of the graph, so that one that uses itself is found out.</param>
+    public static AnimationGraphCompileResult Compile(GraphDocument document, OpenAnimationGraph? open = null, string? path = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         if (document.Format != AssetFormats.AnimationGraph)
@@ -40,36 +92,118 @@ public static class AnimationGraphCompiler
             return new AnimationGraphCompileResult(null, [new AnimationGraphProblem("", $"Expected an animation graph ({AssetFormats.AnimationGraph.Extension}), got {document.Format.Label.ToLowerInvariant()} ({document.Format.Extension}).")]);
         }
 
-        var problems = new List<AnimationGraphProblem>();
-        var parameters = new List<AnimationParameterDef>(document.Parameters.Count);
-        var indices = new Dictionary<string, int>(StringComparer.Ordinal);
+        var work = new Work(open);
+        if (path is not null)
+        {
+            work.Users.Add(path);
+        }
+
+        int source = Document(work, document, "", out bool complete);
+        string[] uses = [.. work.Opened.Values.Select(static used => used.Path).Distinct(StringComparer.Ordinal)];
+        if (!complete || work.Problems.Count > 0)
+        {
+            return new AnimationGraphCompileResult(null, work.Problems) { Uses = uses };
+        }
+
+        int output = work.Add(new CompiledAnimNode("", AnimationGraphRegistry.Output, [source]), 0);
+        return new AnimationGraphCompileResult(new CompiledAnimationGraph(work.Nodes, output, work.Parameters), []) { Uses = uses };
+    }
+
+    // A whole file, the graph itself or one that it uses: its parameters join those there are.
+    private static int Document(Work work, GraphDocument document, string path, out bool complete)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (GraphParameter parameter in document.Parameters)
         {
             float value = 0f;
             if (parameter.Value.Length > 0 && !TryValue(parameter.Value, out value))
             {
-                problems.Add(new AnimationGraphProblem("", $"The parameter '{parameter.Name}' starts as '{parameter.Value}', which is not a number, true or false."));
+                work.Problems.Add(new AnimationGraphProblem(path, $"The parameter '{parameter.Name}' starts as '{parameter.Value}', which is not a number, true or false."));
             }
 
-            if (!indices.TryAdd(parameter.Name, parameters.Count))
+            if (!names.Add(parameter.Name))
             {
-                problems.Add(new AnimationGraphProblem("", $"The parameter '{parameter.Name}' is there twice."));
+                work.Problems.Add(new AnimationGraphProblem(path, $"The parameter '{parameter.Name}' is there twice."));
                 continue;
             }
 
-            parameters.Add(new AnimationParameterDef(parameter.Name, parameter.Type, AnimationParameterDef.Fit(parameter.Type, parameter.Type == GraphParameterType.Trigger ? 0f : value)));
+            if (work.ParameterIndices.TryGetValue(parameter.Name, out int known))
+            {
+                if (work.Parameters[known].Type != parameter.Type)
+                {
+                    work.Problems.Add(new AnimationGraphProblem(path, $"The parameter '{parameter.Name}' is {Named(parameter.Type)} here and {Named(work.Parameters[known].Type)} in the graph that uses this one."));
+                }
+
+                continue;
+            }
+
+            work.ParameterIndices[parameter.Name] = work.Parameters.Count;
+            work.Parameters.Add(new AnimationParameterDef(parameter.Name, parameter.Type, AnimationParameterDef.Fit(parameter.Type, parameter.Type == GraphParameterType.Trigger ? 0f : value)));
         }
 
-        var work = new Work(indices, parameters);
-        work.Problems.AddRange(problems);
-        int source = Body(work, document, "", out bool complete);
-        if (!complete || work.Problems.Count > 0)
+        return Body(work, document, path, out complete);
+    }
+
+    private static string Named(GraphParameterType type) => type switch
+    {
+        GraphParameterType.Integer => "a whole number",
+        GraphParameterType.Boolean => "yes or no",
+        GraphParameterType.Trigger => "a trigger",
+        _ => "a number",
+    };
+
+    // The graph that a node uses, in its place: the node that feeds its output. What is wrong in it is said of the node, with the file.
+    private static int Used(Work work, GraphNode node, string path)
+    {
+        string reference = Text(node, "graph");
+        if (reference.Length == 0)
         {
-            return new AnimationGraphCompileResult(null, work.Problems);
+            work.Problems.Add(new AnimationGraphProblem(path, "The node names no graph."));
+            return -1;
         }
 
-        int output = work.Add(new CompiledAnimNode("", AnimationGraphRegistry.Output, [source]), 0);
-        return new AnimationGraphCompileResult(new CompiledAnimationGraph(work.Nodes, output, parameters), []);
+        if (!work.Opened.TryGetValue(reference, out (string Path, GraphDocument? Document, string Problem) used))
+        {
+            used = (reference, null, "Other graphs cannot be read here.");
+            try
+            {
+                used.Document = work.Open?.Invoke(reference, out used.Path);
+            }
+            catch (Exception e) when (e is ContentException or IOException or VfsException or UnauthorizedAccessException)
+            {
+                used.Problem = e.Message;
+            }
+
+            work.Opened[reference] = used;
+        }
+
+        if (used.Document is not { } document || document.Format != AssetFormats.AnimationGraph)
+        {
+            work.Problems.Add(new AnimationGraphProblem(path, used.Document is null ? used.Problem : $"{used.Path} is no animation graph."));
+            return -1;
+        }
+
+        if (work.Users.Contains(used.Path) || work.Users.Count > GraphDocument.MaxDepth)
+        {
+            work.Problems.Add(new AnimationGraphProblem(path, work.Users.Contains(used.Path)
+                ? $"{used.Path} uses itself{(work.Users[^1] == used.Path ? "" : $", through {string.Join(" and ", work.Users.Skip(work.Users.IndexOf(used.Path) + 1))}")}."
+                : $"More than {GraphDocument.MaxDepth} graphs use each other in a row."));
+            return -1;
+        }
+
+        int first = work.Problems.Count;
+        work.Users.Add(used.Path);
+        int source = Document(work, document, path, out _);
+        work.Users.RemoveAt(work.Users.Count - 1);
+        for (int i = first; i < work.Problems.Count; i++)
+        {
+            AnimationGraphProblem problem = work.Problems[i];
+            string inside = problem.Node.Length > path.Length ? $"Node '{problem.Node[(path.Length + 1)..]}': " : "";
+            bool isNamed = problem.Message.StartsWith("In ", StringComparison.Ordinal); // of a graph that this one uses
+            work.Problems[i] = new AnimationGraphProblem(path, isNamed ? problem.Message : $"In {used.Path}: {inside}{problem.Message}");
+        }
+
+        return source;
     }
 
     /// <summary>Reads what a parameter or a condition is written as: a number, <c>true</c> (1) or <c>false</c> (0).</summary>
@@ -129,6 +263,23 @@ public static class AnimationGraphCompiler
                 }
 
                 return done[id] = -1;
+            }
+
+            if (work.IsFull)
+            {
+                return done[id] = -1;
+            }
+
+            if (work.Nodes.Count >= GraphDocument.MaxNodes)
+            {
+                work.IsFull = true;
+                work.Problems.Add(new AnimationGraphProblem(Join(path, id), $"There are more than {GraphDocument.MaxNodes} nodes, with those of the graphs that are used."));
+                return done[id] = -1;
+            }
+
+            if (node.Type == AnimationGraphRegistry.Use)
+            {
+                return done[id] = Used(work, node, Join(path, id));
             }
 
             var inputs = new List<int>();

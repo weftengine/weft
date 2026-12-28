@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using Weft.Content;
 using Weft.Content.Animation;
+using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.Core.Assets;
@@ -153,6 +154,9 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
     }
 
     private readonly record struct LoadResult(LoadJob Job, ModelData? Data, Exception? Error);
+
+    /// <summary>Where the files of references are looked up.</summary>
+    internal AssetDatabase Assets => _content.Assets;
 
     /// <param name="files">Where models are read from.</param>
     /// <param name="content">Reads them (imported ones when there is an artifact).</param>

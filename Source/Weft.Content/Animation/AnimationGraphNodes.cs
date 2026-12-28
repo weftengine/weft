@@ -45,6 +45,9 @@ public static class AnimationGraphRegistry
     /// <summary>A state machine: the graph inside the node holds its <see cref="State"/> nodes and the transitions between them.</summary>
     public const string Machine = "state.machine";
 
+    /// <summary>Another animation graph file, in the place of the node: its <see cref="GraphProperty"/> asset <c>graph</c>.</summary>
+    public const string Use = "graph.use";
+
     /// <summary>A state, in the graph of a <see cref="Machine"/>. It plays a clip, or the graph inside the node.</summary>
     public const string State = "state";
 
@@ -98,6 +101,12 @@ public static class AnimationGraphRegistry
             "Flow",
             [new("out", GraphPinDirection.Out)],
             new Dictionary<string, string> { ["default"] = FirstState }),
+        new(
+            Use,
+            "Sub-graph",
+            "Flow",
+            [new("out", GraphPinDirection.Out)],
+            new Dictionary<string, string> { ["graph"] = "" }),
     ];
 
     /// <summary>The nodes of the graph inside a state machine: they have no pins, transitions go between them.</summary>

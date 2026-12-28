@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Weft.Content.Animation;
 using Weft.Content.FileSystem;
@@ -23,7 +24,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     private readonly VirtualFileSystem? _files;
     private readonly Query<Animator, ModelRenderer> _animators;
     private readonly Dictionary<ulong, EntityAnimState> _states = [];
-    private readonly Dictionary<string, CompiledAnimationGraph?> _graphCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AnimationGraphCompileResult> _graphCache = new(StringComparer.Ordinal); // those with something wrong too, without a graph
     private readonly List<ulong> _staleKeys = [];
     private readonly EachAction<Animator, ModelRenderer> _updateEntity;
     private readonly AttachmentSystem _attachments;
@@ -509,11 +510,12 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             return false;
         }
 
-        if (!_graphCache.TryGetValue(canonical, out CompiledAnimationGraph? compiled) || compiled is null)
+        if (!_graphCache.TryGetValue(canonical, out AnimationGraphCompileResult? known) || known.Graph is null)
         {
-            compiled = _graphCache[canonical] = LoadGraph(canonical);
+            known = _graphCache[canonical] = LoadGraph(canonical);
         }
 
+        CompiledAnimationGraph? compiled = known.Graph;
         state.GraphPath = canonical;
         state.GraphInstance = compiled is null ? null : new AnimationGraphInstance(compiled, _models.Animations);
         state.ApplyRootMotion();
@@ -532,18 +534,32 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     }
 
     /// <summary>
-    /// Reads the graph at <paramref name="path"/> again, when an entity was given it: the entities that have it start the new one, with their parameters. What is wrong with a graph that does not load is logged, and the old one
-    /// keeps playing. Returns whether it was replaced.
+    /// Reads the graph at <paramref name="path"/> again, and those that use it, when an entity was given one of them: the entities that have it start the new one, with their parameters. What is wrong with a graph that does not load
+    /// is logged, and the old one keeps playing. Returns whether one was replaced.
     /// </summary>
     public bool ReloadGraph(string path)
     {
-        string canonical = VfsPath.Normalize(path);
-        if (!_graphCache.ContainsKey(canonical) || LoadGraph(canonical) is not { } compiled)
+        string changed = VfsPath.Normalize(path);
+        bool replaced = false;
+        foreach (string graph in _graphCache.Where(known => known.Key == changed || known.Value.Uses.Contains(changed)).Select(static known => known.Key).ToArray())
         {
+            replaced |= ReloadKnownGraph(graph);
+        }
+
+        return replaced;
+    }
+
+    private bool ReloadKnownGraph(string canonical)
+    {
+        AnimationGraphCompileResult result = LoadGraph(canonical);
+        if (result.Graph is not { } compiled)
+        {
+            // The old one is kept, with what the file uses now: that may be what is wrong.
+            _graphCache[canonical] = new AnimationGraphCompileResult(_graphCache[canonical].Graph, []) { Uses = result.Uses };
             return false;
         }
 
-        _graphCache[canonical] = compiled;
+        _graphCache[canonical] = result;
         foreach (EntityAnimState state in _states.Values)
         {
             if (state.GraphPath == canonical)
@@ -556,24 +572,23 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         return true;
     }
 
-    private CompiledAnimationGraph? LoadGraph(string path)
+    private AnimationGraphCompileResult LoadGraph(string path)
     {
         try
         {
-            AnimationGraphCompileResult result = AnimationGraphCompiler.Compile(GraphDocument.Load(_files!, path));
-            if (result.Success)
+            AnimationGraphCompileResult result = AnimationGraphCompiler.Compile(GraphDocument.Load(_files!, path), AnimationGraphCompiler.From(_files!, _models.Assets), path);
+            if (!result.Success)
             {
-                return result.Graph;
+                Log.Error("Animation", $"The animation graph {path} does not compile: {string.Join(" ", result.Diagnostics)}");
             }
 
-            Log.Error("Animation", $"The animation graph {path} does not compile: {string.Join(" ", result.Diagnostics)}");
+            return result;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             Log.Error("Animation", $"The animation graph {path} does not load: {exception.Message}");
+            return new AnimationGraphCompileResult(null, []);
         }
-
-        return null;
     }
 
     /// <summary>Sets a float parameter on <paramref name="entity"/>'s animation graph.</summary>

@@ -175,6 +175,9 @@ public sealed record AnimationGraphProblem(string Node, string Message)
 /// <summary>Result of compiling an animation <see cref="GraphDocument"/>.</summary>
 public sealed class AnimationGraphCompileResult(CompiledAnimationGraph? graph, IReadOnlyList<AnimationGraphProblem> problems)
 {
+    /// <summary>The paths of the graphs that this one uses, through others too, whether they were found or not: when one of them changes, this one has to be compiled again.</summary>
+    public IReadOnlyCollection<string> Uses { get; init; } = [];
+
     /// <summary>Compiled graph, or <c>null</c> if compilation failed.</summary>
     public CompiledAnimationGraph? Graph { get; } = graph;
 
