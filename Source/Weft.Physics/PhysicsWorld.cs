@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using Weft.Core.Diagnostics;
 using Weft.Core.Numerics;
@@ -33,6 +34,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     private readonly JointSync _joints;
     private readonly RagdollSync _ragdolls;
     private readonly List<CharacterController> _characters = [];
+    private readonly Dictionary<ulong, CharacterController> _characterOf = [];
     private readonly List<Vehicle> _vehicles = [];
     private readonly List<Hitch> _hitches = [];
     private readonly List<Hitch> _attached = [];
@@ -593,6 +595,11 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
 
         if (Paused)
         {
+            foreach (CharacterController character in _characters)
+            {
+                character.ForgetWay(); // nothing walks it now, and it is not to be made up for
+            }
+
             DispatchEvents(); // the ends of contacts of bodies that were removed
             return;
         }
@@ -788,6 +795,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
                 continue;
             }
 
+            character.EndFrame();
             WriteTransform(
                 character.Entity,
                 Interpolate ? Double3.Lerp(character.PreviousPosition, character.CurrentPosition, alpha) : character.CurrentPosition,
@@ -839,10 +847,24 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
 
         var character = new CharacterController(this, entity, native, pose.Position, pose.Rotation);
         _characters.Add(character);
+        _characterOf[entity.Id] = character;
         return character;
     }
 
-    internal void ForgetCharacter(CharacterController character) => _characters.Remove(character);
+    /// <summary>The character that <see cref="CreateCharacter"/> made for <paramref name="entity"/> (the last one), if it has one.</summary>
+    public bool TryGetCharacter(Entity entity, [NotNullWhen(true)] out CharacterController? character) => _characterOf.TryGetValue(entity.Id, out character);
+
+    /// <summary>The game time that has passed since the last fixed step, in seconds.</summary>
+    internal float TimeAhead => (float)_accumulator;
+
+    internal void ForgetCharacter(CharacterController character)
+    {
+        _ = _characters.Remove(character);
+        if (_characterOf.TryGetValue(character.Entity.Id, out CharacterController? known) && known == character)
+        {
+            _ = _characterOf.Remove(character.Entity.Id);
+        }
+    }
 
     internal void ForgetVehicle(Vehicle vehicle)
     {

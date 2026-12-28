@@ -1049,6 +1049,90 @@ public class CharacterTests : PhysicsFixture
         Assert.Equal(3f, walker.Velocity.X, 0.2f);
     }
 
+    [Theory]
+    [InlineData(1f / 144, 1f / 144)]
+    [InlineData(1f / 30, 1f / 30)]
+    [InlineData(1f / 100, 1f / 41)] // frames that are now shorter and now longer than a step
+    public void AMovementMadeFrameByFrameGoesEvenly(float even, float odd)
+    {
+        AddGround();
+        CharacterController walker = Walker(new Double3(0, 0.02, 0));
+        Run(0.5);
+        const float speed = 2f;
+        double before = 0, asked = 0;
+        for (int i = 0; i < 120; i++)
+        {
+            float frame = i % 2 == 0 ? even : odd;
+            Physics.Update(frame);
+            Ecs.Progress(frame);
+            double x = WorldOf(walker.Entity).Position.X;
+            if (i > 10)
+            {
+                Assert.Equal(speed * frame, x - before, 1e-3);
+            }
+
+            before = x;
+            walker.MoveBy(new Vector3(speed * frame, 0.01f, 0), frame); // what is up in it does nothing on the ground
+            asked += speed * frame;
+        }
+
+        Run(0.2);
+        Assert.Equal(asked, WorldOf(walker.Entity).Position.X, 1e-3); // no more and no less, once it has ended
+        Assert.Equal(0, WorldOf(walker.Entity).Position.Y, 0.05);
+        Assert.True(Physics.TryGetCharacter(walker.Entity, out CharacterController? found));
+        Assert.Same(walker, found);
+        walker.Destroy();
+        Assert.False(Physics.TryGetCharacter(walker.Entity, out _));
+    }
+
+    [Fact]
+    public void AWallStopsAMovementAndWhatItHeldBackIsGone()
+    {
+        AddGround();
+        Entity wall = AddBox(new Double3(2, 1, 0), new Vector3(0.5f, 1, 20), motion: MotionKind.Static);
+        CharacterController walker = Walker(new Double3(0, 0.02, 0));
+        for (int i = 0; i < 128; i++)
+        {
+            walker.MoveBy(new Vector3(3 * Step, 0, 0), Step);
+            Run(Step);
+        }
+
+        Assert.InRange(WorldOf(walker.Entity).Position.X, 0.9, 1.15);
+        Ecs.Destroy(wall);
+        Run(1);
+        Assert.InRange(WorldOf(walker.Entity).Position.X, 0.9, 1.2);
+
+        Physics.Paused = true;
+        walker.MoveBy(new Vector3(1, 0, 0), Step);
+        Run(Step);
+        Physics.Paused = false;
+        Run(0.5);
+        Assert.InRange(WorldOf(walker.Entity).Position.X, 0.9, 1.2);
+    }
+
+    [Fact]
+    public void ACharacterWithoutGravityClimbsAndHangsWhereItIs()
+    {
+        AddGround();
+        CharacterController walker = Walker(new Double3(0, 0.02, 0));
+        Run(0.2);
+        walker.UseGravity = false;
+        for (int i = 0; i < 64; i++)
+        {
+            walker.MoveBy(new Vector3(0, 2 * Step, 0), Step);
+            Run(Step);
+        }
+
+        Run(1);
+        Assert.Equal(64 * 2 * Step, WorldOf(walker.Entity).Position.Y, 0.05);
+        walker.DesiredVelocity = new Vector3(0, 1, 0);
+        Run(1);
+        Assert.Equal((64 * 2 * Step) + 1, WorldOf(walker.Entity).Position.Y, 0.05);
+        walker.UseGravity = true; // and what goes up in the velocity asked for counts no more
+        Run(3);
+        Assert.Equal(0, WorldOf(walker.Entity).Position.Y, 0.05);
+    }
+
     [Fact]
     public void ACharacterFallsAndLands()
     {

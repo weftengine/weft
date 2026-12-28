@@ -174,7 +174,9 @@ Numbers have to be finite: a NaN or infinite velocity, force, position or shape 
 `physics:create_character(entity, height, radius, layers?, mask?)` creates a capsule controller (feet at entity origin) that slides along walls, climbs steps up to `0.4 m` and slopes up to `max_slope_degrees` (`50°`, read-only), sticks to downhill slopes, rides moving platforms, and pushes dynamic bodies without being pushed.
 
 - **Control**: `desired_velocity` (horizontal), `jump(speed)` (ground only), `teleport(pos)`, `set_rotation(rot)`.
-- **Read**: `is_on_ground`, `ground_velocity`, `velocity`, `position`.
+- **Climb, swim, fly**: with `use_gravity = false` the character does not fall, and goes up and down as `desired_velocity` says.
+- **Move by a distance**: `move_by(offset, seconds)` moves it by what a frame moved, such as an animation: call it every frame. [Root motion](../graphics/root-motion.md) does it by itself.
+- **Read**: `is_on_ground`, `ground_velocity`, `velocity`, `position`, `rotation`.
 - **End**: Destroying the entity (`world:destroy(entity)`) ends its character.
 
 ## Debug drawing
