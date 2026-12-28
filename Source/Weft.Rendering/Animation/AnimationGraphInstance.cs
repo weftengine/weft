@@ -33,6 +33,8 @@ public sealed class AnimationGraphInstance
     private uint _frame;
     private Action<string>? _onEvent;
     private SkinData? _skin;
+    private SkeletonAsset? _skeleton;
+    private bool _isBound;
     private PoseMirror? _mirror;
     private IReadOnlyList<AnimationClipData>? _clips;
     private readonly AnimationLibrary? _library;
@@ -255,6 +257,19 @@ public sealed class AnimationGraphInstance
     public CompiledAnimationGraph Graph => _graph;
 
     /// <summary>
+    /// The skeleton (<c>.wskl</c>) that the model shares with others, or null for one without: it says which joints are the left and the right of each other for what is played mirrored. Without it that is told from their names.
+    /// </summary>
+    public SkeletonAsset? Skeleton
+    {
+        get => _skeleton;
+        set
+        {
+            _isBound &= ReferenceEquals(_skeleton, value);
+            _skeleton = value;
+        }
+    }
+
+    /// <summary>
     /// Whether the translation of the root joint is taken out of the pose and given as <see cref="LastRootMotionDelta"/> instead: the root of each clip stays where the clip starts, and what the clips move it by, across the
     /// end of a loop too, is blended as their poses are.
     /// </summary>
@@ -428,10 +443,12 @@ public sealed class AnimationGraphInstance
     // What the nodes name is looked up when the graph meets a model, not in every frame.
     private void Bind(SkinData skin, IReadOnlyList<AnimationClipData> clips)
     {
-        if (!SharedClipsChanged() && ReferenceEquals(_skin, skin) && ReferenceEquals(_clips, clips))
+        if (!SharedClipsChanged() && _isBound && ReferenceEquals(_skin, skin) && ReferenceEquals(_clips, clips))
         {
             return;
         }
+
+        _isBound = true;
 
         bool resized = _skin?.Joints.Length != skin.Joints.Length;
         if (resized)
@@ -456,7 +473,7 @@ public sealed class AnimationGraphInstance
         foreach (Play play in Plays())
         {
             play.Clip = FindClip(clips, play.Def.ClipName, skin);
-            _mirror ??= play.Def.Mirror ? PoseMirror.For(skin) : null;
+            _mirror ??= play.Def.Mirror ? PoseMirror.For(skin, _skeleton) : null;
         }
     }
 

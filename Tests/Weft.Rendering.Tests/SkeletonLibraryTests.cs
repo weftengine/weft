@@ -139,6 +139,38 @@ public sealed class SkeletonLibraryTests : IDisposable, ILogSink
         }
     }
 
+    // The names say nothing of a side: only what the joints are in a person does.
+    [Fact]
+    public void WhatIsPlayedMirroredChangesTheSidesThatTheSkeletonNames()
+    {
+        void Write(string one, string two) => File.WriteAllText(
+            Path.Combine(_folder, "person.wskl"),
+            $"<Skeleton version=\"1\" uid=\"{Uid}\"><Joint name=\"Hips\" role=\"Hips\" position=\"0 1 0\"/><Joint name=\"b1\" parent=\"Hips\"{one} position=\"1 0 0\"/><Joint name=\"b2\" parent=\"Hips\"{two} position=\"-1 0 0\"/></Skeleton>");
+
+        Write("", "");
+        RigGltf rig = new(new("Hips", -1, Vector3.UnitY), new("b1", 0, Vector3.UnitX), new("b2", 0, -Vector3.UnitX)) { Mesh = true };
+        File.WriteAllBytes(Path.Combine(_folder, "hero.gltf"), rig.Clip("Raise", 1f, new RigGltf.Channel("b1", new Vector3(1, 0, 0), new Vector3(1, 1, 0))).ToBytes());
+        File.WriteAllText(Path.Combine(_folder, "hero.gltf.wimp"), "<Import skeleton=\"person.wskl\"/>");
+        File.WriteAllText(Path.Combine(_folder, "raise.wagh"), """
+            <AnimationGraph version="2">
+              <Node id="c" type="clip.sample"><Pin name="out" direction="out"/><Property name="clip" value="Raise"/><Property name="loop" value="false"/><Property name="mirror" value="true"/></Node>
+              <Node id="o" type="output.pose"><Pin name="in" direction="in"/></Node><Link from="c" fromPin="out" to="o" toPin="in"/>
+            </AnimationGraph>
+            """);
+        Assert.Empty(new AssetImporter(_files).Run().Failed);
+        _content.Refresh();
+        Entity hero = Character(_models.Load("res://hero.gltf"));
+        Assert.True(_animation.SetGraph(hero, "res://raise.wagh"));
+        _animation.Update(1f);
+        Near(new Vector3(-1, 1, 0), _animation.JointPose(hero, "b2").Position);
+
+        Write(" role=\"LeftHand\"", " role=\"RightHand\"");
+        Assert.True(_models.Skeletons.Reload("res://person.wskl"));
+        _animation.Update(0f);
+        Near(new Vector3(-1, 2, 0), _animation.JointPose(hero, "b2").Position);
+        Near(new Vector3(1, 1, 0), _animation.JointPose(hero, "b1").Position);
+    }
+
     [Theory]
     [InlineData("There is no skeleton res://late.wskl", null)]
     [InlineData("The skeleton res://late.wskl does not load:", "<Skeleton>")]

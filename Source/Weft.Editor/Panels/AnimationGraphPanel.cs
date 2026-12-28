@@ -123,6 +123,7 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
         if (_trying && ctx.GraphPreview is { } preview)
         {
             _trial.Use(model.LastAnimationCompile?.Graph, ctx.Project.Session.Models.Animations);
+            _trial.Skeleton = ctx.Project.Session.Models.Skeletons.Find(preview.BodySkeleton);
             preview.Player = _trial.Play;
             preview.Wanted = _trial.Clips;
             preview.Show(model.Path);

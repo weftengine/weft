@@ -26,6 +26,16 @@ public class JointPairsTests
     [Fact]
     public void AJointWithoutAnotherSideIsItsOwn() => Assert.Empty(PairsOf("root\n  hand.L\n  hand\n  wing.R\n  tail"));
 
+    // Somebody has said that arm.L goes with spare.R: the ears go by their names, and arm.R is left alone.
+    [Fact]
+    public void WhatTheJointsAreInAPersonGoesBeforeTheirNames()
+    {
+        SkinData skin = HumanoidMapTests.Tree("root\n  arm.L\n  arm.R\n  spare.R\n  ear.L\n  ear.R");
+        var person = new HumanoidMap([new(HumanoidRole.LeftHand, skin.FindJoint("arm.L")), new(HumanoidRole.RightHand, skin.FindJoint("spare.R"))]);
+        Assert.Equal([0, 3, 2, 1, 5, 4], JointPairs.Of(skin, person));
+        Assert.Equal(JointPairs.Of(skin), JointPairs.Of(skin, HumanoidMap.None));
+    }
+
     [Fact]
     public void TwoOfOneNameMakeOnePair() => Assert.Equal(["hand.L=hand.R"], PairsOf("root\n  hand.L\n  hand_l\n  hand.R"));
 }

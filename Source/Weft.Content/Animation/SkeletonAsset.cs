@@ -79,6 +79,13 @@ public sealed partial record SkeletonAsset
     /// <summary>Which joint of <see cref="Joints"/> is what in a person, from their <see cref="ReferenceJoint.Role"/>s.</summary>
     public HumanoidMap Humanoid => new(Joints.Index().Where(j => j.Item.Role is not null).Select(j => KeyValuePair.Create(j.Item.Role!.Value, j.Index)));
 
+    /// <summary>The same for the joints of <paramref name="skin"/>, a model's that has this skeleton: they are found by their names.</summary>
+    public HumanoidMap HumanoidOf(SkinData skin)
+    {
+        ArgumentNullException.ThrowIfNull(skin);
+        return new HumanoidMap(Joints.Where(static joint => joint.Role is not null).Select(joint => KeyValuePair.Create(joint.Role!.Value, skin.FindJoint(joint.Name))).Where(static found => found.Value >= 0));
+    }
+
     /// <summary>The index in <see cref="Joints"/> of the joint named <paramref name="name"/>, or -1.</summary>
     public int FindJoint(string name)
     {

@@ -61,6 +61,10 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         public uint Graph;
         public int GraphVersion;
         public bool RootMotion;
+
+        /// <summary>The skeleton that the model shares with others, and when it was looked up (<see cref="SkeletonLibrary.Version"/>): -1 for not yet.</summary>
+        public SkeletonAsset? Skeleton;
+        public int SkeletonVersion = -1;
         public string RootJoint = string.Empty;
         public readonly Action<string> OnEvent;
         public List<TwoBoneIkRequest>? TwoBoneIks;
@@ -89,6 +93,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             }
 
             Skin = skin;
+            SkeletonVersion = -1;
             IsPosed = false;
             EndBlend();
             int n = skin.Joints.Length;
@@ -227,6 +232,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
                 return;
             }
 
+            graph.Skeleton = SkeletonOf(state, renderer.Model);
             graph.Evaluate(skin, clips, deltaSeconds, state.CurrentPose, state.OnEvent);
             ApplyIk(state, skin);
             Finish(entity, state, skin, deltaSeconds);
@@ -307,6 +313,18 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
 
         ApplyIk(state, skin);
         Finish(entity, state, skin, deltaSeconds);
+    }
+
+    // The skeleton of the entity's model: looked up again when the model is another one, or a skeleton was read again.
+    private SkeletonAsset? SkeletonOf(EntityAnimState state, uint model)
+    {
+        int version = _models.Skeletons.Version;
+        if (state.SkeletonVersion != version)
+        {
+            (state.Skeleton, state.SkeletonVersion) = (_models.SkeletonOf(model), version);
+        }
+
+        return state.Skeleton;
     }
 
     // The clip that is played: the one of another file when there is one, else the model's own.

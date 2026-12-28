@@ -21,6 +21,9 @@ public sealed class GraphTrial
     /// <summary>Why nothing plays, whatever the model: the graph has not been right since it is tried. Null when it plays.</summary>
     public string? Problem => Playing is null ? "The graph has a mistake: it plays once that is put right." : null;
 
+    /// <summary>The skeleton that the model it is seen on shares with others, or null (<see cref="ClipPreview.BodySkeleton"/>).</summary>
+    public SkeletonAsset? Skeleton { get; set; }
+
     /// <summary>The clips the graph names (<see cref="ClipPreview.Wanted"/>), each once.</summary>
     public IReadOnlyList<string> Clips { get; private set; } = [];
 
@@ -63,6 +66,7 @@ public sealed class GraphTrial
             return;
         }
 
+        playing.Skeleton = Skeleton;
         playing.Evaluate(skin, clips, seconds, pose, Hear);
     }
 

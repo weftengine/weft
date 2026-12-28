@@ -12,15 +12,17 @@ internal sealed class PoseMirror
 {
     private static readonly ConditionalWeakTable<SkinData, PoseMirror> s_known = [];
 
+    private readonly SkeletonAsset? _skeleton;
     private readonly int[] _pairs;
     private readonly Quaternion[] _before;
     private readonly Quaternion[] _after;
     private readonly Quaternion[] _frames;
     private readonly Vector3[] _rest;
 
-    private PoseMirror(SkinData skin)
+    private PoseMirror(SkinData skin, SkeletonAsset? skeleton)
     {
-        _pairs = JointPairs.Of(skin);
+        _skeleton = skeleton;
+        _pairs = JointPairs.Of(skin, skeleton?.HumanoidOf(skin));
         int count = _pairs.Length;
         _before = new Quaternion[count];
         _after = new Quaternion[count];
@@ -43,8 +45,17 @@ internal sealed class PoseMirror
 
     private Quaternion RestOf(SkinData skin, int joint) => _frames[joint] * AnimationPose.NormalizeSafe(skin.Joints[joint].RestRotation);
 
-    /// <summary>The mirror of <paramref name="skin"/>: made once for a skeleton.</summary>
-    public static PoseMirror For(SkinData skin) => s_known.GetValue(skin, static key => new PoseMirror(key));
+    /// <summary>The mirror of <paramref name="skin"/>, whose model has the skeleton <paramref name="skeleton"/>, or none: made once, and again when the skeleton is another one.</summary>
+    public static PoseMirror For(SkinData skin, SkeletonAsset? skeleton = null)
+    {
+        if (!s_known.TryGetValue(skin, out PoseMirror? mirror) || !ReferenceEquals(mirror._skeleton, skeleton))
+        {
+            mirror = new PoseMirror(skin, skeleton);
+            s_known.AddOrUpdate(skin, mirror);
+        }
+
+        return mirror;
+    }
 
     /// <summary>Writes <paramref name="pose"/> with its sides changed into <paramref name="output"/>, which is another.</summary>
     /// <param name="pose">The pose.</param>
