@@ -6,6 +6,8 @@ A clip was made without knowing where the door handle is, or who comes into the 
 - **LookAt**: the head turns to something, with the neck and the chest.
 - **FootIk**: the feet stand on stairs and slopes.
 
+What every character with a skeleton does, wherever it stands, is said in the skeleton: [joints that go by other joints](#joints-that-go-by-other-joints).
+
 ## Have a hand reach for something
 
 1. Create an entity under the character in the Hierarchy, and add an **IkGoal** component to it.
@@ -141,6 +143,34 @@ Behind a [Layer Blend](animation-graphs.md#blending) for a part of the body, the
 
 A graph can release up to 8 goals.
 
+## Joints that go by other joints
+
+When a hand turns, the skin of the wrist wrings like a towel, unless the forearm turns a little too. Many models have a joint for that, a twist joint, and nothing in the clips that moves it. A **constraint** does: it has one joint go by another one, on every character with the skeleton.
+
+1. Double-click the [skeleton](animation.md#skeletons-that-models-share-wskl) (`.wskl`) to open the [Skeleton Editor](animation.md#the-skeleton-editor), and select the joint that is to move, such as `LeftForeArmTwist`.
+2. Under **Constraints**, click **Go by** and choose the other joint, such as `LeftHand`.
+3. Choose what it **does**, and how much of it. Pick a clip under **Seen on** to see it in motion.
+
+| Does | The joint |
+| --- | --- |
+| **Twist** | Takes a **share** of the turn of the other joint about the bone they are on, and nothing of its bending. 0.5 is right for a twist joint in the middle of a forearm. |
+| **Follow** | Moves and turns along with the other joint, as if it hung from it: a scabbard that follows the thigh. |
+| **Follow rotation** | Only turns with it. With a weight of 0.5, a helper of the knee or the elbow turns half as far as the joint bends. |
+| **Follow position** | Only moves with it. |
+| **Aim** | Keeps pointing at the other joint: the two halves of a piston, each at the other. |
+
+- All of it is measured from the pose that the model rests in. There, a constraint changes nothing, so there are no axes to choose.
+- **At the shoulder** the twist joint hangs from the upper arm, which already turns too far there. Give it a negative share: -1 takes all of the turn back.
+- A twist joint takes its rotation from the constraint alone. A clip that moves it as well does not turn it twice.
+- A joint cannot go by one that hangs from it. A model that does not have one of the two joints does without the constraint.
+- The order of the constraints does not matter: one that goes by a joint that another one moves sees it moved.
+
+In the file, a constraint is one line:
+
+```xml
+<Constraint joint="LeftForeArmTwist" kind="Twist" source="LeftHand" weight="0.5"/>
+```
+
 ## What comes first
 
-Each frame, a character is posed in this order: its clips and its graph, actions, [root motion](root-motion.md), the feet, looking, reaching, a [ragdoll](../physics/ragdolls.md), and last what is [attached](animation.md#things-in-hands-joints-and-sockets) to it. So a hand still finds its goal when the hips go down or the chest turns.
+Each frame, a character is posed in this order: its clips and its graph, actions, [root motion](root-motion.md), the feet, looking, reaching, a [ragdoll](../physics/ragdolls.md), the constraints of its skeleton, and last what is [attached](animation.md#things-in-hands-joints-and-sockets) to it. So a hand still finds its goal when the hips go down or the chest turns, and the forearm twists with a hand that a goal has turned.

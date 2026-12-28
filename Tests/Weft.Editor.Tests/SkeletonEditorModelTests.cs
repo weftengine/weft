@@ -195,7 +195,7 @@ public sealed class SkeletonEditorModelTests : IDisposable
         var ui = new FakeInspectorUi();
         _model.SelectJoint(3);
         view.Draw(ui, _model, [], null);
-        Assert.Equal(["Joint", "Masks", "Person"], ui.Headings);
+        Assert.Equal(["Joint", "Constraints", "Masks", "Person"], ui.Headings);
         Assert.Contains("Hangs from Hips", ui.Texts);
         Assert.Contains(ui.Texts, text => text.StartsWith("Not a person's yet", StringComparison.Ordinal));
 
@@ -258,5 +258,60 @@ public sealed class SkeletonEditorModelTests : IDisposable
         _ = ui.Pressed.Add("socket/Remove the socket");
         view.Draw(ui, _model, [], null);
         Assert.Empty(File.Sockets);
+    }
+
+    [Fact]
+    public void AJointIsMadeToGoByAnotherOneInItsSection()
+    {
+        var view = new SkeletonInspectorView();
+        _model.SelectJoint(-1);
+        Assert.DoesNotContain("Constraints", Draw(_ => { }).Headings);
+
+        _model.SelectJoint(1); // the spine
+        FakeInspectorUi ui = Draw(ui => ui.AssetPickTo["Go by"] = "Leg");
+        Assert.Equal(["Hips (Hips)", " Leg"], ui.PopupListed["Go by"]); // not itself, nor the hand that hangs from it
+        Assert.Equal([new SkeletonConstraint("Spine", SkeletonConstraintKind.Follow, "Leg")], File.Constraints);
+
+        ui = Draw(ui => ui.PickIndex["Does"] = 0);
+        Assert.Equal(["Twist", "Follow", "Follow rotation", "Follow position", "Aim"], ui.Drawn.Single(w => w.Label == "Does").Items!);
+        _ = Draw(ui => ui.DragTo["Share"] = [-0.75]);
+        _ = Draw(ui => ui.AssetPickTo["Source"] = "Hips");
+        Assert.Equal([new SkeletonConstraint("Spine", SkeletonConstraintKind.Twist, "Hips", -0.75f)], File.Constraints);
+        _ = Draw(ui => ui.PickIndex["Does"] = 4);
+        Assert.Equal([new SkeletonConstraint("Spine", SkeletonConstraintKind.Aim, "Hips", 0f)], File.Constraints); // which has no other way round
+
+        _model.SelectJoint(3);
+        Assert.True(_model.AddConstraint("Hand"));
+        Assert.False(_model.AddConstraint("Leg"));
+        Assert.Contains("constrained to itself", _model.SaveProblem, StringComparison.Ordinal);
+        Assert.Equal(2, File.Constraints.Count);
+        ui = Draw(ui => ui.Pressed.Add("constraint 1/Remove the constraint"));
+        Assert.Single(ui.Drawn, w => w.Label == "Source"); // those of this joint alone
+        Assert.Equal("Spine", File.Constraints.Single().Joint);
+        for (int step = 0; step < 7; step++)
+        {
+            Assert.True(_rig.Project.Undo());
+        }
+
+        Assert.Empty(File.Constraints);
+
+        FakeInspectorUi Draw(Action<FakeInspectorUi> does)
+        {
+            var ui = new FakeInspectorUi();
+            does(ui);
+            view.Draw(ui, _model, [], null);
+            return ui;
+        }
+    }
+
+    [Fact]
+    public void ATwistJointBeginsWithHalfOfTheTurn()
+    {
+        _rig.Write("game/arm.wskl", "<Skeleton version=\"1\"><Joint name=\"Arm\"/><Joint name=\"Hand\" parent=\"Arm\"/><Joint name=\"ArmTwist\" parent=\"Arm\"/></Skeleton>");
+        _rig.Project.Session.World.Assets!.Refresh();
+        var model = new SkeletonEditorModel(_rig.Project, "res://arm.wskl");
+        model.SelectJoint(2);
+        Assert.True(model.AddConstraint("Hand") && model.AddConstraint("Arm"));
+        Assert.Equal([new("ArmTwist", SkeletonConstraintKind.Twist, "Hand", 0.5f), new SkeletonConstraint("ArmTwist", SkeletonConstraintKind.Twist, "Arm", -0.5f)], model.Skeleton!.Constraints);
     }
 }

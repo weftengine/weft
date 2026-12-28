@@ -34,7 +34,7 @@ public sealed record SkeletonMask(string Name, IReadOnlyList<SkeletonMaskPart> P
 
 /// <summary>
 /// A skeleton document (<c>.wskl</c>): the joints that several models have in common, by name, with the pose they are in when nothing moves them (the reference pose), what each is in a person
-/// (<see cref="Humanoid"/>), the sockets that things hang from and the masks that name a part of the body. <see cref="FromSkin"/> makes one from the skeleton of a model.
+/// (<see cref="Humanoid"/>), the sockets that things hang from, the masks that name a part of the body and the constraints by which a joint is moved by another. <see cref="FromSkin"/> makes one from the skeleton of a model.
 /// <para>
 /// The reference pose is in metres and has no scales: what the units and the axes of the tool that a model was made in left in its skeleton (an armature scaled by 0.01) is taken out, so that models of the same character from two tools
 /// have the same skeleton. Read with <see cref="Parse(ReadOnlySpan{byte}, string)"/> or <see cref="Load"/>, which check the document against the embedded <c>Animation/skeleton.xsd</c> and the rules a schema cannot say, and refuse more
@@ -75,6 +75,9 @@ public sealed partial record SkeletonAsset
 
     /// <summary>The parts of the body that have a name.</summary>
     public IReadOnlyList<SkeletonMask> Masks { get; init; } = [];
+
+    /// <summary>The joints that are moved by others. Their order does not matter, but for those of one joint: a later one goes on from what an earlier one has done.</summary>
+    public IReadOnlyList<SkeletonConstraint> Constraints { get; init; } = [];
 
     /// <summary>Which joint of <see cref="Joints"/> is what in a person, from their <see cref="ReferenceJoint.Role"/>s.</summary>
     public HumanoidMap Humanoid => new(Joints.Index().Where(j => j.Item.Role is not null).Select(j => KeyValuePair.Create(j.Item.Role!.Value, j.Index)));
@@ -301,8 +304,15 @@ public sealed partial record SkeletonAsset
         var roles = new Dictionary<HumanoidRole, string>();
         var sockets = new List<ImportSocket>();
         var masks = new List<SkeletonMask>();
+        var constraints = new List<SkeletonConstraint>();
         foreach (XmlNode node in document.Root.Children)
         {
+            if (node.Name == "Constraint")
+            {
+                constraints.Add(ConstraintOf(node));
+                continue;
+            }
+
             string name = Name(node, "name", origin)!;
             switch (node.Name)
             {
@@ -358,7 +368,32 @@ public sealed partial record SkeletonAsset
             Joints = joints,
             Sockets = sockets,
             Masks = masks,
+            Constraints = constraints,
         };
+
+        SkeletonConstraint ConstraintOf(XmlNode node)
+        {
+            string joint = Name(node, "joint", origin)!;
+            string source = Name(node, "source", origin)!;
+            if (!byName.TryGetValue(joint, out int moved) || !byName.TryGetValue(source, out int by))
+            {
+                throw Wrong(node, origin, $"the constraint of '{joint}' to '{source}' has '{(byName.ContainsKey(joint) ? source : joint)}', which is not a joint of the skeleton");
+            }
+
+            for (int up = by; up >= 0; up = joints[up].Parent)
+            {
+                if (up == moved)
+                {
+                    throw Wrong(node, origin, by == moved ? $"the joint '{joint}' is constrained to itself" : $"the joint '{joint}' is constrained to '{source}', which hangs from it: each would move the other");
+                }
+            }
+
+            SkeletonConstraintKind kind = Enum.Parse<SkeletonConstraintKind>(node.Attribute("kind")!);
+            float weight = node.Attribute("weight") is { } text ? Numbers(text)[0] : 1f;
+            return weight >= SkeletonConstraint.LeastWeight(kind)
+                ? new SkeletonConstraint(joint, kind, source, weight)
+                : throw Wrong(node, origin, $"the weight '{Text(weight)}' of the constraint of '{joint}' is below 0, which only a {nameof(SkeletonConstraintKind.Twist)} can have");
+        }
 
         SkeletonMaskPart PartOf(XmlNode part, string mask)
         {
@@ -469,6 +504,20 @@ public sealed partial record SkeletonAsset
 
                 node.Children.Add(line);
             }
+        }
+
+        foreach (SkeletonConstraint constraint in Constraints)
+        {
+            var node = new XmlNode("Constraint");
+            node.SetAttribute("joint", constraint.Joint);
+            node.SetAttribute("kind", constraint.Kind.ToString());
+            node.SetAttribute("source", constraint.Source);
+            if (constraint.Weight != 1f)
+            {
+                node.SetAttribute("weight", Text(constraint.Weight));
+            }
+
+            root.Children.Add(node);
         }
 
         return root;

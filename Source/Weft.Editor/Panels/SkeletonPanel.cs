@@ -124,6 +124,7 @@ public sealed unsafe class SkeletonPanel
     private void DrawBody(EditorContext ctx, SkeletonEditorModel model, ClipPreview preview)
     {
         preview.Show(model.Path);
+        preview.Constraints = model.Skeleton!.Constraints;
         if (_clip is { } clip && AssetPart.TrySplit(clip, out string file, out string name))
         {
             preview.ClipsFrom = file;
@@ -274,14 +275,27 @@ public sealed unsafe class SkeletonPanel
         Ui.Text(one.Name); // beside the row and not its label: a name with ## in it is none
         if (one.Role is { } role)
         {
-            Gui.SameLine();
-            ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
-            Ui.Text(SkeletonInspectorView.NameOf(role));
-            ImGui.PopStyleColor(1);
+            Aside(SkeletonInspectorView.NameOf(role));
+        }
+
+        foreach (SkeletonConstraint constraint in model.Skeleton.Constraints)
+        {
+            if (constraint.Joint == one.Name)
+            {
+                Aside($"goes by {constraint.Source}");
+            }
         }
 
         Gui.PopId();
         return open;
+    }
+
+    private static void Aside(string text)
+    {
+        Gui.SameLine();
+        ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
+        Ui.Text(text);
+        ImGui.PopStyleColor(1);
     }
 
     private static void SocketRow(EditorContext ctx, SkeletonEditorModel model, ImportSocket socket)
@@ -452,7 +466,7 @@ public sealed unsafe class SkeletonPanel
         }
 
         _ui.EndDisabled();
-        _ui.Tooltip("For a model that has changed: the skeleton gets the joints of the model it is seen on and the pose they rest in. What the joints are in a person, the sockets and the masks stay.");
+        _ui.Tooltip("For a model that has changed: the skeleton gets the joints of the model it is seen on and the pose they rest in. What the joints are in a person, the sockets, the masks and the constraints stay.");
         string[] users = [.. catalog.KnownUsersOf(model.Path, model.Skeleton!.Uid)];
         _ui.Text(users.Length == 0 ? "No model names this skeleton in its import settings yet." : $"Used by {string.Join(", ", users.Select(VfsPath.FileName))}.");
     }

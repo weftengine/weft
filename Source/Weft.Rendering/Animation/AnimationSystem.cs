@@ -94,6 +94,9 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         /// <summary>Whether the pose is that of the frame before, with all that was done to it: nothing is done to it again.</summary>
         public bool IsKept;
 
+        /// <summary>Whether <see cref="CurrentPose"/> has the constraints of the skeleton in it: not when a pose modifier has the last word.</summary>
+        public bool IsConstrained;
+
         /// <summary>The ground under its feet.</summary>
         public FeetOf? Feet;
 
@@ -442,6 +445,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         }
 
         state.IsKept = isKept;
+        state.IsConstrained &= isKept;
         _posed.Add(state);
     }
 
@@ -476,11 +480,31 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             output.CopyFrom(state.CurrentPose);
             state.CurrentPose.ComputeWorldMatrices(skin, state.WorldScratch);
             modifier.Modify(entity, skin, output, state.WorldScratch, float.IsFinite(deltaSeconds) ? Math.Max(deltaSeconds, 0f) : 0f);
+            if (!state.IsConstrained)
+            {
+                Constrain(state, output);
+            }
+
             output.ComputeSkinningMatrices(skin, state.SkinMatrices, state.WorldScratch);
             return;
         }
 
+        if (!state.IsConstrained)
+        {
+            Constrain(state, state.CurrentPose);
+            state.IsConstrained = true;
+        }
+
         state.CurrentPose.ComputeSkinningMatrices(skin, state.SkinMatrices, state.WorldScratch);
+    }
+
+    // Has the joints that go by others do so, once for each pose: some go a part of the way, and would go farther each time.
+    private void Constrain(EntityAnimState state, AnimationPose pose)
+    {
+        if (_world.TryGet(state.Entity, out ModelRenderer renderer) && SkeletonOf(state, renderer.Model) is { Constraints.Count: > 0 })
+        {
+            _models.ConstraintsOf(renderer.Model)?.Apply(pose, state.Skin, state.WorldScratch);
+        }
     }
 
     /// <summary>Returns the evaluated skinning matrices for <paramref name="entity"/>, or empty if none.</summary>

@@ -30,6 +30,8 @@ public sealed class SkeletonAssetTests
             <Part joint="Hand &amp; glove" weight="0.5" below="false"/>
           </Mask>
           <Mask name="Nothing"/>
+          <Constraint joint="Tail" kind="Twist" source="Hand &amp; glove" weight="-0.5"/>
+          <Constraint joint="Tail" kind="FollowRotation" source="Hips"/>
         </Skeleton>
         """;
 
@@ -59,6 +61,7 @@ public sealed class SkeletonAssetTests
         Assert.Equal(["Top", "Nothing"], skeleton.Masks.Select(m => m.Name));
         Assert.Equal([new SkeletonMaskPart("Armature|Spine"), new SkeletonMaskPart("Hand & glove", 0.5f, false)], skeleton.Masks[0].Parts);
         Assert.Empty(skeleton.Masks[1].Parts);
+        Assert.Equal([new SkeletonConstraint("Tail", SkeletonConstraintKind.Twist, "Hand & glove", -0.5f), new SkeletonConstraint("Tail", SkeletonConstraintKind.FollowRotation, "Hips")], skeleton.Constraints);
 
         // The spine is turned a quarter about Z: what hangs along its X is above it.
         JointPlace hand = skeleton.ReferencePlaces()[3];
@@ -75,6 +78,7 @@ public sealed class SkeletonAssetTests
             Assert.Equal(skeleton.Uid, again.Uid);
             Assert.Equal(skeleton.Joints, again.Joints);
             Assert.Equal(skeleton.Sockets, again.Sockets);
+            Assert.Equal(skeleton.Constraints, again.Constraints);
             Assert.Equal(skeleton.Masks.Select(m => m.Name), again.Masks.Select(m => m.Name));
             Assert.Equal(skeleton.Masks.SelectMany(m => m.Parts), again.Masks.SelectMany(m => m.Parts));
             Assert.Equal(text, again.ToXml());
@@ -105,6 +109,14 @@ public sealed class SkeletonAssetTests
     [InlineData("<Joint name=\"a\"/><Mask name=\"m\"><Part joint=\"a\" weight=\"2\"/></Mask>", "weight")]
     [InlineData("<Joint name=\"a\"/><Mask name=\"m\"/><Mask name=\"m\"/>", "two masks called 'm'")]
     [InlineData("<Joint name=\"a\"/><Bone name=\"b\"/>", "Bone")]
+    [InlineData("<Joint name=\"a\"/><Constraint joint=\"a\" kind=\"Aim\" source=\"b\"/>", "has 'b', which is not a joint")]
+    [InlineData("<Joint name=\"a\"/><Constraint joint=\"a\" kind=\"Aim\" source=\"a\"/>", "constrained to itself")]
+    [InlineData("<Joint name=\"a\"/><Joint name=\"b\" parent=\"a\"/><Joint name=\"c\" parent=\"b\"/><Constraint joint=\"a\" kind=\"Aim\" source=\"c\"/>", "'c', which hangs from it")]
+    [InlineData("<Joint name=\"a\"/><Joint name=\"b\"/><Constraint joint=\"a\" kind=\"Aim\" source=\"b\" weight=\"-0.1\"/>", "only a Twist")]
+    [InlineData("<Joint name=\"a\"/><Joint name=\"b\"/><Constraint joint=\"a\" kind=\"Twist\" source=\"b\" weight=\"1.5\"/>", "weight")]
+    [InlineData("<Joint name=\"a\"/><Joint name=\"b\"/><Constraint joint=\"a\" kind=\"Twist\" source=\"b\" weight=\"NaN\"/>", "weight")]
+    [InlineData("<Joint name=\"a\"/><Joint name=\"b\"/><Constraint joint=\"a\" kind=\"Spin\" source=\"b\"/>", "kind")]
+    [InlineData("<Joint name=\"a\"/><Joint name=\"b\"/><Constraint joint=\"a\" kind=\"Aim\"/>", "source")]
     public void WhatBreaksARuleIsRefusedWithWhatIsWrong(string content, string mention) => Assert.Contains(mention, Refusal(Doc(content)), StringComparison.Ordinal);
 
     [Fact]
@@ -312,7 +324,7 @@ public sealed class SkeletonAssetTests
     [Fact]
     public void AModelThatChangedGivesItsJointsAndTheRestStays()
     {
-        SkeletonAsset old = SkeletonAsset.Parse(Doc("<Joint name='Hips' role='Spine'/><Joint name='Hand' parent='Hips'/><Joint name='Tail' parent='Hips'/><Socket name='palm' joint='Hand'/><Socket name='tip' joint='Tail'/><Socket name='over'/><Mask name='all'><Part joint='Hips'/><Part joint='Tail' weight='0'/></Mask>"), "a.wskl") with { Uid = AssetUid.New() };
+        SkeletonAsset old = SkeletonAsset.Parse(Doc("<Joint name='Hips' role='Spine'/><Joint name='Hand' parent='Hips'/><Joint name='Tail' parent='Hips'/><Socket name='palm' joint='Hand'/><Socket name='tip' joint='Tail'/><Socket name='over'/><Mask name='all'><Part joint='Hips'/><Part joint='Tail' weight='0'/></Mask><Constraint joint='Tail' kind='Aim' source='Hand'/><Constraint joint='Hand' kind='Aim' source='Tail'/>"), "a.wskl") with { Uid = AssetUid.New() };
         var skin = new SkinData("skin", [new SkeletonJoint("Hips", -1, Matrix4x4.Identity, new Vector3(0, 2, 0), Quaternion.Identity, Vector3.One), new SkeletonJoint("Hand", 0, Matrix4x4.Identity, Vector3.UnitX, Quaternion.Identity, Vector3.One), new SkeletonJoint("Hat", 0, Matrix4x4.Identity, Vector3.UnitY, Quaternion.Identity, Vector3.One)]);
         SkeletonAsset now = old.WithJointsOf(skin);
         Assert.Equal(old.Uid, now.Uid);
@@ -321,6 +333,7 @@ public sealed class SkeletonAssetTests
         Assert.Equal(HumanoidRole.Spine, now.Joints[0].Role); // what a person said
         Assert.Equal(["palm", "over"], now.Sockets.Select(s => s.Name));
         Assert.Equal([new SkeletonMaskPart("Hips")], now.Masks.Single().Parts);
+        Assert.Empty(now.Constraints);
         Assert.Equal(now.ToXml(), SkeletonAsset.Parse(now.ToXml(), "a.wskl").ToXml());
     }
 

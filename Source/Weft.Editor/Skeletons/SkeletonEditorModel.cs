@@ -233,6 +233,32 @@ public sealed class SkeletonEditorModel : AssetFileModel
     public bool SetWeight(int joint, float weight, bool below) =>
         Mask is { } mask && (uint)joint < (uint)Skeleton!.Joints.Count && Edit(s => s with { Masks = [.. s.Masks.Select(m => m.Name == mask.Name ? s.WithWeight(m, joint, weight, below) : m)] });
 
+    /// <summary>Has the selected joint go by <paramref name="source"/>: it follows it, or for a joint that is called a twist joint takes half of its turn (back, when it hangs from it).</summary>
+    public bool AddConstraint(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (Joint is not (>= 0 and int joint) || Skeleton is not { } skeleton)
+        {
+            return false;
+        }
+
+        string name = skeleton.Joints[joint].Name;
+        bool twists = name.Contains("twist", StringComparison.OrdinalIgnoreCase);
+        float share = skeleton.FindJoint(source) is >= 0 and int by && skeleton.Below(by).Contains(joint) ? -0.5f : 0.5f;
+        return Edit(s => s with { Constraints = [.. s.Constraints, twists ? new SkeletonConstraint(name, SkeletonConstraintKind.Twist, source, share) : new SkeletonConstraint(name, SkeletonConstraintKind.Follow, source)] });
+    }
+
+    /// <summary>Changes the constraint number <paramref name="index"/> of the skeleton. A weight that its kind cannot have becomes the nearest it can.</summary>
+    public bool SetConstraint(int index, SkeletonConstraint constraint)
+    {
+        ArgumentNullException.ThrowIfNull(constraint);
+        constraint = constraint with { Weight = Math.Clamp(constraint.Weight, SkeletonConstraint.LeastWeight(constraint.Kind), 1f) };
+        return Edit(s => s with { Constraints = [.. s.Constraints.Select((c, i) => i == index ? constraint : c)] });
+    }
+
+    /// <summary>Takes the constraint number <paramref name="index"/> out.</summary>
+    public bool RemoveConstraint(int index) => Edit(s => s with { Constraints = [.. s.Constraints.Where((_, i) => i != index)] });
+
     /// <summary>Takes the joints and the reference pose of a model (<see cref="SkeletonAsset.WithJointsOf"/>).</summary>
     public bool TakeJoints(SkinData skin)
     {

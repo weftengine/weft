@@ -38,7 +38,7 @@ See [Animation graphs](../graphics/animation-graphs.md).
 
 ## Skeleton editor (`.wskl`)
 
-Double-click a `.wskl` file to open the Skeleton Editor tab: the joints on a model that has them, at rest or while a clip plays, with the sockets, the masks and what each joint is in a person. See [The Skeleton Editor](../graphics/animation.md#the-skeleton-editor).
+Double-click a `.wskl` file to open the Skeleton Editor tab: the joints on a model that has them, at rest or while a clip plays, with the sockets, the masks, the constraints and what each joint is in a person. See [The Skeleton Editor](../graphics/animation.md#the-skeleton-editor).
 
 ## When the file changes outside the editor
 

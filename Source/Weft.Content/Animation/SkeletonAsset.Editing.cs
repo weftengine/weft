@@ -117,8 +117,8 @@ public sealed partial record SkeletonAsset
     }
 
     /// <summary>
-    /// The skeleton with the joints and the reference pose of <paramref name="skin"/>, for a model that has changed since: joints of the same name keep what they are in a person, and the sockets and the masks stay, but for the lines and
-    /// the sockets on joints that are gone.
+    /// The skeleton with the joints and the reference pose of <paramref name="skin"/>, for a model that has changed since: joints of the same name keep what they are in a person, and the sockets, the masks and the constraints stay, but for what
+    /// is about joints that are gone.
     /// </summary>
     /// <exception cref="ContentException">No skeleton can be made from the skin (<see cref="FromSkin"/>).</exception>
     public SkeletonAsset WithJointsOf(SkinData skin)
@@ -134,6 +134,7 @@ public sealed partial record SkeletonAsset
             Joints = [.. made.Joints.Select(j => j with { Role = roles.TryGetValue(j.Name, out HumanoidRole? role) ? role : person && j.Role is { } guess && taken.Add(guess) ? guess : null })],
             Sockets = [.. Sockets.Where(s => s.Node.Length == 0 || names.Contains(s.Node))],
             Masks = [.. Masks.Select(m => m with { Parts = [.. m.Parts.Where(p => names.Contains(p.Joint))] })],
+            Constraints = [.. Constraints.Where(c => made.FindJoint(c.Joint) is >= 0 and var joint && made.FindJoint(c.Source) is >= 0 and var source && !made.Below(joint).Contains(source))],
         };
     }
 }

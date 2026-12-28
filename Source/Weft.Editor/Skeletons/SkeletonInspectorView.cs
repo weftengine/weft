@@ -16,6 +16,8 @@ public sealed class SkeletonInspectorView
     private const string Nothing = "Nothing in particular";
     private const string NoMask = "None";
 
+    private static readonly SkeletonConstraintKind[] s_kinds = Enum.GetValues<SkeletonConstraintKind>();
+    private static readonly string[] s_kindNames = [.. s_kinds.Select(NameOf)];
     private static readonly HumanoidRole[] s_roles = [.. Enumerable.Range(0, HumanoidRoles.Count).Select(i => (HumanoidRole)i)];
     private static readonly string[] s_roleNames = [Nothing, .. s_roles.Select(role => FieldLabels.Humanize(role.ToString()))];
 
@@ -24,6 +26,9 @@ public sealed class SkeletonInspectorView
 
     /// <summary>What a person reads for a role.</summary>
     public static string NameOf(HumanoidRole role) => s_roleNames[(int)role + 1];
+
+    /// <summary>What a person reads for a kind of constraint.</summary>
+    public static string NameOf(SkeletonConstraintKind kind) => FieldLabels.Humanize(kind.ToString());
 
     /// <summary>Draws the sections. <paramref name="bodySockets"/> are those the model that is seen was imported with, and <paramref name="body"/> its name.</summary>
     public void Draw(IInspectorUi ui, SkeletonEditorModel model, IReadOnlyList<ImportSocket> bodySockets, string? body)
@@ -53,6 +58,7 @@ public sealed class SkeletonInspectorView
         else
         {
             DrawJoint(ui, model, skeleton);
+            DrawConstraints(ui, model, skeleton);
         }
 
         DrawMask(ui, model, skeleton);
@@ -91,6 +97,75 @@ public sealed class SkeletonInspectorView
         }
 
         ui.Tooltip("A named place on this joint that things hang from: a palm, a holster.");
+    }
+
+    private static void DrawConstraints(IInspectorUi ui, SkeletonEditorModel model, SkeletonAsset skeleton)
+    {
+        if (model.Joint < 0)
+        {
+            return;
+        }
+
+        ui.Heading("Constraints");
+        string joint = skeleton.Joints[model.Joint].Name;
+        var hangs = skeleton.Below(model.Joint).ToHashSet();
+        ListedName[] sources = [.. skeleton.Joints.Index().Where(j => !hangs.Contains(j.Index)).Select(j => new ListedName(j.Item.Name, DepthOf(skeleton, j.Index), j.Item.Role is { } role ? NameOf(role) : null))];
+        for (int i = 0; i < skeleton.Constraints.Count; i++)
+        {
+            SkeletonConstraint constraint = skeleton.Constraints[i];
+            if (constraint.Joint != joint)
+            {
+                continue;
+            }
+
+            ui.PushId($"constraint {i}");
+            int index = i;
+            int kind = Array.IndexOf(s_kinds, constraint.Kind);
+            int picked = ui.Combo("Does", s_kindNames[kind], s_kindNames, kind);
+            ui.Tooltip(constraint.Kind switch
+            {
+                SkeletonConstraintKind.Twist => "Takes a share of the turn of the other joint about the bone they are on: for the twist joints of an arm or a leg.",
+                SkeletonConstraintKind.Follow => "Moves and turns along with the other joint, as if it hung from it.",
+                SkeletonConstraintKind.FollowRotation => "Turns as far as the other joint does, and stays in its place.",
+                SkeletonConstraintKind.FollowPosition => "Moves along with the other joint, and is turned as the animation has it.",
+                _ => "Keeps the side pointed at the other joint that points at it at rest: for the halves of a piston.",
+            });
+            if (picked >= 0 && picked != kind)
+            {
+                _ = model.SetConstraint(index, constraint with { Kind = s_kinds[picked] });
+            }
+
+            AssetFieldResult result = ui.NameReference("Source", new AssetFieldView(constraint.Source, null, Broken: false, Mixed: false, CanShow: false), "Joints", sources);
+            ui.Tooltip("The joint that it goes by.");
+            if (result is { Action: AssetFieldAction.Pick, Path: { } source })
+            {
+                _ = model.SetConstraint(index, constraint with { Source = source });
+            }
+
+            bool twists = constraint.Kind == SkeletonConstraintKind.Twist;
+            Span<double> weight = [constraint.Weight];
+            bool changed = ui.Drag(twists ? "Share" : "Weight", weight, 0.01, SkeletonConstraint.LeastWeight(constraint.Kind), 1, "%.2f", mixed: false);
+            float to = (float)weight[0];
+            Gesture(ui, model, changed, () => _ = model.SetConstraint(index, constraint with { Weight = to }));
+            ui.Tooltip(twists ? "How much of the turn: 0.5 is half of it, and -1 takes all of it back, for a joint that hangs from the one that turns." : "0 leaves the joint as it is animated, 1 has the constraint alone say where it is.");
+            if (ui.Button("Remove the constraint", IconId.Delete) || result.Action == AssetFieldAction.Clear)
+            {
+                _ = model.RemoveConstraint(index);
+                ui.PopId();
+                return; // the others have other numbers now
+            }
+
+            ui.PopId();
+        }
+
+        ui.BeginDisabled(sources.Length == 0);
+        AssetFieldResult added = ui.NameReference("Go by", new AssetFieldView(AssetFieldView.NoneText, null, Broken: false, Mixed: false, CanShow: false, Placeholder: "Choose a joint"), "Joints", sources);
+        ui.Tooltip("Has this joint be moved by another one, on every character with this skeleton: a twist joint by the hand, a helper by the knee.");
+        ui.EndDisabled();
+        if (added is { Action: AssetFieldAction.Pick, Path: { } by })
+        {
+            _ = model.AddConstraint(by);
+        }
     }
 
     private void DrawSocket(IInspectorUi ui, SkeletonEditorModel model, SkeletonAsset skeleton, ImportSocket socket)

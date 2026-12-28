@@ -23,7 +23,7 @@ Engine-specific formats start with `w` (`.wscn`, `.wmdl`, `.wpak`, ...), except 
 | `.wsfx` | Sound event (clips, pitch/volume, bus, 3D range) | XML (`WXMB` when cooked) | [Sound events](../audio/sound-events.md) |
 | `.vshd` | Visual shader node graph | XML (`WXMB` when cooked) | [Custom shaders](../graphics/custom-material-shaders.md) |
 | `.wagh` | Animation graph | XML (`WXMB` when cooked) | [Animation](../graphics/animation.md) |
-| `.wskl` | Skeleton that several models share (joints, reference pose, humanoid roles, sockets, masks) | XML (`WXMB` when cooked) | [Animation](../graphics/animation.md) |
+| `.wskl` | Skeleton that several models share (joints, reference pose, humanoid roles, sockets, masks, constraints) | XML (`WXMB` when cooked) | [Animation](../graphics/animation.md) |
 | `.wfx` | Particle effect (emitters, spawn, motion, colour, size) | XML (`WXMB` when cooked) | [Particle effects](../graphics/particle-effects.md) |
 | `.wter` | Terrain (heightmap, layers, holes; the maps are PNG files beside it) | XML (`WXMB` when cooked) | [Terrain](../terrain/terrain.md) |
 | `.wpak` | Compressed, optionally encrypted pack | Binary (`WPAK`) | [Packs](../packages/packs.md) |

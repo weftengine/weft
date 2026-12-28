@@ -129,6 +129,12 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         /// <summary>What <see cref="HumanoidOf"/> made of the skin and the skeleton it was made from.</summary>
         public (SkinData Skin, SkeletonAsset? Skeleton, HumanoidMap Map)? Humanoid { get; set; }
 
+        /// <summary>What <see cref="SkeletonOf"/> found, and when (<see cref="SkeletonLibrary.Version"/>).</summary>
+        public (AssetRef Reference, int Version, SkeletonAsset? Skeleton)? FoundSkeleton { get; set; }
+
+        /// <summary>What <see cref="ConstraintsOf"/> made, as <see cref="Humanoid"/>.</summary>
+        public (SkinData Skin, SkeletonAsset? Skeleton, Animation.JointConstraints Found)? Constraints { get; set; }
+
         /// <summary>What a worker read, until the render thread has made the model from it.</summary>
         public ModelData? Decoded { get; set; }
 
@@ -974,8 +980,23 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
     }
 
     /// <summary>The skeleton (<c>.wskl</c>) that model <paramref name="id"/> shares with others: the one its import settings name. Null when it names none, when that does not load, and for an id the library does not know.</summary>
-    public SkeletonAsset? SkeletonOf(uint id) =>
-        AnimationDataOf(id) is null || !_models.TryGetValue(id, out Entry? entry) ? null : Skeletons.Find(entry.Model?.Skeleton ?? entry.Skeleton);
+    public SkeletonAsset? SkeletonOf(uint id)
+    {
+        if (AnimationDataOf(id) is null || !_models.TryGetValue(id, out Entry? entry))
+        {
+            return null;
+        }
+
+        // Asked for each character in each frame: the file is not looked for again until one may have changed.
+        AssetRef reference = entry.Model?.Skeleton ?? entry.Skeleton;
+        int version = Skeletons.Version;
+        if (entry.FoundSkeleton is not { } known || known.Version != version || known.Reference != reference)
+        {
+            entry.FoundSkeleton = known = (reference, version, Skeletons.Find(reference));
+        }
+
+        return known.Skeleton;
+    }
 
     /// <summary>
     /// What the joints of model <paramref name="id"/> are in a person: as its skeleton says (<see cref="SkeletonOf"/>), and by their names for a model without one. <see cref="HumanoidMap.None"/> for a model without joints, for an id the
@@ -995,6 +1016,22 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         }
 
         return known.Map;
+    }
+
+    /// <summary>The constraints of the skeleton of model <paramref name="id"/>, for the joints of its skin; null when it has none.</summary>
+    internal Animation.JointConstraints? ConstraintsOf(uint id)
+    {
+        if (SkeletonOf(id) is not { Constraints.Count: > 0 } skeleton || AnimationDataOf(id) is not { Skins: [{ } skin, ..] } || !_models.TryGetValue(id, out Entry? entry))
+        {
+            return null;
+        }
+
+        if (entry.Constraints is not { } known || !ReferenceEquals(known.Skin, skin) || !ReferenceEquals(known.Skeleton, skeleton))
+        {
+            entry.Constraints = known = (skin, skeleton, new Animation.JointConstraints(skeleton.Constraints, skin));
+        }
+
+        return known.Found;
     }
 
     /// <summary>

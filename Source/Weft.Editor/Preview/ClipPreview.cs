@@ -57,6 +57,8 @@ public sealed class ClipPreview : IDisposable
     private ILiveModel? _model;
     private AnimationClipData? _clip; // the selected one, for the joints of the model
     private AnimationPose _pose = new(0);
+    private IReadOnlyList<SkeletonConstraint>? _ownConstraints;
+    private JointConstraints? _constraints; // for the joints of the model, found when they are first needed
     private Matrix4x4[] _joints = [];
     private Matrix4x4[] _world = [];
     private int _traveller = -1;
@@ -82,6 +84,10 @@ public sealed class ClipPreview : IDisposable
 
         /// <summary>The skeleton that the body names.</summary>
         public AssetRef Skeleton { get; init; }
+
+        /// <summary>The file of that skeleton, when what it does to the body is shown, and its constraints.</summary>
+        public string? SkeletonPath { get; init; }
+        public IReadOnlyList<SkeletonConstraint> Constraints { get; init; } = [];
     }
 
     /// <summary>A preview over the files of <paramref name="project"/>.</summary>
@@ -196,6 +202,21 @@ public sealed class ClipPreview : IDisposable
 
     /// <summary>The skeleton that the body names in its import settings, or the empty reference.</summary>
     public AssetRef BodySkeleton => _shown?.Skeleton ?? default;
+
+    /// <summary>The constraints that the joints of the body follow: those of a skeleton that is being edited, or null for those of the skeleton that the body names.</summary>
+    public IReadOnlyList<SkeletonConstraint>? Constraints
+    {
+        get => _ownConstraints;
+        set
+        {
+            if (!ReferenceEquals(_ownConstraints, value))
+            {
+                _ownConstraints = value;
+                _constraints = null;
+                _dirty = true;
+            }
+        }
+    }
 
     /// <summary>The way the selected clip takes a character with root motion; null without a clip that plays on the body.</summary>
     public ClipWay? Way { get; private set; }
@@ -346,22 +367,24 @@ public sealed class ClipPreview : IDisposable
         _session = session;
 
         // Any file of the project may be the one that changed. Without a model to show the clips on, a new one may be it.
-        _stale |= _shown is not { Model: not null } shown || VersionOf(shown.Body) != shown.Version;
+        _stale |= _shown is not { Model: not null } shown || VersionOf(shown.Body, shown.SkeletonPath) != shown.Version;
     }
 
-    private string VersionOf(string? body)
+    private string VersionOf(string? body, string? skeleton)
     {
         if (_project.Session.Files is not { } files || _versions is not { } loader || _path is not { } path)
         {
             return "";
         }
 
-        return VersionOf(files, loader, path, _clipsFrom, body);
+        return VersionOf(files, loader, path, _clipsFrom, body) + SkeletonVersionOf(files, loader, skeleton);
     }
 
     // A skeleton and a graph are not in it: they say which body to look for, and nothing of what is drawn.
     private static string VersionOf(VirtualFileSystem files, ContentLoader loader, string path, string? clipsFrom, string? body) =>
         string.Join('|', new[] { AssetFormats.Skeleton.Matches(path) || AssetFormats.AnimationGraph.Matches(path) ? null : path, clipsFrom, body }.OfType<string>().Distinct().Select(file => ProjectThumbnailContent.VersionOf(files, loader, file)));
+
+    private static string SkeletonVersionOf(VirtualFileSystem files, ContentLoader loader, string? skeleton) => skeleton is null ? "" : "|" + ProjectThumbnailContent.VersionOf(files, loader, skeleton);
 
     private void Start()
     {
@@ -462,11 +485,26 @@ public sealed class ClipPreview : IDisposable
         try
         {
             ModelData model = ProjectThumbnailContent.LoadModel(files, roots, body, caps, token);
-            return new Loaded(clips, body, model, null, version) { Sockets = model.Sockets, Skeleton = model.Skeleton };
+            var loaded = new Loaded(clips, body, model, null, version) { Sockets = model.Sockets, Skeleton = model.Skeleton };
+            return AssetFormats.Skeleton.Matches(path) || loader.Assets.Resolve(model.Skeleton) is not { } skeleton ? loaded : WithSkeleton(loaded, files, loader, skeleton);
         }
         catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException))
         {
             return new Loaded(clips, body, null, $"{VfsPath.FileName(body)} does not load: {e.Message}", version); // the clips are listed all the same
+        }
+    }
+
+    private static Loaded WithSkeleton(Loaded loaded, VirtualFileSystem files, ContentLoader loader, string skeleton)
+    {
+        loaded = loaded with { SkeletonPath = skeleton, Version = loaded.Version + SkeletonVersionOf(files, loader, skeleton) };
+        try
+        {
+            return loaded with { Constraints = SkeletonAsset.Load(files, skeleton).Constraints };
+        }
+        catch (Exception e) when (e is ContentException or System.IO.IOException or VfsException or UnauthorizedAccessException)
+        {
+            Log.Warn(LogCategory, $"{VfsPath.FileName(loaded.Body!)} is shown without its skeleton: {e.Message}");
+            return loaded;
         }
     }
 
@@ -538,6 +576,7 @@ public sealed class ClipPreview : IDisposable
         _traveller = -1;
         _dirty = true;
         _posed = false;
+        _constraints = null;
         _problem = _shown?.Problem;
         if (_shown is not { Model: { } model } shown)
         {
@@ -727,6 +766,8 @@ public sealed class ClipPreview : IDisposable
                 _pose.ResetToRestPose(skin);
             }
 
+            _constraints ??= new JointConstraints(_ownConstraints ?? _shown.Constraints, skin);
+            _constraints.Apply(_pose, skin, _world);
             _pose.ComputeSkinningMatrices(skin, _joints, _world);
             joints = _joints;
             travelled = AtRest ? default : Travelled();

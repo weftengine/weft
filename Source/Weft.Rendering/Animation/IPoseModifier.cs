@@ -8,7 +8,7 @@ namespace Weft.Rendering.Animation;
 
 /// <summary>
 /// Changes the pose of an animated entity after its clips, graph and IK made it and before its skinning matrices are made (<see cref="AnimationSystem.PoseModifier"/>). The physics ragdoll is one: it takes the
-/// pose of the skeleton the animation made (to start from, to follow, to be driven towards) and puts the joints where its bodies are (<see cref="AnimationPose.ApplyWorldOverrides"/>).
+/// pose of the skeleton the animation made (to start from, to follow, to be driven towards) and puts the joints where its bodies are (<see cref="AnimationPose.ApplyWorldOverrides"/>). The constraints of the skeleton come after it: a twist joint goes by the hand that it has moved.
 /// </summary>
 public interface IPoseModifier
 {

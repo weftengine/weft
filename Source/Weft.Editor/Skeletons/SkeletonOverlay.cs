@@ -12,6 +12,8 @@ namespace Weft.Editor.Skeletons;
 /// <summary>The joints and the sockets of a skeleton over the picture of a model.</summary>
 internal static unsafe class SkeletonOverlay
 {
+    private const uint ConstraintColor = 0xFFE07AC8;
+
     /// <summary>A joint, or after them a socket, in the picture.</summary>
     /// <param name="At">Where it is on the screen.</param>
     /// <param name="Seen">Whether it is before the camera.</param>
@@ -49,7 +51,7 @@ internal static unsafe class SkeletonOverlay
         return best;
     }
 
-    /// <summary>Draws them: a line from each joint to the one it hangs from, in the colour of its weight when a mask is shown, and the marked one with its axes. <paramref name="right"/> is where the picture ends: names stay on this side of it.</summary>
+    /// <summary>Draws them: a line from each joint to the one it hangs from, in the colour of its weight when a mask is shown, and the marked one with its axes and a line to what it goes by. <paramref name="right"/> is where the picture ends: names stay on this side of it.</summary>
     public static void Draw(ImDrawList* draw, SkeletonAsset skeleton, ReadOnlySpan<Point> points, IReadOnlyList<float>? weights, int marked, int hovered, bool names, in ThumbnailView view, Vector2 corner, float side, float right)
     {
         float dot = Gui.Scaled(3f);
@@ -60,6 +62,18 @@ internal static unsafe class SkeletonOverlay
             if (parent >= 0 && points[i].Seen && points[parent].Seen)
             {
                 Line(draw, points[parent].At, points[i].At, i >= joints ? SkeletonGizmos.SocketColor : ColorOf(weights, parent), Gui.Scaled(2f));
+            }
+        }
+
+        // What the marked joint goes by.
+        if ((uint)marked < (uint)joints && points[marked].Seen)
+        {
+            foreach (SkeletonConstraint constraint in skeleton.Constraints)
+            {
+                if (constraint.Joint == skeleton.Joints[marked].Name && skeleton.FindJoint(constraint.Source) is >= 0 and var source && points[source].Seen)
+                {
+                    Line(draw, points[marked].At, points[source].At, ConstraintColor, Gui.Scaled(3f));
+                }
             }
         }
 

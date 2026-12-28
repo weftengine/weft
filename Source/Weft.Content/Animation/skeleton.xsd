@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A .wskl file: a skeleton that several models share: its joints with their reference pose, what each is in a person, the sockets things hang from and the masks of a part of the body. Version 1. -->
+<!-- A .wskl file: a skeleton that several models share: its joints with their reference pose, what each is in a person, the sockets things hang from, the masks of a part of the body and the constraints by which a joint is moved by another. Version 1. -->
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
   <xs:simpleType name="AssetUid">
     <xs:restriction base="xs:string">
@@ -89,6 +89,23 @@
       <xs:enumeration value="RightLittleDistal"/>
     </xs:restriction>
   </xs:simpleType>
+  <xs:simpleType name="Share">
+    <xs:annotation><xs:documentation>How much of a constraint: 0 (nothing) to 1 (all of it). Below 0, down to -1, a Twist turns the other way.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:float">
+      <xs:minInclusive value="-1"/>
+      <xs:maxInclusive value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="ConstraintKind">
+    <xs:annotation><xs:documentation>Twist: a share of the turn of the source about the bone they are on. Follow: moves and turns along with the source, as if it hung from it. FollowRotation, FollowPosition: one of the two. Aim: keeps the side pointed at the source that points at it in the rest pose.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Twist"/>
+      <xs:enumeration value="Follow"/>
+      <xs:enumeration value="FollowRotation"/>
+      <xs:enumeration value="FollowPosition"/>
+      <xs:enumeration value="Aim"/>
+    </xs:restriction>
+  </xs:simpleType>
   <xs:element name="Skeleton">
     <xs:complexType>
       <xs:sequence>
@@ -137,6 +154,19 @@
               </xs:element>
             </xs:sequence>
             <xs:attribute name="name" type="Name" use="required"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Constraint" minOccurs="0" maxOccurs="1024">
+          <xs:annotation><xs:documentation>A joint that is moved by another one, after the animation: a twist joint, a helper of a knee, a piston. The order of the constraints does not matter.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="joint" type="Name" use="required">
+              <xs:annotation><xs:documentation>The joint that is moved.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="kind" type="ConstraintKind" use="required"/>
+            <xs:attribute name="source" type="Name" use="required">
+              <xs:annotation><xs:documentation>The joint that it goes by; not one that hangs from it.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="weight" type="Share" default="1"/>
           </xs:complexType>
         </xs:element>
       </xs:sequence>
