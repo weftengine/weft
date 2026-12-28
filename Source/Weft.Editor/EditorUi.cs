@@ -384,7 +384,7 @@ public static unsafe class EditorUi
         {
             s_escapeTaken = frame;
         }
-        else if (open && frame > s_escapeTaken + 1 && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && Gui.KeyPressed(ImGuiKey.ImGuiKeyEscape))
+        else if (open && frame - s_escapeTaken is not (0 or 1) && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && Gui.KeyPressed(ImGuiKey.ImGuiKeyEscape))
         {
             open = false;
         }

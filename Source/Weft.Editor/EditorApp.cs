@@ -1545,8 +1545,8 @@ public static unsafe partial class EditorApp
                 {
                     _openHeightmap = null;
                     Ui.Text("The system's file dialog is not available now (the log says why). Type the path of the PNG file.");
-                    Gui.InputText("File", ref _heightmapPath);
-                    if (Gui.Button(verb))
+                    bool entered = PathField("File", ref _heightmapPath);
+                    if (Gui.Button(verb) || entered)
                     {
                         if (kind == DialogKind.ImportHeightmap)
                         {
@@ -1629,8 +1629,8 @@ public static unsafe partial class EditorApp
             // The path entries below are what the editor falls back on when the system has no file dialog (see UseBuiltIn).
             if (project is not null && Gui.Modal("Save scene as"))
             {
-                Gui.InputText("Path", ref _savePath);
-                if (Gui.Button("Save"))
+                bool entered = PathField("Path", ref _savePath);
+                if (Gui.Button("Save") || entered)
                 {
                     if (!project.TrySaveSceneAs(_savePath, out string? error))
                     {
@@ -1677,8 +1677,8 @@ public static unsafe partial class EditorApp
             if (Gui.Modal("Open project"))
             {
                 Ui.Text("The system's file dialog is not available now (the log says why). Type the path of the game folder.");
-                Gui.InputText("Folder", ref _projectPath);
-                if (Gui.Button("Open"))
+                bool entered = PathField("Folder", ref _projectPath);
+                if (Gui.Button("Open") || entered)
                 {
                     _dialogFlow.ChooseProject(_projectPath.Trim());
                     Gui.ClosePopup();
@@ -1693,7 +1693,7 @@ public static unsafe partial class EditorApp
                 Gui.EndPopup();
             }
 
-            if (Gui.Modal("Unsaved changes"))
+            if (Gui.Modal("Unsaved changes", _leave.Cancel))
             {
                 DrawLeaveQuestion();
             }
@@ -1759,11 +1759,11 @@ public static unsafe partial class EditorApp
             if (project is not null && Gui.Modal("Create prefab"))
             {
                 Ui.Text("Save the entity and its children as a prefab asset:");
-                Gui.InputText("Path", ref _createPrefabPath);
+                bool entered = PathField("Path", ref _createPrefabPath);
                 bool blank = string.IsNullOrWhiteSpace(_createPrefabPath);
                 Gui.Disabled(blank, () =>
                 {
-                    if (Gui.Button("Create"))
+                    if (Gui.Button("Create") || (entered && !blank))
                     {
                         if (!project.TryCreatePrefab(_createPrefabEntity, _createPrefabPath.Trim(), out string? error) && error is not null)
                         {
@@ -1783,7 +1783,7 @@ public static unsafe partial class EditorApp
                 Gui.EndPopup();
             }
 
-            if (Gui.Modal("Message"))
+            if (Gui.Modal("Message", () => Message = null))
             {
                 Ui.Text(Message ?? "");
                 if (Gui.Button("OK"))
@@ -1794,6 +1794,19 @@ public static unsafe partial class EditorApp
 
                 Gui.EndPopup();
             }
+        }
+
+        // The field of a dialog that asks for a path: it has the keyboard when the dialog opens, and Enter is the dialog's button.
+        private static bool PathField(string label, ref string path)
+        {
+            ImGui.Dummy(new ImVec2 { X = Gui.Scaled(420f), Y = 0f }); // the dialog is as wide as what is in it
+            string field = Gui.Field(label);
+            if (ImGui.IsWindowAppearing())
+            {
+                ImGui.SetKeyboardFocusHere(0);
+            }
+
+            return Gui.InputText(field, ref path, ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll);
         }
 
         /// <summary>What is not saved, before what the user asked for closes it (see <see cref="LeaveGate"/>).</summary>

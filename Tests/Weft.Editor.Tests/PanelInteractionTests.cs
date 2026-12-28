@@ -118,6 +118,54 @@ public sealed unsafe class PanelInteractionTests : IDisposable
     }
 
     [Fact]
+    public void EscapeClosesADialogAndTheListThatIsOpenOverItFirst()
+    {
+        bool open = true, opened = false, inside = false;
+        int escaped = 0;
+        void Draw()
+        {
+            if (open)
+            {
+                open = false;
+                Gui.OpenPopup("Dialog");
+            }
+
+            inside = false;
+            if (Gui.Modal("Dialog", () => escaped++))
+            {
+                inside = true;
+                if (!opened)
+                {
+                    opened = true;
+                    Gui.OpenMenu("menu");
+                }
+
+                if (Gui.BeginPopup("menu"))
+                {
+                    Ui.Text("in the menu");
+                    Gui.EndPopup();
+                }
+
+                Gui.EndPopup();
+            }
+        }
+
+        for (int i = 0; i < 4; i++)
+        {
+            Frame(Draw);
+        }
+
+        Assert.True(inside);
+        Press(ImGuiKey.ImGuiKeyEscape, Draw);
+        Assert.True(inside, "the first Escape is the menu's");
+        Assert.Equal(0, escaped);
+        Press(ImGuiKey.ImGuiKeyEscape, Draw);
+        Assert.False(inside);
+        Assert.Equal(1, escaped);
+        Assert.False(Gui.AnyPopupOpen());
+    }
+
+    [Fact]
     public void ALongTextIsEditedWholeInATextField()
     {
         string path = "/home/someone/" + string.Concat(Enumerable.Repeat("a folder with a long name/", 20)) + "é.png";

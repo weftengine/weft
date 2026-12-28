@@ -20,7 +20,7 @@ public static class DropQuestion
             Gui.OpenPopup(Title);
         }
 
-        if (!Gui.Modal(Title))
+        if (!Gui.Modal(Title, () => drops.Resolve(null)))
         {
             return;
         }

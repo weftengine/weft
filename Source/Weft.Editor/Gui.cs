@@ -580,15 +580,40 @@ public static unsafe class Gui
         s_popupIsOpen = open;
     }
 
-    /// <summary>Begins the dialog <paramref name="title"/> that <see cref="OpenPopup"/> opened, as large as what is in it and in the middle of the window: true while it is open (then <see cref="EndPopup"/>).</summary>
-    public static bool Modal(string title)
+    private static int s_overDialog = -2;
+
+    /// <summary>
+    /// Begins the dialog <paramref name="title"/> that <see cref="OpenPopup"/> opened, as large as what is in it and in the middle of the window: true while it is open (then <see cref="EndPopup"/>). Escape closes it, which ImGui
+    /// does for menus only: <paramref name="escaped"/> is then called, for a dialog that has more to do than to close.
+    /// </summary>
+    public static bool Modal(string title, Action? escaped = null)
     {
         // ImGui puts it there once, before the dialog has the size of what is in it.
         ImGuiViewport* main = ImGui.GetMainViewport();
         ImGui.SetNextWindowPos(new ImVec2 { X = main->Pos.X + (main->Size.X * 0.5f), Y = main->Pos.Y + (main->Size.Y * 0.5f) }, ImGuiCond.Always, new ImVec2 { X = 0.5f, Y = 0.5f });
         fixed (byte* name = Weft.Interop.Utf8.ToZeroTerminated(title))
         {
-            return ImGui.BeginPopupModal(name, null, ImGuiWindowFlags.AlwaysAutoResize);
+            if (!ImGui.BeginPopupModal(name, null, ImGuiWindowFlags.AlwaysAutoResize))
+            {
+                return false;
+            }
         }
+
+        // A list that is open over the dialog takes the key for itself, and ImGui has closed it by now.
+        int frame = ImGui.GetFrameCount();
+        if (ImGui.IsPopupOpenStr(null, ImGuiPopupFlags.AnyPopupId))
+        {
+            s_overDialog = frame;
+        }
+
+        if (!KeyPressed(ImGuiKey.ImGuiKeyEscape) || frame - s_overDialog is 0 or 1)
+        {
+            return true;
+        }
+
+        ClosePopup();
+        EndPopup();
+        escaped?.Invoke();
+        return false;
     }
 }
