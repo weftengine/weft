@@ -346,12 +346,8 @@ public sealed unsafe partial class AssetBrowserPanel
 
         if (Gui.BeginDragSource())
         {
-            // What is dragged is the row it started on, with the rest of the selection when it is part of it: a row that was not selected is selected by being picked up.
-            if (!model.IsSelected(row.Path))
-            {
-                model.Click(row.Path);
-            }
-
+            // What is dragged is the row it started on, with the rest of the selection when it is part of it. A row that was not selected stays so: selecting it would give the Inspector to the file, and take away
+            // the field of the entity that it is being dragged to.
             BrowserDrag drag = model.DragOf(row.Path);
             Gui.PayloadText(drag.Type, drag.Text);
             Ui.Text(drag.Paths.Count > 1 ? $"{drag.Paths.Count} assets" : row.Name);
