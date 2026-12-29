@@ -1,0 +1,13 @@
+A file address with an empty parameter (a.css?x&&y, or one that ends in ?) read past the end of an empty list. Any document can name such a file, so any mod could.
+
+--- a/Source/Core/URL.cpp
++++ b/Source/Core/URL.cpp
+@@ -162,6 +162,8 @@
+ 			// Split into key and value
+ 			StringList key_value;
+ 			StringUtilities::ExpandString(key_value, parameter_list[i], '=');
++			if (key_value.empty())
++				continue; // "a?x&&y": nothing between two '&'
+ 
+ 			key_value[0] = UrlDecode(key_value[0]);
+ 			if (key_value.size() == 2)

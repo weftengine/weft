@@ -231,6 +231,16 @@ public sealed class UiHtmlTests
     }
 
     [Theory]
+    [InlineData("<link rel=stylesheet href='none.css?x&&y'>")]
+    [InlineData("<link rel=stylesheet href='none.css?&'>")]
+    public void AnAddressWithAnEmptyParameterDoesNoHarm(string link)
+    {
+        using var rig = new ScriptedRig();
+
+        Load(rig, "<!DOCTYPE html>" + link + "<div>x</div>");
+    }
+
+    [Theory]
     [InlineData("<div>", 1000, "nest too deep")]
     [InlineData("<b id=x{0}>", 500, "formatting tags")]
     [InlineData("<p><b class=x{0}></p>", 3000, "")]
