@@ -1641,6 +1641,11 @@ public sealed class EditorProject : IDisposable
             {
                 World.Set(e, Weft.Physics.Rigidbody.Default);
             }
+
+            if (PhysicsPresets.HasForceZone(preset))
+            {
+                World.Set(e, Weft.Physics.ForceZone.Default);
+            }
         });
 
     /// <summary>

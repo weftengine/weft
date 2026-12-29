@@ -2,7 +2,7 @@
 
 Weft uses Jolt Physics for rigidbody simulation, queries, character controllers, vehicles, joints, and ragdolls. Scripts access the simulation through the global `physics`.
 
-Create bodies either declaratively with `Collider` and `Rigidbody` components ([Rigidbodies and colliders](rigidbody-and-colliders.md)) or dynamically from scripts with `BodyDesc` and `physics:add_body`. All queries, forces, events, [joints](joints.md), [vehicles](vehicles.md), and [ragdolls](ragdolls.md) work on both.
+Create bodies either declaratively with `Collider` and `Rigidbody` components ([Rigidbodies and colliders](rigidbody-and-colliders.md)) or dynamically from scripts with `BodyDesc` and `physics:add_body`. All queries, forces, events, [force zones](force-zones.md), [joints](joints.md), [vehicles](vehicles.md), and [ragdolls](ragdolls.md) work on both.
 
 ```lua
 local Transform = world:component("Transform")

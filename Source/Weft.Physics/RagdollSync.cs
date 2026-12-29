@@ -696,7 +696,7 @@ internal sealed unsafe class RagdollSync
                     Authored = true,
                     Part = i,
                     PartName = instance.Template.Parts[i].Name,
-                    Settings = new BodySettings { Motion = kinematic ? MotionKind.Kinematic : MotionKind.Dynamic, Events = events, Authored = true, Layers = LayersOf(component), Mask = PhysicsLayers.All },
+                    Settings = new BodySettings { Motion = kinematic ? MotionKind.Kinematic : MotionKind.Dynamic, GravityFactor = 1f, Events = events, Authored = true, Layers = LayersOf(component), Mask = PhysicsLayers.All },
                     CurrentPosition = bind[i].Position,
                     CurrentRotation = bind[i].Rotation,
                     PreviousPosition = bind[i].Position,

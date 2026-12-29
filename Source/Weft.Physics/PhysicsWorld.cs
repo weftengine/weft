@@ -33,6 +33,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     private readonly PhysicsSync _sync;
     private readonly JointSync _joints;
     private readonly RagdollSync _ragdolls;
+    private readonly ForceZones _forceZones;
     private readonly List<CharacterController> _characters = [];
     private readonly Dictionary<ulong, CharacterController> _characterOf = [];
     private readonly List<Vehicle> _vehicles = [];
@@ -91,6 +92,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         _sync = new PhysicsSync(this, _ecs);
         _joints = new JointSync(this, _ecs);
         _ragdolls = new RagdollSync(this, _ecs);
+        _forceZones = new ForceZones(this, _ecs);
     }
 
     /// <summary>Makes the physics of an ECS world from a script (a game's own is the global <c>physics</c>). Destroy it, or let the script drop it, before the ECS world goes.</summary>
@@ -215,11 +217,24 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
 
     internal PhysicsOptions Options => _options;
 
+    internal ForceZones ForceZones => _forceZones;
+
     internal void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 
     internal BodyRecord? RecordOf(Entity entity) => _byEntity.GetValueOrDefault(entity.Id);
 
     internal BodyRecord? RecordOfBody(uint bodyId) => _byBodyId.GetValueOrDefault(bodyId);
+
+    internal bool IsBodyAwakeAndDynamic(uint bodyId, [NotNullWhen(true)] out BodyRecord? body)
+    {
+        if (_byBodyId.TryGetValue(bodyId, out body) && !body.Sensor && body.Motion == MotionKind.Dynamic && JoltApi.BodyIsActive(_native, bodyId))
+        {
+            return true;
+        }
+
+        body = null;
+        return false;
+    }
 
     private BodyRecord Require(Entity entity) => RecordOf(entity) ?? throw new ValueException($"entity {entity.Id} has no physics body");
 
@@ -405,6 +420,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         _byBodyId[record.BodyId] = record;
         _byEntity[entity.Id] = record;
         _ecs.Set(entity, new Body { Id = record.BodyId, Motion = (byte)settings.Motion });
+        _forceZones.OnBodyCreated(record);
         return record;
     }
 
@@ -419,6 +435,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         _sync.Apply();
         _joints.Apply();
         _ragdolls.Apply();
+        _forceZones.Apply();
     }
 
     /// <summary>Takes the body off <paramref name="entity"/> (the entity stays, where the body left it).</summary>
@@ -464,6 +481,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         _byEntity.Remove(entity.Id);
         _byBodyId.Remove(record.BodyId);
         _moving.Remove(record.BodyId);
+        _forceZones.OnBodyRemoved(record.BodyId);
         JoltApi.BodyDestroy(_native, record.BodyId);
     }
 
@@ -523,6 +541,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         record.CurrentPosition = record.PreviousPosition = position;
         record.CurrentRotation = record.PreviousRotation = rotation;
         WriteTransform(record.Entity, position, rotation);
+        _forceZones.OnBodyTeleported(record);
     }
 
     [Method]
@@ -591,6 +610,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             _sync.Apply();
             _joints.Apply();
             _ragdolls.Apply();
+            _forceZones.Apply();
         }
 
         if (Paused)
@@ -632,6 +652,8 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
                 {
                     character.Step(_step, gravity);
                 }
+
+                _forceZones.ApplyForces(_step);
 
                 uint error;
                 using (Profiler.Zone(s_stepZone))
@@ -845,7 +867,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             throw new PhysicsException("Jolt could not create the character.");
         }
 
-        var character = new CharacterController(this, entity, native, pose.Position, pose.Rotation);
+        var character = new CharacterController(this, entity, native, height, radius, layers, mask, pose.Position, pose.Rotation);
         _characters.Add(character);
         _characterOf[entity.Id] = character;
         return character;
@@ -1046,10 +1068,12 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             _sync.Destroy();
             _joints.Destroy();
             _ragdolls.Destroy();
+            _forceZones.Destroy();
         }
         else
         {
             _joints.DestroyAll();
+            _forceZones.DestroyAll();
         }
 
         _ragdolls.DestroyAll();

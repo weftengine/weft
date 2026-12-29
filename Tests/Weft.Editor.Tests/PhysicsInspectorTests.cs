@@ -511,7 +511,7 @@ public sealed class PhysicsInspectorTests
         IReadOnlyList<Entity> targets = rig.Project.Selected.Items;
 
         InspectorEditor.PhysicsEntry[] menu = [.. rig.Editor.PhysicsMenu(targets)];
-        Assert.Equal(["Rigidbody", "Collider", "Rigidbody and box collider", "Joint", "Ragdoll"], menu.Select(m => m.Label));
+        Assert.Equal(["Rigidbody", "Collider", "Rigidbody and box collider", "Joint", "Ragdoll", "Force zone"], menu.Select(m => m.Label));
         Assert.All(menu, m => Assert.True(m.Enabled));
 
         Assert.True(menu[2].Add());
@@ -520,7 +520,7 @@ public sealed class PhysicsInspectorTests
         Assert.Equal(new Vector3(3, 1, ColliderGeometry.MinimumSize), rig.World.Get<Collider>(e).Size);
         Assert.Equal(new Vector3(1.5f, 0.5f, 0), rig.World.Get<Collider>(e).Center);
         Assert.Single(rig.Project.History.Steps);
-        Assert.Equal([false, false, false, true, true], rig.Editor.PhysicsMenu(targets).Select(m => m.Enabled));     // the body and the collider are there: only a joint and a ragdoll are left to add
+        Assert.Equal([false, false, false, true, true, true], rig.Editor.PhysicsMenu(targets).Select(m => m.Enabled));     // the body and the collider are there: only a joint, a ragdoll and a force zone are left to add
 
         rig.Project.History.Undo();
         Assert.False(rig.World.Has<Rigidbody>(e) || rig.World.Has<Collider>(e));
@@ -570,8 +570,8 @@ public sealed class PhysicsInspectorTests
         Assert.True(rig.World.Get<Collider>(zone).IsTrigger);
         Assert.False(rig.World.Has<Rigidbody>(zone));
 
-        Assert.Equal(5, Enum.GetValues<PhysicsPreset>().Length);
-        Assert.Equal(5, Enum.GetValues<PhysicsPreset>().Select(PhysicsPresets.LabelOf).Distinct().Count());
+        Assert.Equal(6, Enum.GetValues<PhysicsPreset>().Length);
+        Assert.Equal(6, Enum.GetValues<PhysicsPreset>().Select(PhysicsPresets.LabelOf).Distinct().Count());
         project.History.Undo();
         Assert.False(rig.World.IsAlive(zone));
     }

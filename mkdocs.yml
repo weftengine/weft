@@ -132,6 +132,7 @@ nav:
       - Physics:
           - Physics: manual/physics/physics.md
           - Rigidbodies and colliders: manual/physics/rigidbody-and-colliders.md
+          - Force zones: manual/physics/force-zones.md
           - Joints: manual/physics/joints.md
           - Ragdolls: manual/physics/ragdolls.md
           - Vehicles and hitches: manual/physics/vehicles.md

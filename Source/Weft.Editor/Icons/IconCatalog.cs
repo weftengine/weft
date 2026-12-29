@@ -431,6 +431,7 @@ public static class IconCatalog
         (static (w, e) => w.Has<ModelRenderer>(e), IconId.Model, "Model"),
         (static (w, e) => w.Has<PrefabInstance>(e), IconId.Prefab, "Prefab"),
         (static (w, e) => w.Has<AudioListener>(e), IconId.Listener, "Listener"),
+        (static (w, e) => w.Has<ForceZone>(e), IconId.Shapes, "Force zone"),
         (static (w, e) => w.Has<Collider>(e), IconId.Shapes, "Collider"),
     ];
 
@@ -457,6 +458,7 @@ public static class IconCatalog
         nameof(Ragdoll) => IconId.Ragdoll,
         nameof(Rigidbody) or nameof(Body) => IconId.Body,
         nameof(Collider) => IconId.Shapes,
+        nameof(ForceZone) => IconId.Shapes,
         nameof(Joint) => IconId.Joint,
         nameof(NavAgent) => IconId.Navigation,
         nameof(NavArea) or nameof(NavMeshVolume) => IconId.NavArea,

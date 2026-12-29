@@ -142,6 +142,19 @@ public sealed unsafe partial class PhysicsWorld
             });
         }
 
+        for (int i = 0; i < _stepEvents.Count; i++)
+        {
+            QueuedEvent ev = _stepEvents[i];
+            if (ev.Kind == EventKind.TriggerEnter)
+            {
+                _forceZones.OnTriggerEnter(ev.Bodies.Item1, ev.Bodies.Item2);
+            }
+            else if (ev.Kind == EventKind.TriggerExit)
+            {
+                _forceZones.OnTriggerExit(ev.Bodies.Item1, ev.Bodies.Item2);
+            }
+        }
+
         _queue.AddRange(_stepEvents);
         _stepEvents.Clear();
     }

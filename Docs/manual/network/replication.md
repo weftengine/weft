@@ -18,7 +18,7 @@ replication:join("192.168.1.20:27020")
 - **Entities with `Replicated`:** Created, updated (dirty components only, per client ack), and destroyed on clients as the server changes or removes them.
 - **Component fields:** Numbers, bools, `Vector3`, `Double3`, quaternions (compressed 7-byte smallest-three, error < 0.00005), `Entity` references (remapped via net ID; null if unreplicated), and asset handles (by UID). Both sides must register matching component layouts; mismatched components are skipped.
 - **Names, hierarchy, prefabs, and scene adoption:** Entity names and replicated parents sync (children of unreplicated parents become roots). Prefab instances spawn from the same prefab on clients. Scene entities with `Replicated` matching by name and parent are adopted instead of duplicated.
-- **Local components (never replicate):** `WorldTransform`, `PrefabInstance`, `PrefabMember`, `SiblingOrder`, `EditorOnly`, physics (`Body`, `Collider`, `Joint`, `Ragdoll`, `Rigidbody`—simulated on the server only), navigation (`NavMeshVolume`, `NavArea`, `NavObstacle`, `NavAgent`), cameras (`CameraComponent`, `MainCamera`), `PostProcess`, and `AudioListener`. Custom components replicate by default unless marked local.
+- **Local components (never replicate):** `WorldTransform`, `PrefabInstance`, `PrefabMember`, `SiblingOrder`, `EditorOnly`, physics (`Body`, `Collider`, `ForceZone`, `Joint`, `Ragdoll`, `Rigidbody`—simulated on the server only), navigation (`NavMeshVolume`, `NavArea`, `NavObstacle`, `NavAgent`), cameras (`CameraComponent`, `MainCamera`), `PostProcess`, and `AudioListener`. Custom components replicate by default unless marked local.
 
 ## Session API and signals
 

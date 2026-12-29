@@ -1,14 +1,14 @@
 # Physics components from C\#
 
-`Weft.Physics` defines authored ECS components (`Rigidbody`, `Collider`, `Joint`, `Ragdoll`) that `PhysicsWorld` synchronizes into Jolt bodies, constraints, and ragdolls. For the game-maker reference and field tables, see [Rigidbodies and colliders](../../manual/physics/rigidbody-and-colliders.md), [Joints](../../manual/physics/joints.md), and [Ragdolls](../../manual/physics/ragdolls.md).
+`Weft.Physics` defines authored ECS components (`Rigidbody`, `Collider`, `Joint`, `Ragdoll`, `ForceZone`) that `PhysicsWorld` synchronizes into Jolt bodies, constraints, and ragdolls. For the game-maker reference and field tables, see [Rigidbodies and colliders](../../manual/physics/rigidbody-and-colliders.md), [Joints](../../manual/physics/joints.md), and [Ragdolls](../../manual/physics/ragdolls.md).
 
 ## Architecture
 
 | Type / Asset | Assembly | Responsibility |
 |---|---|---|
-| `Rigidbody`, `Collider`, `Joint`, `Ragdoll` | `Weft.Physics` | Pure ECS data components; no dependency on `Weft.Content`. |
+| `Rigidbody`, `Collider`, `Joint`, `Ragdoll`, `ForceZone` | `Weft.Physics` | Pure ECS data components; no dependency on `Weft.Content`. |
 | `ColliderGeometry`, `JointFrame` | `Weft.Physics` | Single source of truth converting components to shape/constraint geometry (shared by simulation and editor gizmos). |
-| `PhysicsSync`, `JointSync`, `RagdollSync` | `Weft.Physics` (internal) | Owned by `PhysicsWorld`; observe ECS changes and synchronize Jolt state. |
+| `PhysicsSync`, `JointSync`, `RagdollSync`, `ForceZones` | `Weft.Physics` (internal) | Owned by `PhysicsWorld`; observe ECS changes and synchronize Jolt state. |
 | `IPhysicsAssets` / `SessionPhysicsAssets` | `Weft.Physics` / `Weft.Host` | Host bridge supplying model `COLL` shapes (`AssetLibrary.LoadPhysicsShape`), model bounds, `RagdollTemplate`, and `physicsmaterial` handles. |
 | `PhysicsRows`, `ColliderGizmos`, `ConvexHullEdges`, `ColliderFit`, `ModelCollisionCache`, `ImportCollisionField`, `Ragdoll*`, `JointGizmos` | `Weft.Editor` | Inspector forms, outlines (rebuilding hull edges from baked points since Jolt does not expose hull faces), and `<Collision/>`/`<Ragdoll/>` sidecar editing. |
 
@@ -69,6 +69,14 @@ Implemented on `PhysicsWorld` (`PhysicsWorld.Casts.cs`, `ScriptQueries.cs`, `Deb
 - **Bodies & rest pose:** Body A is `Connected` (or world `AJ_INVALID_BODY`); body B is the joint entity's nearest ancestor-or-self authored body. Constraints build from current world poses so the initial pose is rest (angle/position 0) unless `ManualConnectedAnchor` overrides it; `ConnectedAnchor` is read-only. Multiple joints on one body live on child entities.
 - **Updates & waiting:** `Joint.SameStructure` distinguishes full rebuilds (kind, connected entity, anchors, axis) from live updates (`aj_constraint_set_limits`, `set_motor`, `set_enabled`). Joints targeting entities without a body yet sit in a waiting set (one warning) and retry when bodies appear; `BodyGone` drops constraints when either body is removed.
 - **Breaking & pairs:** `AfterStep(dt)` checks `aj_constraint_get_state` impulses (`|impulse| / dt` vs `BreakForce`/`BreakTorque`), disables the constraint, sets `Joint.Broken = true`, and queues `JointBroken` (emitted after `DispatchEvents`). `CollideConnected = false` uses ref-counted `aj_ignore_pair`/`aj_allow_pair`.
+
+## Force zones
+
+`ForceZones` keeps, for each `ForceZone` on a trigger body, the dynamic bodies inside it: from the step's enter and exit events, and from one overlap query when the zone or a body is made, rebuilt or teleported. Before each world step it adds up the zones of every awake body.
+
+- **Velocity, not force:** `ApplyForces` changes the velocity. A force restarts Jolt's sleep timer on every step, so nothing inside a zone would fall asleep.
+- **Large steps:** Wind and drag use `DragFactor`, `(1 - exp(-k dt)) / (k dt)`, so a strong zone ends at the wind's speed and never past it.
+- **Characters:** Sensors do not see a `CharacterController`, so `Step` asks with the character's capsule (`ComputeCharacterEffect`), only while an enabled zone exists. What a wall stops is not kept as speed.
 
 ## Ragdolls
 

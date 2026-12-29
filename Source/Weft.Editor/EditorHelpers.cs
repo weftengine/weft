@@ -87,6 +87,7 @@ public static class EditorHelpers
 
             _ = NavigationGizmos.DrawShapes(debug, world, entity, placement, selectionColor);
             _ = JointGizmos.Draw(debug, world, entity, placement, selectionColor);
+            _ = ForceZoneGizmos.Draw(debug, world, entity, placement, selectionColor);
             if (effects is not null)
             {
                 _ = EffectGizmos.DrawShapes(debug, world, effects, entity, placement, selectionColor);

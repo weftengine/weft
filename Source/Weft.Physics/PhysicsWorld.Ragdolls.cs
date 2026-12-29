@@ -24,6 +24,7 @@ public sealed unsafe partial class PhysicsWorld
     internal void UnregisterPart(BodyRecord record)
     {
         EndContactsOf(record);
+        _forceZones.OnBodyRemoved(record.BodyId);
         _byBodyId.Remove(record.BodyId);
         _moving.Remove(record.BodyId);
     }
