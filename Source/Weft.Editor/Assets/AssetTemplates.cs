@@ -393,7 +393,7 @@ public static class AssetTemplates
         return dot > 0 ? name[..dot] : name;
     }
 
-    // The family name a document uses in RCSS: the font file's name where it is allowed, otherwise a plain one.
+    // The family name a document uses in CSS: the font file's name where it is allowed, otherwise a plain one.
     private static string FontName(string fontPath)
     {
         var name = new StringBuilder();

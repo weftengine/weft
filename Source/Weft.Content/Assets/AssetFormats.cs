@@ -236,11 +236,11 @@ public static class AssetFormats
     /// <summary>An OpenType font.</summary>
     public static readonly AssetFormat Otf = Register(new(".otf", AssetFormKind.Plain, "OpenType font"));
 
-    /// <summary>A RmlUi document.</summary>
-    public static readonly AssetFormat Rml = Register(new(".rml", AssetFormKind.Plain, "UI document", AssetType: "uidocument"));
+    /// <summary>A UI document: an HTML page.</summary>
+    public static readonly AssetFormat Html = Register(new(".html", AssetFormKind.Plain, "UI document", AssetType: "uidocument"));
 
-    /// <summary>A RmlUi style sheet.</summary>
-    public static readonly AssetFormat Rcss = Register(new(".rcss", AssetFormKind.Plain, "UI style sheet"));
+    /// <summary>A style sheet of UI documents.</summary>
+    public static readonly AssetFormat Css = Register(new(".css", AssetFormKind.Plain, "UI style sheet"));
 
     /// <summary>Every format, in the order they were registered.</summary>
     public static IReadOnlyList<AssetFormat> All

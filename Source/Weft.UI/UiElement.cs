@@ -68,16 +68,16 @@ public sealed unsafe partial class UiElement : EngineObject
         }
     }
 
-    /// <summary>The RML of what is inside the element; setting it replaces the children. The parts that a control is made of (the arrow of a select, the bar of a slider or of a scrollbar) are not elements to fill, move or destroy: that does nothing.</summary>
+    /// <summary>The HTML of what is inside the element; setting it replaces the children. The parts that a control is made of (the arrow of a select, the bar of a slider or of a scrollbar) are not elements to fill, move or destroy: that does nothing.</summary>
     [Property]
-    public string InnerRml
+    public string InnerHtml
     {
-        get => UiSystem.ElementText(Native, static (e, b, c) => Rml.ElementGetInnerRml(e, b, c));
+        get => UiSystem.ElementText(Native, static (e, b, c) => Rml.ElementGetInnerHtml(e, b, c));
         set
         {
             fixed (byte* p = Utf8.ToZeroTerminated(value))
             {
-                Rml.ElementSetInnerRml(Native, p);
+                Rml.ElementSetInnerHtml(Native, p);
             }
         }
     }
@@ -136,14 +136,14 @@ public sealed unsafe partial class UiElement : EngineObject
     [Method]
     public void Close() => _system.CloseDocument(this);
 
-    /// <summary>Adds style rules (RCSS) to the document this element is in, on top of its own.</summary>
+    /// <summary>Adds style rules (CSS) to the document this element is in, on top of its own.</summary>
     [Method]
-    public bool AddStyle(string rcss)
+    public bool AddStyle(string css)
     {
         ulong document = DocumentHandle();
         try
         {
-            fixed (byte* p = Utf8.ToZeroTerminated(rcss))
+            fixed (byte* p = Utf8.ToZeroTerminated(css))
             {
                 return Rml.DocumentAddStyle(document, p, false);
             }
@@ -281,7 +281,7 @@ public sealed unsafe partial class UiElement : EngineObject
         }
     }
 
-    /// <summary>Sets an inline style (<c>set_property("width", "120px")</c>); false when the name or the value is not valid RCSS.</summary>
+    /// <summary>Sets an inline style (<c>set_property("width", "120px")</c>); false when the name or the value is not valid CSS.</summary>
     [Method]
     public bool SetProperty(string name, string value)
     {

@@ -1706,18 +1706,18 @@ public sealed class EditorProject : IDisposable
         return Create("Create " + name, name, parent, at, e => World.Set(e, new Weft.Rendering.ParticleEmitter { Effect = id }));
     }
 
-    /// <summary>The first UI document (<c>.rml</c> file) selected in the Assets panel, or null: what Create, UI panel shows.</summary>
-    public string? SelectedUiDocument => _browser?.Selected.FirstOrDefault(static path => AssetFormats.Rml.Matches(path));
+    /// <summary>The first UI document (<c>.html</c> file) selected in the Assets panel, or null: what Create, UI panel shows.</summary>
+    public string? SelectedUiDocument => _browser?.Selected.FirstOrDefault(static path => AssetFormats.Html.Matches(path));
 
     /// <summary>
-    /// An entity with a <see cref="Weft.UI.UiPanel"/> at <paramref name="at"/>, selected, as one step. With <paramref name="documentPath"/> (an <c>.rml</c> file as a virtual path) it shows that document and is
+    /// An entity with a <see cref="Weft.UI.UiPanel"/> at <paramref name="at"/>, selected, as one step. With <paramref name="documentPath"/> (an <c>.html</c> file as a virtual path) it shows that document and is
     /// named after the file; without, or when there is no such file, it shows none yet (pick one in the Inspector).
     /// </summary>
     public Entity CreateUiPanel(string? documentPath = null, Entity parent = default, Double3 at = default)
     {
         uint id = 0;
         string name = "UI panel";
-        if (documentPath is not null && AssetFormats.Rml.Matches(documentPath) && Session.Files is { } files && files.FileExists(Session.World.Assets?.ResolvePath(documentPath) ?? documentPath))
+        if (documentPath is not null && AssetFormats.Html.Matches(documentPath) && Session.Files is { } files && files.FileExists(Session.World.Assets?.ResolvePath(documentPath) ?? documentPath))
         {
             id = Session.Ui.LoadPanel(documentPath);
             name = VfsPath.FileName(documentPath) is { } file ? Path.GetFileNameWithoutExtension(file) : name;

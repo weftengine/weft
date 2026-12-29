@@ -105,7 +105,7 @@ public class AssetFormatsTests
             }
         }
 
-        foreach (AssetFormat plain in new[] { AssetFormats.Luau, AssetFormats.XmlData, AssetFormats.Wav, AssetFormats.Ogg, AssetFormats.Flac, AssetFormats.Mp3, AssetFormats.Ttf, AssetFormats.Otf, AssetFormats.Rml, AssetFormats.Rcss })
+        foreach (AssetFormat plain in new[] { AssetFormats.Luau, AssetFormats.XmlData, AssetFormats.Wav, AssetFormats.Ogg, AssetFormats.Flac, AssetFormats.Mp3, AssetFormats.Ttf, AssetFormats.Otf, AssetFormats.Html, AssetFormats.Css })
         {
             Assert.Equal(AssetFormKind.Plain, plain.Kind);
             Assert.Same(plain, AssetFormats.FindExtension(plain.Extension));

@@ -22,10 +22,10 @@ public sealed class UiPanelTests(GpuFixture gpu) : GpuTest(gpu)
     private const int Height = 100;
 
     private const string Red = """
-        <rml><head><style>
+        <!DOCTYPE html><head><style>
         body { width: 100%; height: 100%; }
         #fill { position: absolute; left: 0px; top: 0px; width: 100%; height: 100%; background-color: #ff0000; }
-        </style></head><body><div id="fill"></div></body></rml>
+        </style></head><body><div id="fill"></div></body>
         """;
 
     /// <summary>A world with a camera two metres in front of the origin, drawn headless by the scene renderer, and a game's UI with its panels.</summary>
@@ -40,7 +40,7 @@ public sealed class UiPanelTests(GpuFixture gpu) : GpuTest(gpu)
         {
             _device = device;
             Scripts = new ScriptedRig(Width, Height, canAccessFile);
-            Scripts.Rig.Write("panel.rml", Red);
+            Scripts.Rig.Write("panel.html", Red);
             Renderer = new SceneRenderer(device, cacheDirectory: GpuFixture.ShaderCacheFolder);
             var content = new ContentLoader(Scripts.Rig.Files);
             Models = new ModelLibrary(Scripts.Rig.Files, content);
@@ -69,7 +69,7 @@ public sealed class UiPanelTests(GpuFixture gpu) : GpuTest(gpu)
         public Camera Camera { get; } = new() { Position = new Double3(0, 0, 2), Pitch = 0f, Yaw = 0f };
 
         /// <summary>A panel of 2 x 1 metres at <paramref name="z"/>, facing the camera.</summary>
-        public Entity Panel(Func<UiPanel, UiPanel>? change = null, double z = 0, string document = "res://panel.rml", string? name = null)
+        public Entity Panel(Func<UiPanel, UiPanel>? change = null, double z = 0, string document = "res://panel.html", string? name = null)
         {
             Entity entity = World.CreateEntity(name);
             World.Set(entity, Transform.Identity with { Position = new Double3(0, 0, z) });
@@ -280,9 +280,9 @@ public sealed class UiPanelTests(GpuFixture gpu) : GpuTest(gpu)
     public void EachPanelHasItsOwnDocumentDataAndScripts()
     {
         using var rig = new Rig(Device);
-        rig.Scripts.Rig.Write("hp.rml", "<rml><head><script>print(\"loaded\", entity == world:lookup('First'))</script></head><body data-model='hud'><div id='v'>{{hp}}</div></body></rml>");
-        Entity first = rig.Panel(document: "res://hp.rml", name: "First");
-        Entity second = rig.Panel(z: -1, document: "res://hp.rml", name: "Second");
+        rig.Scripts.Rig.Write("hp.html", "<!DOCTYPE html><head><script type='text/luau'>print(\"loaded\", entity == world:lookup('First'))</script></head><body data-model='hud'><div id='v'>{{hp}}</div></body>");
+        Entity first = rig.Panel(document: "res://hp.html", name: "First");
+        Entity second = rig.Panel(z: -1, document: "res://hp.html", name: "Second");
         rig.World.Adopt();
         rig.Scripts.Vm.SetGlobal("world", rig.World);
         rig.World.Progress(0f);
@@ -290,8 +290,8 @@ public sealed class UiPanelTests(GpuFixture gpu) : GpuTest(gpu)
         rig.Frame();
         rig.Frame();
 
-        Assert.Equal("5", rig.Panels.DocumentOf(first)!.ById("v")!.InnerRml);
-        Assert.Equal("7", rig.Panels.DocumentOf(second)!.ById("v")!.InnerRml);
+        Assert.Equal("5", rig.Panels.DocumentOf(first)!.ById("v")!.InnerHtml);
+        Assert.Equal("7", rig.Panels.DocumentOf(second)!.ById("v")!.InnerHtml);
         Assert.Equal(["loaded\tfalse", "loaded\ttrue"], Sorted(rig.Scripts.Output));
         Assert.Empty(rig.Scripts.Problems);
     }
@@ -325,8 +325,8 @@ public sealed class UiPanelTests(GpuFixture gpu) : GpuTest(gpu)
     public void WithNoGameRunningADocumentIsShownWithoutItsScripts()
     {
         using var rig = new Rig(Device);
-        rig.Scripts.Rig.Write("scripted.rml", Red.Replace("<head>", "<head><script>print(\"ran\")</script>", StringComparison.Ordinal));
-        rig.Panel(document: "res://scripted.rml");
+        rig.Scripts.Rig.Write("scripted.html", Red.Replace("<head>", "<head><script type='text/luau'>print(\"ran\")</script>", StringComparison.Ordinal));
+        rig.Panel(document: "res://scripted.html");
 
         AssertRed(rig.Middle(update: false));
         Assert.Empty(rig.Scripts.Output);
@@ -340,8 +340,8 @@ public sealed class UiPanelTests(GpuFixture gpu) : GpuTest(gpu)
     public void AModGetsTheElementsOnlyOfADocumentItMayRead()
     {
         using var rig = new Rig(Device, canAccessFile: (owner, path, _) => !owner.IsMod || !path.Contains("secret", StringComparison.Ordinal));
-        rig.Scripts.Rig.Write("secret.rml", Red);
-        Entity theirs = rig.Panel(document: "res://secret.rml", name: "Theirs");
+        rig.Scripts.Rig.Write("secret.html", Red);
+        Entity theirs = rig.Panel(document: "res://secret.html", name: "Theirs");
         Entity open = rig.Panel(z: -1, name: "Open");
         rig.Frame();
         rig.World.Adopt();
@@ -360,23 +360,23 @@ public sealed class UiPanelTests(GpuFixture gpu) : GpuTest(gpu)
     public void AnEventOfOnePanelMayAskForTheDocumentOfANewOne()
     {
         using var rig = new Rig(Device);
-        rig.Scripts.Rig.Write("growing.rml", """
-            <rml><head><style>
+        rig.Scripts.Rig.Write("growing.html", """
+            <!DOCTYPE html><head><style>
             body { width: 100%; height: 100%; }
             #t { width: 10px; height: 10px; transition: width 0.02s linear-in; } #t.on { width: 90px; }
-            </style><script>
+            </style><script type="text/luau">
             print(ui:panel_document(entity) == nil) -- its own, while it loads: there is none yet
             document:listen("transitionend", function()
                 local made = world:create_entity("Made")
                 world:set(made, world:component("Transform"), { Position = Vector3(0, 0, -1), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
-                world:set(made, world:component("UiPanel"), { Document = ui:load_panel("res://panel.rml") })
+                world:set(made, world:component("UiPanel"), { Document = ui:load_panel("res://panel.html") })
                 print(ui:panel_document(made) ~= nil)
             end)
-            </script></head><body><div id="t"></div></body></rml>
+            </script></head><body><div id="t"></div></body>
             """);
         rig.World.Adopt();
         rig.Scripts.Vm.SetGlobal("world", rig.World);
-        Entity first = rig.Panel(document: "res://growing.rml");
+        Entity first = rig.Panel(document: "res://growing.html");
         rig.Frame();
         rig.Panels.DocumentOf(first)!.ById("t")!.ClassName = "on";
         for (int i = 0; i < 8; i++)

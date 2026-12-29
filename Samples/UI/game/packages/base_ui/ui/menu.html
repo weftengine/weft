@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Crate Runner</title>
+  <link rel="stylesheet" href="theme.css">
+  <style>
+    body { display: flex; align-items: center; justify-content: center; background-color: var(--scrim); }
+  </style>
+  <script type="text/luau" src="menu.luau"></script>
+</head>
+<body>
+  <div class="card">
+    <h1>Crate Runner</h1>
+    <p class="muted center">Knock down the pyramid.</p>
+    <button id="start" class="primary" onclick="on_start()">Start</button>
+    <button id="options" onclick="on_options()">Options</button>
+    <button id="quit" onclick="on_quit()">Quit</button>
+  </div>
+</body>
+</html>

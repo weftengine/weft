@@ -565,7 +565,7 @@ public sealed unsafe class HierarchyPanel
 
         if (document is null)
         {
-            Gui.Tooltip("Select a UI document (.rml) in the Assets panel first and the panel shows it.");
+            Gui.Tooltip("Select a UI document (.html) in the Assets panel first and the panel shows it.");
         }
 
         if (IconUi.BeginMenu(icons, IconId.Particles, "Effects"))

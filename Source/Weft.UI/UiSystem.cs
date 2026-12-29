@@ -44,15 +44,15 @@ public enum UiNavigation
 }
 
 /// <summary>
-/// The game's user interface: RmlUi with one context (the screen), its documents, fonts and input, behind the script global <c>ui</c>. Documents are written in RML and RCSS (HTML and CSS as RmlUi
-/// knows them) with scripts of their own in Luau, or built from Luau; both go through <see cref="UiElement"/>s. RmlUi is process-wide, so there is one system at a time.
+/// The game's user interface: RmlUi with one context (the screen), its documents, fonts and input, behind the script global <c>ui</c>. Documents are HTML pages, styled with the CSS that
+/// RmlUi knows, with scripts of their own in Luau, or built from Luau; both go through <see cref="UiElement"/>s. RmlUi is process-wide, so there is one system at a time.
 /// </summary>
 /// <remarks>
 /// Call <see cref="SetSize"/> when the window changes size, <see cref="Update"/> once a frame (it lays out and runs animations and delivers nothing by itself: events are delivered when input is
 /// given), and let the <see cref="UiRenderer"/> draw (it is the render overlay: it asks for the picture when the frame's graph is built). Input comes from <see cref="UiInput"/> or from the
 /// <c>Mouse</c>, <c>Key</c> and <c>Text</c> calls; each says whether the UI used it, so the game can leave it alone. Without a renderer (headless runs, tests) everything but drawing works.
 /// What a document asks to read (its stylesheets, images and fonts) is read through the virtual file system, as <c>res://</c>, <c>mod://</c> and <c>user://</c> paths.
-/// RmlUi has no stylesheet of its own: <c>ui_base.rcss</c> is put under every document (the document's own rules win), with the default font, Inter.
+/// RmlUi has no stylesheet of its own: <c>ui_base.css</c> is put under every document (the document's own rules win), with the default font, Inter.
 /// </remarks>
 [WeftClass]
 public sealed unsafe partial class UiSystem : EngineObject, IDisposable
@@ -177,7 +177,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     [Property]
     public int Height => _height;
 
-    /// <summary>How many pixels a density-independent pixel (<c>dp</c> in RCSS) is: 1 on an ordinary screen, 2 on a high-density one, or what the player's UI scale says.</summary>
+    /// <summary>How many pixels a density-independent pixel (<c>dp</c> in CSS) is: 1 on an ordinary screen, 2 on a high-density one, or what the player's UI scale says.</summary>
     [Property]
     public float Density
     {
@@ -396,7 +396,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
     // ---- Documents ----
 
-    /// <summary>Loads the RML document at <paramref name="path"/> (<c>res://ui/menu.rml</c>). It is not shown until <see cref="UiElement.Show"/>. Null when it cannot be read or parsed (the log says why).</summary>
+    /// <summary>Loads the document at <paramref name="path"/> (<c>res://ui/menu.html</c>), an HTML page. It is not shown until <see cref="UiElement.Show"/>. Null when it cannot be read or parsed (the log says why).</summary>
     [Method]
     public UiElement? LoadDocument(string path)
     {
@@ -409,12 +409,12 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         return Track(document);
     }
 
-    /// <summary>Loads a document from RML text; <paramref name="sourceUrl"/> is what its relative paths (stylesheets, images) are relative to.</summary>
+    /// <summary>Loads a document from HTML text; <paramref name="sourceUrl"/> is what its relative paths (stylesheets, images) are relative to.</summary>
     [Method]
-    public UiElement? LoadDocumentText(string rml, string sourceUrl = "")
+    public UiElement? LoadDocumentText(string html, string sourceUrl = "")
     {
         ulong document;
-        fixed (byte* text = Utf8.ToZeroTerminated(rml))
+        fixed (byte* text = Utf8.ToZeroTerminated(html))
         fixed (byte* url = Utf8.ToZeroTerminated(sourceUrl.Length > 0 ? sourceUrl : "[document from memory]"))
         {
             document = Rml.ContextLoadDocumentText(Context, text, url);
@@ -425,7 +425,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
     /// <summary>An empty document, with a <c>body</c> to put elements in, for a UI built in code.</summary>
     [Method]
-    public UiElement? CreateDocument() => LoadDocumentText("<rml><head><title>document</title></head><body></body></rml>");
+    public UiElement? CreateDocument() => LoadDocumentText("<!DOCTYPE html><title>document</title>");
 
     private UiElement? Track(ulong document)
     {
@@ -502,8 +502,8 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
     private static string? s_baseStyle;
 
-    /// <summary>The engine's base stylesheet (<c>ui_base.rcss</c>), which every document is given under its own rules.</summary>
-    public static string BaseStyle => s_baseStyle ??= ReadResource("Weft.UI.ui_base.rcss") is { } bytes ? Encoding.UTF8.GetString(bytes) : "";
+    /// <summary>The engine's base stylesheet (<c>ui_base.css</c>), which every document is given under its own rules.</summary>
+    public static string BaseStyle => s_baseStyle ??= ReadResource("Weft.UI.ui_base.css") is { } bytes ? Encoding.UTF8.GetString(bytes) : "";
 
     private static byte[]? ReadResource(string name)
     {

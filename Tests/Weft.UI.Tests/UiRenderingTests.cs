@@ -99,7 +99,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     public void ABoxIsDrawnWhereTheLayoutPutsItInItsColor()
     {
         using var rig = new Rig(Device);
-        rig.Files.Show("<rml><body><div style=\"margin-left: 20px; margin-top: 10px; width: 50px; height: 30px; background-color: #ff0000\"></div></body></rml>");
+        rig.Files.Show("<!DOCTYPE html><body><div style=\"margin-left: 20px; margin-top: 10px; width: 50px; height: 30px; background-color: #ff0000\"></div></body>");
 
         byte[] image = rig.Frame();
 
@@ -115,7 +115,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     public void ColorsBlendOverWhatIsBeneathAsPremultipliedAlpha()
     {
         using var rig = new Rig(Device);
-        rig.Files.Show("<rml><body><div style=\"width: 100px; height: 50px; background-color: rgba(255, 0, 0, 128)\"></div></body></rml>");
+        rig.Files.Show("<!DOCTYPE html><body><div style=\"width: 100px; height: 50px; background-color: rgba(255, 0, 0, 128)\"></div></body>");
 
         // Half-transparent red over black is half red; over white it is pink: color * alpha + background * (1 - alpha).
         Near(At(rig.Frame(), 50, 25), 128, 0, 0, 3);
@@ -127,11 +127,11 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     {
         using var rig = new Rig(Device);
         rig.Files.Show("""
-            <rml><body>
+            <!DOCTYPE html><body>
               <div style="width: 40px; height: 40px; overflow: hidden; background-color: #0000ff">
                 <div style="width: 200px; height: 200px; background-color: #00ff00"></div>
               </div>
-            </body></rml>
+            </body>
             """);
 
         byte[] image = rig.Frame();
@@ -147,7 +147,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     public void ACssTransformMovesTheGeometry()
     {
         using var rig = new Rig(Device);
-        rig.Files.Show("<rml><body><div style=\"width: 20px; height: 20px; background-color: #ff0000; transform: translateX(60px)\"></div></body></rml>");
+        rig.Files.Show("<!DOCTYPE html><body><div style=\"width: 20px; height: 20px; background-color: #ff0000; transform: translateX(60px)\"></div></body>");
 
         byte[] image = rig.Frame();
 
@@ -159,7 +159,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     public void ARotatedBoxIsAParallelogramOfTheSameArea()
     {
         using var rig = new Rig(Device);
-        rig.Files.Show("<rml><body><div style=\"margin: 40px 0 0 90px; width: 30px; height: 30px; background-color: #ff0000; transform: rotate(45deg)\"></div></body></rml>");
+        rig.Files.Show("<!DOCTYPE html><body><div style=\"margin: 40px 0 0 90px; width: 30px; height: 30px; background-color: #ff0000; transform: rotate(45deg)\"></div></body>");
 
         byte[] image = rig.Frame();
 
@@ -172,7 +172,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     public void TextIsDrawnWithGlyphsFromTheDefaultFont()
     {
         using var rig = new Rig(Device);
-        rig.Files.Show("<rml><body><div style=\"font-size: 24px; color: #ffffff; margin: 10px\">Hello UI</div></body></rml>");
+        rig.Files.Show("<!DOCTYPE html><body><div style=\"font-size: 24px; color: #ffffff; margin: 10px\">Hello UI</div></body>");
 
         byte[] image = rig.Frame();
 
@@ -194,7 +194,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
             0, 255, 0, 255, 255, 0, 0, 128,
         ];
         rig.Files.Write("pics/two.png", Png.Encode(2, 2, pixels));
-        rig.Files.Show("<rml><head><style>img { width: 100px; height: 100px; image-rendering: pixelated; }</style></head><body><img src=\"res://pics/two.png\"/></body></rml>");
+        rig.Files.Show("<!DOCTYPE html><head><style>img { width: 100px; height: 100px; image-rendering: pixelated; }</style></head><body><img src=\"res://pics/two.png\"/></body>");
 
         byte[] image = rig.Frame();
 
@@ -207,7 +207,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     public void AGeometryIsPackedOnceNoMatterHowOftenItIsDrawnAndReleasedWhenTheDocumentCloses()
     {
         using var rig = new Rig(Device);
-        UiElement document = rig.Files.Show("<rml><body><div id=\"row\"><div style=\"height: 6px; background-color: #ff0000\"></div><div style=\"height: 6px; background-color: #ff0000\"></div><div style=\"height: 6px; background-color: #ff0000\"></div></div></body></rml>");
+        UiElement document = rig.Files.Show("<!DOCTYPE html><body><div id=\"row\"><div style=\"height: 6px; background-color: #ff0000\"></div><div style=\"height: 6px; background-color: #ff0000\"></div><div style=\"height: 6px; background-color: #ff0000\"></div></div></body>");
         rig.Frame();
         int draws = rig.Renderer.LastFrame.Draws;
         Assert.True(draws >= 3);
@@ -230,7 +230,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     public void ChangingTheTreeChangesThePictureOnTheNextFrame()
     {
         using var rig = new Rig(Device);
-        UiElement document = rig.Files.Show("<rml><body><div id=\"box\" style=\"width: 50px; height: 50px; background-color: #ff0000\"></div></body></rml>");
+        UiElement document = rig.Files.Show("<!DOCTYPE html><body><div id=\"box\" style=\"width: 50px; height: 50px; background-color: #ff0000\"></div></body>");
         UiElement box = document.ById("box")!;
         Near(At(rig.Frame(), 25, 25), 255, 0, 0);
 
@@ -256,7 +256,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     public void ResizingTheScreenResizesWhatIsDrawn()
     {
         using var rig = new Rig(Device);
-        rig.Files.Show("<rml><body><div style=\"width: 50%; height: 100%; background-color: #ff0000\"></div></body></rml>");
+        rig.Files.Show("<!DOCTYPE html><body><div style=\"width: 50%; height: 100%; background-color: #ff0000\"></div></body>");
         byte[] image = rig.Frame();
         Near(At(image, 99, 50), 255, 0, 0);
         Near(At(image, 101, 50), 0, 0, 0);
@@ -275,10 +275,10 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     {
         using var rig = new Rig(Device);
         UiElement document = rig.Files.Show("""
-            <rml><head><style>
+            <!DOCTYPE html><head><style>
               body { --accent: #ff0000; }
               .a { width: 40px; height: 40px; background-color: var(--accent); }
-            </style></head><body><div class="a"></div><div id="inner"><div class="a"></div></div></body></rml>
+            </style></head><body><div class="a"></div><div id="inner"><div class="a"></div></div></body>
             """);
         Near(At(rig.Frame(), 20, 20), 255, 0, 0);
 
@@ -303,11 +303,11 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     {
         using var rig = new Rig(Device);
         rig.Files.Show("""
-            <rml><body>
+            <!DOCTYPE html><body>
               <div style="width: 80px; height: 80px; overflow: hidden; border-radius: 40px; background-color: #0000ff">
                 <div style="width: 200px; height: 200px; background-color: #00ff00"></div>
               </div>
-            </body></rml>
+            </body>
             """);
 
         byte[] image = rig.Frame();
@@ -326,12 +326,12 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         // Two overlapping boxes at half opacity as a group: where they overlap, the one on top hides the other. (The opacity property is baked into each element's colors by RmlUi, which would show the
         // red through the green: only the filter makes a group.)
         rig.Files.Show("""
-            <rml><body>
+            <!DOCTYPE html><body>
               <div style="filter: opacity(0.5); width: 100px; height: 60px">
                 <div style="width: 60px; height: 60px; background-color: #ff0000"></div>
                 <div style="margin-top: -60px; margin-left: 30px; width: 60px; height: 60px; background-color: #00ff00"></div>
               </div>
-            </body></rml>
+            </body>
             """);
 
         byte[] image = rig.Frame();
@@ -347,7 +347,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     public void ABlurFilterSpreadsAnEdge()
     {
         using var rig = new Rig(Device);
-        rig.Files.Show("<rml><body><div style=\"margin: 20px 0 0 50px; width: 100px; height: 60px; background-color: #ffffff; filter: blur(6px)\"></div></body></rml>");
+        rig.Files.Show("<!DOCTYPE html><body><div style=\"margin: 20px 0 0 50px; width: 100px; height: 60px; background-color: #ffffff; filter: blur(6px)\"></div></body>");
 
         byte[] image = rig.Frame();
 
@@ -362,7 +362,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     public void AGrayscaleFilterRemovesTheColor()
     {
         using var rig = new Rig(Device);
-        rig.Files.Show("<rml><body><div style=\"width: 60px; height: 60px; background-color: #ff0000; filter: grayscale(1)\"></div></body></rml>");
+        rig.Files.Show("<!DOCTYPE html><body><div style=\"width: 60px; height: 60px; background-color: #ff0000; filter: grayscale(1)\"></div></body>");
 
         (byte R, byte G, byte B, byte A) p = At(rig.Frame(), 30, 30);
 
@@ -375,7 +375,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     {
         using var rig = new Rig(Device);
         rig.Files.Show("""
-            <rml><head><style>div { width: 100px; height: 40px; decorator: linear-gradient(to right, #ff0000, #0000ff); }</style></head><body><div></div></body></rml>
+            <!DOCTYPE html><head><style>div { width: 100px; height: 40px; decorator: linear-gradient(to right, #ff0000, #0000ff); }</style></head><body><div></div></body>
             """);
 
         byte[] image = rig.Frame();
@@ -391,7 +391,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     public void ABoxShadowIsDrawnBehindTheBox()
     {
         using var rig = new Rig(Device);
-        rig.Files.Show("<rml><body><div style=\"margin: 20px; width: 60px; height: 40px; background-color: #ff0000; box-shadow: #00ff00 30px 0px 0px 0px\"></div></body></rml>");
+        rig.Files.Show("<!DOCTYPE html><body><div style=\"margin: 20px; width: 60px; height: 40px; background-color: #ff0000; box-shadow: #00ff00 30px 0px 0px 0px\"></div></body>");
 
         byte[] image = rig.Frame();
 
@@ -403,7 +403,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     public void AMaskImageMultipliesByItsAlpha()
     {
         using var rig = new Rig(Device);
-        rig.Files.Show("<rml><body><div style=\"width: 100px; height: 40px; background-color: #ffffff; mask-image: linear-gradient(to right, transparent, white)\"></div></body></rml>");
+        rig.Files.Show("<!DOCTYPE html><body><div style=\"width: 100px; height: 40px; background-color: #ffffff; mask-image: linear-gradient(to right, transparent, white)\"></div></body>");
 
         byte[] image = rig.Frame();
 
@@ -416,7 +416,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     public void ADropShadowFilterDrawsTheShadowBesideTheBox()
     {
         using var rig = new Rig(Device);
-        rig.Files.Show("<rml><body><div style=\"margin: 20px; width: 40px; height: 40px; background-color: #ff0000; filter: drop-shadow(#00ff00 40px 0px 0px)\"></div></body></rml>");
+        rig.Files.Show("<!DOCTYPE html><body><div style=\"margin: 20px; width: 40px; height: 40px; background-color: #ff0000; filter: drop-shadow(#00ff00 40px 0px 0px)\"></div></body>");
 
         byte[] image = rig.Frame();
 
@@ -433,8 +433,8 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         {
             files.Write("red.png", Png.Encode(2, 2, red));
             files.Show("""
-                <rml><head><style>img { width: 100px; height: 60px; } p { position: absolute; left: 110px; top: 0px; font-size: 30px; color: #00ff00; }</style></head>
-                <body><img src="res://red.png"/><p>MMM</p></body></rml>
+                <!DOCTYPE html><head><style>img { width: 100px; height: 60px; } p { position: absolute; left: 110px; top: 0px; font-size: 30px; color: #00ff00; }</style></head>
+                <body><img src="res://red.png"/><p>MMM</p></body>
                 """);
         });
 

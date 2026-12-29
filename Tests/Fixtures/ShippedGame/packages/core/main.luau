@@ -3,7 +3,7 @@
 local state = { clicks = 0 }
 local model = ui:open_data_model("fixture", state) -- before the document that uses it loads
 
-local document = ui:load_document("mod://core/ui/fixture.rml")
+local document = ui:load_document("mod://core/ui/fixture.html")
 assert(document, "the fixture's document loads")
 document:show()
 

@@ -1,9 +1,9 @@
 # User interface
 
-Weft's game UI uses **RmlUi** (RML markup and RCSS stylesheets) exposed through the Luau global `ui`. Both the base game and mods build screens, HUDs, and widgets using documents with embedded [Luau scripts](#scripts-in-documents) and [data models](#data-models). Documents can also stand [in the world](in-the-world.md). (For developer overlays and editor tools, see [Dev tools](../running/devtools.md).)
+Weft's game UI is made of **HTML pages** styled with CSS and scripted in **Luau**, drawn by **RmlUi** and exposed through the Luau global `ui`. Both the base game and mods build screens, HUDs, and widgets using documents with embedded [Luau scripts](#scripts-in-documents) and [data models](#data-models). Documents can also stand [in the world](in-the-world.md). (For developer overlays and editor tools, see [Dev tools](../running/devtools.md).)
 
 ```lua
-local doc = ui:load_document("res://ui/menu.rml")    -- or ui:load_document_text(rml) / ui:create_document()
+local doc = ui:load_document("res://ui/menu.html")   -- or ui:load_document_text(html) / ui:create_document()
 doc:show()
 doc:by_id("start"):listen("click", function(event)
 	print("clicked", event.target.id, event:get_number("mouse_x"))
@@ -17,14 +17,14 @@ doc:append(toast)
 
 ## Documents and built-in defaults
 
-Every document automatically receives a base stylesheet (`box-sizing: border-box`, block defaults, form controls, scrollbars, full-screen `body`, and the built-in **Inter** font in regular/bold/italic) layered beneath your own RCSS rules. Paths in `<link>` and `src` resolve through the virtual file system (`res://`, `mod://<id>/`, `user://`, or relative to the document).
+Every document automatically receives a base stylesheet (`box-sizing: border-box`, block defaults, form controls, scrollbars, full-screen `body`, and the built-in **Inter** font in regular/bold/italic) layered beneath your own CSS rules. Paths in `<link>` and `src` resolve through the virtual file system (`res://`, `mod://<id>/`, `user://`, or relative to the document).
 
 ```html
-<!-- menu.rml -->
-<rml>
+<!DOCTYPE html>
+<html>
 <head>
-  <link type="text/rcss" href="theme.rcss"/>
-  <script src="menu.luau"/>
+  <link rel="stylesheet" href="theme.css">
+  <script type="text/luau" src="menu.luau"></script>
 </head>
 <body>
   <div class="card">
@@ -34,12 +34,12 @@ Every document automatically receives a base stylesheet (`box-sizing: border-box
     <button id="quit" onclick="on_quit()">Quit</button>
   </div>
 </body>
-</rml>
+</html>
 ```
 
 ![A dark card in the middle of the screen with the title Crate Runner, the line Knock down the pyramid and three buttons, Start in blue, Options and Quit](../../assets/screenshots/ui/menu.png){ width="720" }
 
-*Main menu document centered with flexbox and styled via a shared `theme.rcss`.*
+*Main menu document centered with flexbox and styled via a shared `theme.css`.*
 
 ![A card titled Options with a Theme button showing dark, a Volume row at 80 percent with minus and plus buttons around a blue bar, and a Back button](../../assets/screenshots/ui/options.png){ width="720" }
 
@@ -54,6 +54,19 @@ Every document automatically receives a base stylesheet (`box-sizing: border-box
 - **Parts of a control:** The elements that a control or a scrollbar is made of (the arrow of a select, the bar of a slider) can be styled and be the target of an event, but scripts cannot move, fill or remove them.
 - **Hot reload:** Reloading a script module automatically closes documents and removes listeners created while that module loaded.
 - **Inspector:** Set `ui.debugger = true` to toggle RmlUi's live element and style inspector over the viewport.
+
+## HTML pages
+
+A document is read as a browser reads HTML: tags may be left open, names are not case-sensitive, attributes need no quotes, and a `<p>` closes the one before it. What a script puts in a page with `inner_html` is read the same way, and what `inner_html` gives back is HTML.
+
+Every document is read this way. What differs from a browser:
+
+- **Styles** are the part of CSS that RmlUi knows, not all of it: `border: 1px #888` takes no style word, and there is no grid. The log names a property that is not understood.
+- **Scripts** are Luau: `<script type="text/luau">`. A `<script>` of another type, or of none (which means JavaScript), is not run, and the log says so.
+- **Not read:** `<svg>`, `<math>` and `<template>`, and a `<link>` that is not a style sheet.
+- **A slash does not close a tag:** `<div/>` is an open `<div>`, as in a browser. Write `<div></div>`.
+- **In `{{ }}`**, put spaces around `<`, or the parser takes it for the start of a tag.
+- **Limits**, so that a mod cannot use up the machine: 1 MiB a page, 256 elements nested, 512 attributes on a tag. A page over them is not loaded, and the log says why.
 
 ## Menus: gamepad and keyboard
 
@@ -78,7 +91,7 @@ HUD documents shown with `doc:show()` stay untouched by arrow keys and gamepads.
 ### `cancel` and `page` events
 
 ```lua
-local pause = ui:load_document("res://ui/pause.rml")
+local pause = ui:load_document("res://ui/pause.html")
 pause:listen("cancel", function()
 	pause:hide()
 end)
@@ -98,7 +111,7 @@ end)
 
 - Add `autofocus` to the control that should start focused when the menu opens.
 - Override where arrows move with `nav-up`, `nav-down`, `nav-left`, `nav-right` (for example `nav-right: "#apply";`, `nav-down: none;`, or `nav: auto;`).
-- Restyle the default blue focus ring (`box-shadow: 0 0 0 2px #3b82f6;`) in your RCSS with `body:modal button:focus-visible` (and `a`, `input`, `select`, `textarea`) to match its specificity.
+- Restyle the default blue focus ring (`box-shadow: 0 0 0 2px #3b82f6;`) in your CSS with `body:modal button:focus-visible` (and `a`, `input`, `select`, `textarea`) to match its specificity.
 
 ## Fonts
 
@@ -131,28 +144,27 @@ Attach listeners with `local id = element:listen(type, handler, capture?)` and r
 
 ## Scripts in documents
 
-Documents support inline `<script>`, `<script src="...">`, and `on*` attributes in **Luau** (there is no Lua 5.x runtime):
+Documents support inline `<script type="text/luau">`, `<script type="text/luau" src="...">`, and `on*` attributes in **Luau** (there is no Lua 5.x runtime):
 
 ```html
-<rml>
+<!DOCTYPE html>
 <head>
-  <script>
+  <script type="text/luau">
     clicks = 0
     function bump(element, event)
       clicks += 1
-      element.inner_rml = "Clicked " .. clicks
+      element.inner_html = "Clicked " .. clicks
     end
   </script>
 </head>
 <body>
   <button onclick="bump(element, event)">Click</button>
 </body>
-</rml>
 ```
 
-- **Execution timing:** `<script>` blocks run in `<head>` before `<body>` is parsed—define functions and open data models there, and use `document:listen("load", ...)` for post-load DOM work.
+- **Execution timing:** As in a browser, a script in the `<head>` runs before the body is there: define functions and open the data models the page uses there. A script in the body, and one in the head with `src` and `defer`, runs once the whole page is built, before its `load` event, so `document:by_id` finds everything. A `<script>` put in with `inner_html` is not run.
 - **Scope:** Each document has isolated globals (`document` is the root `UiElement`). Inline `on*` attributes receive `element` (`event.current`) and `event`. Share state across documents via `require`.
-- **Mod sandboxing:** Code and files belong to whoever wrote the markup, not to the document it is in. `<script>` and `on*` handlers run under the memory/time budget and VFS permissions of the script that loaded the document or, for markup that another script put in with `inner_rml` or `set_attribute`, of that script, also when the UI makes the elements later (`data-for`, `data-rml`). A mod that injects a panel into a HUD cannot reach the HUD document's globals. If the element and the data model it is bound to are of different packages, the mod's rights apply; between two mods nothing runs. Documents, stylesheets, templates, images and fonts are refused, with an error in the log, when the script they are for may not read them.
+- **Mod sandboxing:** Code and files belong to whoever wrote the markup, not to the document it is in. `<script>` and `on*` handlers run under the memory/time budget and VFS permissions of the script that loaded the document or, for markup that another script put in with `inner_html` or `set_attribute`, of that script, also when the UI makes the elements later (`data-for`, `data-html`). A mod that injects a panel into a HUD cannot reach the HUD document's globals. If the element and the data model it is bound to are of different packages, the mod's rights apply; between two mods nothing runs. Documents, stylesheets, images and fonts are refused, with an error in the log, when the script they are for may not read them.
 
 ## Data models
 
@@ -192,21 +204,21 @@ Weft keeps RmlUi's model using snake_case names:
 
 | Operation | Weft Luau API |
 | --- | --- |
-| Load / create document | `ui:load_document(path)`, `ui:load_document_text(rml, url?)`, `ui:create_document()` |
+| Load / create document | `ui:load_document(path)`, `ui:load_document_text(html, url?)`, `ui:create_document()` |
 | Show / hide / close | `doc:show()`, `doc:show_modal()`, `doc:hide()`, `doc:close()` |
 | Menu navigation | `ui.wants_navigation`, `cancel` and `page` (`direction`) events, `autofocus`, `nav-up` / `nav-down` / `nav-left` / `nav-right`, `:focus-visible` |
 | Query & tree edits | `doc:by_id(id)`, `el:append(child)`, `el:insert_before(child, ref)`, `el:remove(child)` |
-| Properties & styles | `el.id`, `el.class_name`, `el.inner_rml`, `el:set_attribute(k, v)`, `el:get_attribute(k)`, `el:set_property(k, v)` |
+| Properties & styles | `el.id`, `el.class_name`, `el.inner_html`, `el:set_attribute(k, v)`, `el:get_attribute(k)`, `el:set_property(k, v)` |
 | Events | `el:listen(type, fn, capture?)`, `ui:unlisten(id)`, `event:stop_propagation()`, `event:get_number(k)` |
 | Data models | `ui:open_data_model(name, tbl)`, `model:set(k, v)`, `model:dirty(k?)`, `model:close()` |
 
-## RCSS effects and animations
+## Effects and animations
 
 Supported visual effects: `border-radius` (including `overflow: hidden` rounded clip masks), `box-shadow`, `mask-image`, `transform`, `decorator: linear-gradient() / radial-gradient() / conic-gradient()` (and `repeating-*`), and `filter: opacity() blur() drop-shadow() brightness() contrast() grayscale() hue-rotate() invert() saturate() sepia()`.
 
-![Twelve swatches on a dark background, each captioned with the RCSS that draws it: rounded corners, a box shadow, linear, radial and conic gradients, a blurred gradient, a drop shadow, a gray gradient, a hue-rotated one, an inverted one, a rotated rectangle and a fading mask](../../assets/screenshots/ui/rcss-effects.png){ width="720" }
+![Twelve swatches on a dark background, each captioned with the style that draws it: rounded corners, a box shadow, linear, radial and conic gradients, a blurred gradient, a drop shadow, a gray gradient, a hue-rotated one, an inverted one, a rotated rectangle and a fading mask](../../assets/screenshots/ui/rcss-effects.png){ width="720" }
 
-*Supported RCSS effects rendered by the UI pass.*
+*Supported effects rendered by the UI pass.*
 
 - **Grouped opacity:** Plain `opacity` multiplies per-element alpha (overlapping children show through each other); use `filter: opacity()` to composite a subtree as one group.
 - **Animations & transitions:** Driven by UI frame updates (capped at 0.1 s per step) using RmlUi easing names (`linear-in`, `quadratic-out`, `cubic-in-out`).

@@ -13,7 +13,7 @@ var view = new RenderWorld(world, models) { Panels = panels };
 
 ## Documents and pictures
 
-- Each entity has an RmlUi context of its own, so a data model named in RML can hold different values on each.
+- Each entity has an RmlUi context of its own, so a data model named in the document can hold different values on each.
 - The picture is an RGBA8 image with mip levels, premultiplied sRGB. `UiRenderer` compares the draw operations RmlUi gives with those of the last picture and redraws only when they differ, so a still panel costs one quad.
 - RmlUi draws into a flat transient image, which is copied into level 0 and halved into each further level.
 - `ui:load_panel` gives a path a number for `UiPanel.Document`; scenes save the path (asset type `uidocument`).

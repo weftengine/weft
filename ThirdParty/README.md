@@ -203,11 +203,20 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
   (SIL OFL 1.1, `Source/Debugger/LICENSE.txt`).
 - Vendored, unchanged, at upstream's paths: `Include/RmlUi/` (`Config`, `Core`, `Debugger`, `Core.h`, `Debugger.h`) and `Source/Core` (with `Elements`, `FontEngineDefault`, `Layout`) and `Source/Debugger`, without their CMake files.
   Not vendored: the Lua, SVG and Lottie plugins (scripting is Luau, through our own bridge), the backends (we write the render, system and file interfaces), the samples, the tests, `Dependencies`.
-  No patches. (The old engine had patched RmlUi's Lua plugin; the plugin is not used.)
-- Built: `./build.sh native` (`Native/rmlui/CMakeLists.txt`) as one shared library, `rmlui`, with `RMLUI_STATIC_LIB` (RmlUi's own API is not exported), `RMLUI_FONT_ENGINE_FREETYPE` and `RMLUI_VERSION="6.3"`, linked to our
+  Our changes are patches to a copy of the sources (`Native/rmlui/patches/`).
+- Built: `./build.sh native` (`Native/rmlui/CMakeLists.txt`) as one shared library, `rmlui`, with `RMLUI_STATIC_LIB` (RmlUi's own API is not exported), `RMLUI_FONT_ENGINE_FREETYPE` and `RMLUI_VERSION="6.3"`, with [lexbor](#lexbor) and our reader of HTML pages (`Native/rmlui/weft_html.cpp`), linked to our
   [freetype](#freetype) (it sits next to it: the rpath is `$ORIGIN` / `@loader_path`). Our C API over it, `Native/rmlui/weft_rmlui.{h,cpp}`, is part of the library and its only export.
 - Bound by: `Tools/Weft.Build/Bindings/Configs/rmlui.json` into `Source/Weft.Native.RmlUi` (class `Rml`), generated from `weft_rmlui.h`.
 - Updating: replace the three folders from the new tag's tarball, `./build.sh native`, and read the new `RenderInterface.h`, `SystemInterface.h` and `FileInterface.h` for functions the C API does not forward (`ArHost`).
+
+## lexbor
+
+- Upstream: https://github.com/lexbor/lexbor
+- Version: 3.0.1 (`v3.0.1`; tarball `v3.0.1.tar.gz` sha256 08ce3d18efdd09b8b3488779b97509f83cc181e09a5a4cd8162ac08d77266600)
+- License: Apache-2.0 (`lexbor/LICENSE`, `lexbor/NOTICE`); `core/dtoa.c`, `strtod.c` and `diyfp.c` are NGINX's, BSD-2-Clause (their headers, and `Legal/THIRD_PARTY_NOTICES.md`).
+- Vendored: `source/lexbor/{core,dom,html,ns,tag,ports}`, unchanged: the HTML parser and its tree. Not the CSS, selector, encoding and URL parts.
+- Built: `./build.sh native` (`Native/rmlui/CMakeLists.txt`), into the `rmlui` library (`LEXBOR_STATIC`: its own API is not exported).
+- Updating: replace those folders from the new tag, `./build.sh native`, and run `Tests/Weft.UI.Tests`.
 
 ## vulkan
 

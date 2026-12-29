@@ -166,10 +166,10 @@ public sealed unsafe class RmlUiSmokeTests : IDisposable
         }
     }
 
-    private static ulong Load(ArContext* context, string rml)
+    private static ulong Load(ArContext* context, string html)
     {
-        fixed (byte* text = Utf8.ToZeroTerminated(rml))
-        fixed (byte* url = Utf8.ToZeroTerminated("test.rml"))
+        fixed (byte* text = Utf8.ToZeroTerminated(html))
+        fixed (byte* url = Utf8.ToZeroTerminated("test.html"))
         {
             return Rml.ContextLoadDocumentText(context, text, url);
         }
@@ -237,7 +237,7 @@ public sealed unsafe class RmlUiSmokeTests : IDisposable
     }
 
     private const string Page = """
-        <rml>
+        <!DOCTYPE html>
         <head>
           <style>
             /* RmlUi has no built-in stylesheet: without this a div is inline and takes no width or height. */
@@ -253,7 +253,6 @@ public sealed unsafe class RmlUiSmokeTests : IDisposable
           </div>
           <div id="second" data-x="7"></div>
         </body>
-        </rml>
         """;
 
     // ---- Tests ----
@@ -401,7 +400,7 @@ public sealed unsafe class RmlUiSmokeTests : IDisposable
     }
 
     [Fact]
-    public void AttributesIdsClassesInnerRmlAndPseudoClassesRoundTrip()
+    public void AttributesIdsClassesInnerHtmlAndPseudoClassesRoundTrip()
     {
         ArContext* context = Context();
         ulong document = Load(context, Page);
@@ -419,9 +418,9 @@ public sealed unsafe class RmlUiSmokeTests : IDisposable
         Assert.NotEqual(0ul, ById(document, "renamed"));
         Assert.Equal(0ul, ById(document, "second"));
 
-        Assert.True(Rml.ElementSetInnerRml(second, (byte*)Utf8Of("<b id=\"bold\">hi</b> there")));
+        Assert.True(Rml.ElementSetInnerHtml(second, (byte*)Utf8Of("<b id=\"bold\">hi</b> there")));
         Assert.NotEqual(0ul, ById(document, "bold"));
-        Assert.Contains("hi", Read((p, c) => Rml.ElementGetInnerRml(second, (byte*)p, c)));
+        Assert.Contains("hi", Read((p, c) => Rml.ElementGetInnerHtml(second, (byte*)p, c)));
 
         Assert.False(Rml.ElementIsPseudoClassSet(second, (byte*)Utf8Of("checked")));
         Assert.True(Rml.ElementSetPseudoClass(second, (byte*)Utf8Of("checked"), true));
@@ -468,7 +467,7 @@ public sealed unsafe class RmlUiSmokeTests : IDisposable
     public void ATextRunNeedsAFontAndMakesATextureForItsGlyphs()
     {
         ArContext* context = Context();
-        const string Rml2 = "<rml><head><style>body { font-family: Proggy; font-size: 16px; color: white; }</style></head><body><p id=\"t\">Hello</p></body></rml>";
+        const string Rml2 = "<!DOCTYPE html><head><style>body { font-family: Proggy; font-size: 16px; color: white; }</style></head><body><p id=\"t\">Hello</p></body>";
 
         ulong before = Load(context, Rml2);
         Rml.DocumentShow(before);
@@ -618,12 +617,12 @@ public sealed unsafe class RmlUiSmokeTests : IDisposable
     [Fact]
     public void DocumentsAndTheirStylesheetsAreReadThroughTheHostsFiles()
     {
-        _state.Files["ui/menu.rml"] = Encoding.UTF8.GetBytes("<rml><head><link type=\"text/rcss\" href=\"menu.rcss\"/></head><body><div id=\"b\"></div></body></rml>");
-        _state.Files["ui/menu.rcss"] = Encoding.UTF8.GetBytes("div { display: block; } #b { width: 77px; height: 11px; }");
+        _state.Files["ui/menu.html"] = Encoding.UTF8.GetBytes("<!DOCTYPE html><head><link rel=\"stylesheet\" href=\"menu.css\"></head><body><div id=\"b\"></div></body>");
+        _state.Files["ui/menu.css"] = Encoding.UTF8.GetBytes("div { display: block; } #b { width: 77px; height: 11px; }");
         ArContext* context = Context();
 
         ulong document;
-        fixed (byte* path = Utf8.ToZeroTerminated("ui/menu.rml"))
+        fixed (byte* path = Utf8.ToZeroTerminated("ui/menu.html"))
         {
             document = Rml.ContextLoadDocument(context, path);
         }
@@ -631,11 +630,11 @@ public sealed unsafe class RmlUiSmokeTests : IDisposable
         Assert.NotEqual(0ul, document);
         Rml.DocumentShow(document);
         Rml.ContextUpdate(context);
-        Assert.Contains("ui/menu.rml", _state.FilesRead);
-        Assert.Contains("ui/menu.rcss", _state.FilesRead); // resolved against the document's own path
+        Assert.Contains("ui/menu.html", _state.FilesRead);
+        Assert.Contains("ui/menu.css", _state.FilesRead); // resolved against the document's own path
         Assert.Equal(77f, Rect(ById(document, "b")).Width);
 
-        fixed (byte* missing = Utf8.ToZeroTerminated("ui/none.rml"))
+        fixed (byte* missing = Utf8.ToZeroTerminated("ui/none.html"))
         {
             Assert.Equal(0ul, Rml.ContextLoadDocument(context, missing));
         }
@@ -645,7 +644,7 @@ public sealed unsafe class RmlUiSmokeTests : IDisposable
     public void ImagesAreLoadedByTheHostAndTheClipboardAndLogGoThroughIt()
     {
         ArContext* context = Context();
-        ulong document = Load(context, "<rml><head><style>body{width:400dp;height:300dp;} img{display:block;}</style></head><body><img id=\"i\" src=\"pics/a.png\"/></body></rml>");
+        ulong document = Load(context, "<!DOCTYPE html><head><style>body{width:400dp;height:300dp;} img{display:block;}</style></head><body><img id=\"i\" src=\"pics/a.png\"/></body>");
         Rml.DocumentShow(document);
         Rml.ContextUpdate(context);
         Rml.ContextRender(context);
@@ -654,7 +653,7 @@ public sealed unsafe class RmlUiSmokeTests : IDisposable
         Assert.Equal(32f, image.Width); // the size the host gave
         Assert.Equal(16f, image.Height);
 
-        Load(context, "<rml><body><div></rml>"); // not well formed: logged, not thrown
+        Load(context, "<!DOCTYPE html><body><script>alert(1)</script></body>"); // not Luau: logged, not thrown
         Assert.Contains(_state.Log, l => l.StartsWith("Warning", StringComparison.Ordinal) || l.StartsWith("Error", StringComparison.Ordinal));
     }
 
@@ -662,7 +661,7 @@ public sealed unsafe class RmlUiSmokeTests : IDisposable
     public void TheKeyboardReachesAFocusedTextFieldAsTypedTextAndKeys()
     {
         ArContext* context = Context();
-        ulong document = Load(context, "<rml><head><style>body{width:400dp;height:300dp;} input{display:block;width:200px;height:20px;}</style></head><body><input id=\"f\" type=\"text\"/></body></rml>");
+        ulong document = Load(context, "<!DOCTYPE html><head><style>body{width:400dp;height:300dp;} input{display:block;width:200px;height:20px;}</style></head><body><input id=\"f\" type=\"text\"/></body>");
         Rml.DocumentShow(document);
         Rml.ContextUpdate(context);
         ulong field = ById(document, "f");
@@ -707,7 +706,7 @@ public sealed unsafe class RmlUiSmokeTests : IDisposable
     public void ContextsCanBeResizedAndDestroyedAndShutdownClosesWhatIsLeft()
     {
         ArContext* context = Context(200, 100);
-        ulong document = Load(context, "<rml><head><style>body{width:100%;height:100%;}</style></head><body></body></rml>");
+        ulong document = Load(context, "<!DOCTYPE html><head><style>body{width:100%;height:100%;}</style></head><body></body>");
         Rml.DocumentShow(document);
         Rml.ContextUpdate(context);
         Assert.Equal(200f, Rect(document).Width);
@@ -729,7 +728,7 @@ public sealed unsafe class RmlUiSmokeTests : IDisposable
             Assert.True(Rml.SetBaseStyle(css));
         }
 
-        ulong document = Load(context, "<rml><head><style>.own { height: 7px; }</style></head><body><div id=\"a\"></div><div id=\"b\" class=\"own\"></div></body></rml>");
+        ulong document = Load(context, "<!DOCTYPE html><head><style>.own { height: 7px; }</style></head><body><div id=\"a\"></div><div id=\"b\" class=\"own\"></div></body>");
         Rml.DocumentShow(document);
         Rml.ContextUpdate(context);
         Assert.Equal(20f, Rect(ById(document, "a")).Height); // the base style made a block of it

@@ -73,7 +73,7 @@ public sealed class FontFamilyScriptTests : IDisposable
         string game = Game("""
             local byPath = ui:load_font_family("mod://core/fonts/core.wfnt")
             local ok, err = pcall(function() return ui:load_font_family("mod://core/fonts/gone.wfnt") end)
-            local doc = ui:load_document_text("<rml><body><span id='t' style='font-family: Core Sans; font-size: 20px'>Hello, world</span></body></rml>")
+            local doc = ui:load_document_text("<!DOCTYPE html><body><span id='t' style='font-family: Core Sans; font-size: 20px'>Hello, world</span></body>")
             doc:show()
             ui:update(0.016)
             fs.write_text("user://report.txt", string.format("%s|%s|%s", byPath, tostring(ok), tostring(doc:by_id("t"):rect() ~= nil)))

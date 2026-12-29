@@ -17,7 +17,7 @@
   <ItemGroup>
     <!-- The default font and the base stylesheet travel inside the assembly, so a shipped game needs no files for them. -->
     <EmbeddedResource Include="Fonts/*.ttf" LogicalName="Weft.UI.Fonts.%(Filename)%(Extension)" />
-    <EmbeddedResource Include="ui_base.rcss" LogicalName="Weft.UI.ui_base.rcss" />
+    <EmbeddedResource Include="ui_base.css" LogicalName="Weft.UI.ui_base.css" />
   </ItemGroup>
   <ItemGroup>
     <!-- Compiled at run time like the renderer's shaders, and shipped next to the program in the same Shaders folder. -->

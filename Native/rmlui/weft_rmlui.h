@@ -472,10 +472,10 @@ WEFT_RMLUI_API bool ar_initialize(const ArHost* host);
 WEFT_RMLUI_API void ar_shutdown(void);
 
 /**
- * The stylesheet (RCSS text) that goes under the rules of every document loaded afterwards with ar_context_load_document*: RmlUi has no user-agent stylesheet, so a host gives it one. A document's own rules win.
+ * The stylesheet (CSS text) that goes under the rules of every document loaded afterwards with ar_context_load_document*: RmlUi has no user-agent stylesheet, so a host gives it one. A document's own rules win.
  * NULL or empty removes it. False if the text does not parse.
  */
-WEFT_RMLUI_API bool ar_set_base_style(const char* rcss);
+WEFT_RMLUI_API bool ar_set_base_style(const char* css);
 
 /** RmlUi's version as text, for logs. */
 WEFT_RMLUI_API const char* ar_version(void);
@@ -506,8 +506,8 @@ WEFT_RMLUI_API bool ar_context_render(ArContext* context);
 /** Gives back every texture and geometry the host made (ArHost releaseTexture, releaseGeometry); what is still shown is asked for again when it is drawn. For a host that draws with something else from now on. */
 WEFT_RMLUI_API void ar_release_drawn(void);
 
-/** Loads a document from RML text; `sourceUrl` is what relative paths in it resolve against. 0 on failure (the log says why). */
-WEFT_RMLUI_API ArElement ar_context_load_document_text(ArContext* context, const char* rml, const char* sourceUrl);
+/** Loads a document from HTML text; `sourceUrl` is what relative paths in it resolve against. 0 on failure (the log says why). */
+WEFT_RMLUI_API ArElement ar_context_load_document_text(ArContext* context, const char* html, const char* sourceUrl);
 
 /** Loads a document from a file, read through ArHost.read_file. */
 WEFT_RMLUI_API ArElement ar_context_load_document(ArContext* context, const char* path);
@@ -528,9 +528,9 @@ WEFT_RMLUI_API void ar_document_hide(ArElement document);
 WEFT_RMLUI_API void ar_document_show_modal(ArElement document, bool focus_visible);
 
 /**
- * Adds the style rules in `rcss` to the document's: on top of what it has (they win where specificity ties), or with `underneath` below it (a base stylesheet that the document's own rules override).
+ * Adds the style rules in `css` to the document's: on top of what it has (they win where specificity ties), or with `underneath` below it (a base stylesheet that the document's own rules override).
  */
-WEFT_RMLUI_API bool ar_document_add_style(ArElement document, const char* rcss, bool underneath);
+WEFT_RMLUI_API bool ar_document_add_style(ArElement document, const char* css, bool underneath);
 
 /** The document an element belongs to (a document is its own), or 0. */
 WEFT_RMLUI_API ArElement ar_element_document(ArElement element);
@@ -608,12 +608,12 @@ WEFT_RMLUI_API bool ar_element_set_attribute(ArElement element, const char* name
 WEFT_RMLUI_API bool ar_element_remove_attribute(ArElement element, const char* name);
 WEFT_RMLUI_API bool ar_element_has_attribute(ArElement element, const char* name);
 
-/** Sets an inline style property (as RCSS: "width", "100px"); false if the name or value is not valid. */
+/** Sets an inline style property (as CSS: "width", "100px"); false if the name or value is not valid. */
 WEFT_RMLUI_API bool ar_element_set_property(ArElement element, const char* name, const char* value);
 WEFT_RMLUI_API bool ar_element_remove_property(ArElement element, const char* name);
 
-WEFT_RMLUI_API int32_t ar_element_get_inner_rml(ArElement element, char* buffer, int32_t capacity);
-WEFT_RMLUI_API bool ar_element_set_inner_rml(ArElement element, const char* rml);
+WEFT_RMLUI_API int32_t ar_element_get_inner_html(ArElement element, char* buffer, int32_t capacity);
+WEFT_RMLUI_API bool ar_element_set_inner_html(ArElement element, const char* html);
 
 /** The text of a text node (the result of ar_document_create_text); false (or -1) for any other element. */
 WEFT_RMLUI_API bool ar_text_set(ArElement text, const char* value);

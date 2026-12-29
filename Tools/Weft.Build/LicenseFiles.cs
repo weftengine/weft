@@ -29,6 +29,7 @@ public static class LicenseFiles
         Library("implot", "LICENSE"),
         Library("jolt", "LICENSE"),
         Library("ktx", "LICENSE.md", "LICENSES", "external/dfdutils/LICENSE.adoc"),
+        Library("lexbor", "LICENSE", "NOTICE"),
         Library("luau", "LICENSE.txt", "lua_LICENSE.txt"),
         Library("meshoptimizer", "LICENSE.md"),
         Library("openal-soft", "COPYING", "LICENSE-pffft"),

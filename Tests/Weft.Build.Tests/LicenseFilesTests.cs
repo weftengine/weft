@@ -40,7 +40,7 @@ public sealed class LicenseFilesTests
 
             LicenseFiles.Write(SolutionTests.Root(), licenses, package);
 
-            foreach (string file in new[] { "THIRD_PARTY_NOTICES.md", "weft/LICENSE", "weft/NOTICE", "openal-soft/COPYING", "freetype/docs/FTL.TXT", "ktx/LICENSES/Apache-2.0.txt", "rmlui/Source/Debugger/LICENSE.txt", "inter/Inter-LICENSE.txt", "dotnet/LICENSE.TXT" })
+            foreach (string file in new[] { "THIRD_PARTY_NOTICES.md", "weft/LICENSE", "weft/NOTICE", "openal-soft/COPYING", "freetype/docs/FTL.TXT", "ktx/LICENSES/Apache-2.0.txt", "rmlui/Source/Debugger/LICENSE.txt", "lexbor/LICENSE", "lexbor/NOTICE", "inter/Inter-LICENSE.txt", "dotnet/LICENSE.TXT" })
             {
                 Assert.True(new FileInfo(Path.Combine(licenses, file)) is { Exists: true, Length: > 0 }, file);
             }

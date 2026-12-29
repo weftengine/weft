@@ -43,7 +43,7 @@ public readonly record struct FontFace(FontWeight Weight, FontStyle Style, Asset
 /// (a <c>.wfnt</c>) or a font file. A family refers to other documents, so a cycle or a chain that is too long can only be found with the files: <see cref="FontFamilies.Resolve"/> refuses them.
 /// <para>
 /// Read with <see cref="Parse(ReadOnlySpan{byte}, string)"/> or <see cref="Load"/>, which check the document against the embedded <c>Fonts/font.xsd</c> and the rules a schema cannot say (the kind of file each
-/// reference names, one face for a weight and a style, a name that RCSS can carry), and refuse hostile input: more than <see cref="MaxBytes"/>, more faces or fallbacks than the schema allows, control characters.
+/// reference names, one face for a weight and a style, a name that CSS can carry), and refuse hostile input: more than <see cref="MaxBytes"/>, more faces or fallbacks than the schema allows, control characters.
 /// </para>
 /// </summary>
 public sealed class FontFamilyAsset

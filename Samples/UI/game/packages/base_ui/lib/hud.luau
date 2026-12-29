@@ -1,5 +1,5 @@
 --!nonstrict
--- The HUD's data: the "hud" data model that ui/hud.rml shows ({{speed}}, the minimap dot), and the slots other packages put panels in. `open` has to run before the HUD document loads.
+-- The HUD's data: the "hud" data model that ui/hud.html shows ({{speed}}, the minimap dot), and the slots other packages put panels in. `open` has to run before the HUD document loads.
 local state = require("./state")
 
 local MINIMAP = 112
@@ -37,17 +37,17 @@ function M.slot(name: string)
 	return if M.document then M.document:by_id("slot_" .. name) else nil
 end
 
---- Puts a panel in a slot: `rml` is its RML (one element, with the ids it needs), `rcss` the rules it needs. Returns the panel's element, nil when there is no such slot.
-function M.add_panel(slot_name: string, rml: string, rcss: string?)
+--- Puts a panel in a slot: `html` is its HTML (one element, with the ids it needs), `css` the rules it needs. Returns the panel's element, nil when there is no such slot.
+function M.add_panel(slot_name: string, html: string, css: string?)
 	local slot = M.slot(slot_name)
 	if not slot then
 		return nil
 	end
-	if rcss then
-		M.document:add_style(rcss)
+	if css then
+		M.document:add_style(css)
 	end
 	local holder = M.document:create_element("div")
-	holder.inner_rml = rml
+	holder.inner_html = html
 	slot:append(holder)
 	return holder
 end

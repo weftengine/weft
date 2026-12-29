@@ -51,9 +51,9 @@ internal sealed class UiRig : IDisposable
     public void Write(string name, string text) => Write(name, Encoding.UTF8.GetBytes(text));
 
     /// <summary>Loads RML text, shows it and lays it out.</summary>
-    public UiElement Show(string rml)
+    public UiElement Show(string html)
     {
-        UiElement document = Ui.LoadDocumentText(rml) ?? throw new InvalidOperationException("the document did not load");
+        UiElement document = Ui.LoadDocumentText(html) ?? throw new InvalidOperationException("the document did not load");
         document.Show();
         Ui.Update(0.016f);
         return document;
@@ -92,14 +92,14 @@ public sealed class UiSystemTests
     {
         using var rig = new UiRig(300, 200);
         UiElement document = rig.Show("""
-            <rml><head><style>#own { margin: 0; height: 10px; } .row { height: 5px; background-color: #123456; }</style></head>
+            <!DOCTYPE html><head><style>#own { margin: 0; height: 10px; } .row { height: 5px; background-color: #123456; }</style></head>
             <body>
               <div id="a" style="height: 20px"></div>
               <p id="own"></p>
               <p id="base" style="height: 10px"></p>
               <h1 id="title">Hi</h1>
               <span id="s">x</span>
-            </body></rml>
+            </body>
             """);
 
         // A bare div has the width of the body: it is a block, which RmlUi does not make it without a stylesheet. (border-box and margin: 0 on the body are the base's too.)
@@ -121,14 +121,14 @@ public sealed class UiSystemTests
     public void TheDefaultFontIsInterAndTextHasASize()
     {
         using var rig = new UiRig(400, 200);
-        UiElement document = rig.Show("<rml><body><div id=\"t\" style=\"font-size: 20px\">Hello, world</div><div id=\"empty\"></div></body></rml>");
+        UiElement document = rig.Show("<!DOCTYPE html><body><div id=\"t\" style=\"font-size: 20px\">Hello, world</div><div id=\"empty\"></div></body>");
 
         (float x, float y, float width, float height) = document.ById("t")!.Rect();
         Assert.True(height >= 20f && height <= 40f, $"one line of 20px text is {height} tall");
         Assert.Equal(0f, document.ById("empty")!.Rect().Height);
 
         // The same string in bold is wider: the bold face is loaded, and not the regular one stretched.
-        UiElement bold = rig.Show("<rml><body><span id=\"r\" style=\"font-size: 20px\">Hello, world</span><br/><span id=\"b\" style=\"font-size: 20px; font-weight: bold\">Hello, world</span></body></rml>");
+        UiElement bold = rig.Show("<!DOCTYPE html><body><span id=\"r\" style=\"font-size: 20px\">Hello, world</span><br/><span id=\"b\" style=\"font-size: 20px; font-weight: bold\">Hello, world</span></body>");
         Assert.True(bold.ById("b")!.Rect().Width > bold.ById("r")!.Rect().Width);
     }
 
@@ -136,7 +136,7 @@ public sealed class UiSystemTests
     public void ElementsAreMadeAndMovedFromTheScriptSurface()
     {
         using var rig = new UiRig();
-        UiElement document = rig.Show("<rml><body><div id=\"list\" style=\"width: 100px\"></div></body></rml>");
+        UiElement document = rig.Show("<!DOCTYPE html><body><div id=\"list\" style=\"width: 100px\"></div></body>");
         UiElement list = document.ById("list")!;
 
         UiElement row = list.CreateElement("div")!;
@@ -191,7 +191,7 @@ public sealed class UiSystemTests
     public void AnElementIsNotPutInItselfOrInAnElementInsideIt()
     {
         using var rig = new UiRig();
-        UiElement body = rig.Show("<rml><body></body></rml>");
+        UiElement body = rig.Show("<!DOCTYPE html><body></body>");
         UiElement outer = body.CreateElement("div")!;
         UiElement inner = body.CreateElement("div")!;
 
@@ -211,7 +211,7 @@ public sealed class UiSystemTests
     public void ADocumentHasNoParent()
     {
         using var rig = new UiRig();
-        UiElement body = rig.Show("<rml><body><div id=\"d\"></div></body></rml>");
+        UiElement body = rig.Show("<!DOCTYPE html><body><div id=\"d\"></div></body>");
 
         Assert.Null(body.Parent);
         Assert.Null(body.ById("d")!.Parent!.Parent);
@@ -221,7 +221,7 @@ public sealed class UiSystemTests
     public void AttributesStylesAndPseudoClassesAreThereForScripts()
     {
         using var rig = new UiRig();
-        UiElement document = rig.Show("<rml><body><div id=\"d\" data-n=\"5\"></div><input id=\"i\" type=\"text\"/></body></rml>");
+        UiElement document = rig.Show("<!DOCTYPE html><body><div id=\"d\" data-n=\"5\"></div><input id=\"i\" type=\"text\"/></body>");
         UiElement d = document.ById("d")!;
 
         Assert.Equal("5", d.GetAttribute("data-n"));
@@ -244,9 +244,9 @@ public sealed class UiSystemTests
         d.SetPseudoClass("checked", true);
         Assert.True(d.HasPseudoClass("checked"));
 
-        d.InnerRml = "<b id=\"bold\">hi</b>";
+        d.InnerHtml = "<b id=\"bold\">hi</b>";
         Assert.NotNull(d.ById("bold"));
-        Assert.Contains("hi", d.InnerRml);
+        Assert.Contains("hi", d.InnerHtml);
 
         UiElement input = document.ById("i")!;
         Assert.True(input.Focus());
@@ -259,7 +259,7 @@ public sealed class UiSystemTests
     public void ListenersGetEventsWithTheirParametersAndCanStopThemAndGoWhenTheirElementDoes()
     {
         using var rig = new UiRig();
-        UiElement document = rig.Show("<rml><body><div id=\"outer\" style=\"width: 100px; height: 60px\"><div id=\"inner\" style=\"width: 20px; height: 20px\"></div></div></body></rml>");
+        UiElement document = rig.Show("<!DOCTYPE html><body><div id=\"outer\" style=\"width: 100px; height: 60px\"><div id=\"inner\" style=\"width: 20px; height: 20px\"></div></div></body>");
         UiElement outer = document.ById("outer")!;
         UiElement inner = document.ById("inner")!;
 
@@ -301,7 +301,7 @@ public sealed class UiSystemTests
     public void TypingGoesToTheFocusedFieldAndAChangeEventCarriesTheValue()
     {
         using var rig = new UiRig(300, 100);
-        UiElement document = rig.Show("<rml><body><input id=\"f\" type=\"text\" style=\"width: 200px; height: 24px\"/></body></rml>");
+        UiElement document = rig.Show("<!DOCTYPE html><body><input id=\"f\" type=\"text\" style=\"width: 200px; height: 24px\"/></body>");
         UiElement field = document.ById("f")!;
         var values = new List<string?>();
         field.Listen("change", new Handler(e => values.Add(e.GetString("value"))));
@@ -320,16 +320,16 @@ public sealed class UiSystemTests
     public void DocumentsAndWhatTheyLinkAreReadThroughTheVirtualFileSystem()
     {
         using var rig = new UiRig(200, 100);
-        rig.Write("ui/menu.rml", "<rml><head><link type=\"text/rcss\" href=\"menu.rcss\"/></head><body><div id=\"b\"></div></body></rml>");
-        rig.Write("ui/menu.rcss", "#b { height: 31px; background-color: #ff0000; }");
+        rig.Write("ui/menu.html", "<!DOCTYPE html><head><link rel=\"stylesheet\" href=\"menu.css\"></head><body><div id=\"b\"></div></body>");
+        rig.Write("ui/menu.css", "#b { height: 31px; background-color: #ff0000; }");
 
-        UiElement? document = rig.Ui.LoadDocument("res://ui/menu.rml");
+        UiElement? document = rig.Ui.LoadDocument("res://ui/menu.html");
         Assert.NotNull(document);
         document.Show();
         rig.Ui.Update(0.016f);
         Assert.Equal(31f, document.ById("b")!.Rect().Height); // the stylesheet was found next to the document, through a res:// path
 
-        Assert.Null(rig.Ui.LoadDocument("res://ui/missing.rml"));
+        Assert.Null(rig.Ui.LoadDocument("res://ui/missing.html"));
         Assert.False(rig.Ui.LoadFont("res://nothing.ttf", "None"));
         rig.Write("ui/notafont.ttf", "this is not a font");
         Assert.False(rig.Ui.LoadFont("res://ui/notafont.ttf", "Junk"));
@@ -339,7 +339,7 @@ public sealed class UiSystemTests
     public void ResizingChangesWhatPercentagesMeanAndDensityChangesDp()
     {
         using var rig = new UiRig(200, 100);
-        UiElement document = rig.Show("<rml><body><div id=\"p\" style=\"width: 50%; height: 10px\"></div><div id=\"dp\" style=\"width: 10dp; height: 10px\"></div></body></rml>");
+        UiElement document = rig.Show("<!DOCTYPE html><body><div id=\"p\" style=\"width: 50%; height: 10px\"></div><div id=\"dp\" style=\"width: 10dp; height: 10px\"></div></body>");
         Assert.Equal(100f, document.ById("p")!.Rect().Width);
         Assert.Equal(10f, document.ById("dp")!.Rect().Width);
 
@@ -356,7 +356,7 @@ public sealed class UiSystemTests
     {
         using var rig = new UiRig(200, 100);
         // RmlUi's tween names are linear-in, quadratic-out...; a transition starts counting at the first update after the change.
-        UiElement document = rig.Show("<rml><head><style>#a { width: 0px; height: 10px; transition: width 1s linear-in; } #a.on { width: 100px; }</style></head><body><div id=\"a\"></div></body></rml>");
+        UiElement document = rig.Show("<!DOCTYPE html><head><style>#a { width: 0px; height: 10px; transition: width 1s linear-in; } #a.on { width: 100px; }</style></head><body><div id=\"a\"></div></body>");
         UiElement a = document.ById("a")!;
         Assert.Equal(0f, a.Rect().Width);
 
@@ -388,7 +388,7 @@ public sealed class UiSystemTests
     public void ClosingADocumentKillsItsElementsAndTheDebuggerCanBeShown()
     {
         using var rig = new UiRig();
-        UiElement document = rig.Show("<rml><body><div id=\"x\"></div></body></rml>");
+        UiElement document = rig.Show("<!DOCTYPE html><body><div id=\"x\"></div></body>");
         UiElement x = document.ById("x")!;
 
         rig.Ui.Debugger = true;
@@ -450,13 +450,13 @@ public sealed class PointerEventsTests
     {
         using var rig = new UiRig(300, 200);
         UiElement document = rig.Show($"""
-            <rml><body>
+            <!DOCTYPE html><body>
               <div id="overlay" style="position: absolute; left: 0; top: 0; width: 300px; height: 200px; {parentStyle}">
                 <div id="column" style="position: absolute; left: 100px; top: 100px; width: 100px; height: 40px; {childStyle}">
                   <div id="button" style="width: 100px; height: 40px; background-color: #f00;"></div>
                 </div>
               </div>
-            </body></rml>
+            </body>
             """);
         int clicks = 0;
         document.ById("button")!.Listen("click", new Handler(_ => clicks++));

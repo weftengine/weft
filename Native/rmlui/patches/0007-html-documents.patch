@@ -1,0 +1,134 @@
+HTML, and only HTML: a document and what is put inside an element are read by the host (weft_html.cpp), not by RmlUi's XML reader, and data-rml is data-html. What is written out reads back: an element with nothing in it has its closing tag, and attributes are escaped. The inspector's markup closes its handles.
+
+--- a/Source/Core/Element.cpp
++++ b/Source/Core/Element.cpp
+@@ -1,3 +1,4 @@
++#include "weft_html.h"
+ #include "../../Include/RmlUi/Core/Element.h"
+ #include "../../Include/RmlUi/Core/Context.h"
+ #include "../../Include/RmlUi/Core/Core.h"
+@@ -1175,8 +1176,9 @@
+ 	while ((int)children.size() > num_non_dom_children)
+ 		RemoveChild(children.front().get());
+ 
++	// Markup is HTML, and only HTML.
+ 	if (!rml.empty())
+-		Factory::InstanceElementText(this, rml);
++		weft::ReadHtmlInside(*this, rml);
+ }
+ 
+ bool Element::Focus(bool focus_visible)
+@@ -2051,6 +2053,17 @@
+ 	return meta->computed_values;
+ }
+ 
++// The elements HTML never has anything in.
++static bool IsVoidTag(const String& tag)
++{
++	for (const char* name : {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"})
++	{
++		if (tag == name)
++			return true;
++	}
++	return false;
++}
++
+ void Element::GetRML(String& content)
+ {
+ 	// First we start the open tag, add the attributes then close the open tag.
+@@ -2071,7 +2084,7 @@
+ 			content += ' ';
+ 			content += name;
+ 			content += "=\"";
+-			content += value;
++			content += StringUtilities::EncodeRml(value);
+ 			content += "\"";
+ 		}
+ 	}
+@@ -2118,10 +2131,17 @@
+ 		content += tag;
+ 		content += ">";
+ 	}
+-	else
++	else if (IsVoidTag(tag))
+ 	{
+ 		content += " />";
+ 	}
++	else
++	{
++		// HTML has no short form for an empty element: "<div />" would open one.
++		content += "></";
++		content += tag;
++		content += ">";
++	}
+ }
+ 
+ void Element::SetOwnerDocument(ElementDocument* document, bool force_set)
+--- a/Source/Core/Factory.cpp
++++ b/Source/Core/Factory.cpp
+@@ -1,3 +1,4 @@
++#include "weft_html.h"
+ #include "../../Include/RmlUi/Core/Factory.h"
+ #include "../../Include/RmlUi/Core/Context.h"
+ #include "../../Include/RmlUi/Core/ContextInstancer.h"
+@@ -238,7 +239,7 @@
+ 	RegisterDataViewInstancer(&default_instancers.data_view_class,          "class",   false);
+ 	RegisterDataViewInstancer(&default_instancers.data_view_if,             "if",      false);
+ 	RegisterDataViewInstancer(&default_instancers.data_view_visible,        "visible", false);
+-	RegisterDataViewInstancer(&default_instancers.data_view_rml,            "rml",     false);
++	RegisterDataViewInstancer(&default_instancers.data_view_rml,            "html",    false);
+ 	RegisterDataViewInstancer(&default_instancers.data_view_style,          "style",   false);
+ 	RegisterDataViewInstancer(&default_instancers.data_view_text,           "text",    false);
+ 	RegisterDataViewInstancer(&default_instancers.data_view_value,          "value",   false);
+@@ -447,8 +448,9 @@
+ 
+ 	document->context = context;
+ 
+-	XMLParser parser(element.get());
+-	parser.Parse(stream);
++	// A document is an HTML page, read by the host's reader.
++	if (!weft::ReadHtmlDocument(*document, *stream))
++		return nullptr;
+ 
+ 	return element;
+ }
+--- a/Source/Debugger/DataModelsSource.h
++++ b/Source/Debugger/DataModelsSource.h
+@@ -29,7 +29,7 @@
+ 
+ static const char* data_models_rml = R"RML(
+ <h1>
+-	<handle id="position_handle" move_target="#document"/>
++	<handle id="position_handle" move_target="#document"></handle>
+ 	<div id="close_button">X</div>
+ 	<div id="title-content">Data Models</div>
+ </h1>
+--- a/Source/Debugger/InfoSource.h
++++ b/Source/Debugger/InfoSource.h
+@@ -97,7 +97,7 @@
+ 
+ static const char* info_rml = R"RML(
+ <h1>
+-	<handle id="position_handle" move_target="#document"/>
++	<handle id="position_handle" move_target="#document"></handle>
+ 	<div id="close_button">X</div>
+ 	<div id="update_source" class="header_button active">U</div>
+ 	<div id="show_source" class="header_button active">D</div>
+--- a/Source/Debugger/LogSource.h
++++ b/Source/Debugger/LogSource.h
+@@ -64,7 +64,7 @@
+ 
+ static const char* log_rml = R"RML(
+ <h1>
+-	<handle id="position_handle" move_target="#document"/>
++	<handle id="position_handle" move_target="#document"></handle>
+ 	<div id="close_button">X</div>
+ 	<div id="tools">
+ 		<div id="clear_button" class="button clear" style="width: 45dp;">Clear</div>
+@@ -78,5 +78,5 @@
+ <div id="content">
+ 	No messages in log.
+ </div>
+-<handle id="size_handle" size_target="#document" />
++<handle id="size_handle" size_target="#document"></handle>
+ )RML";

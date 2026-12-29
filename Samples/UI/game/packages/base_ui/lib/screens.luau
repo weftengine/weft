@@ -1,5 +1,5 @@
 --!nonstrict
--- The documents of the UI and which of them show: the menu, the options, the HUD and the pause menu are four RML files in ui/, loaded once, and shown and hidden as the state's screen changes.
+-- The documents of the UI and which of them show: the menu, the options, the HUD and the pause menu are four HTML files in ui/, loaded once, and shown and hidden as the state's screen changes.
 local state = require("./state")
 local hud = require("./hud")
 local options = require("./options")
@@ -9,8 +9,8 @@ local M = {}
 local documents = {}
 
 local function load(name: string)
-	local document = ui:load_document(`mod://base_ui/ui/{name}.rml`)
-	assert(document, `ui/{name}.rml did not load`)
+	local document = ui:load_document(`mod://base_ui/ui/{name}.html`)
+	assert(document, `ui/{name}.html did not load`)
 	documents[name] = document
 	-- Escape, in whichever document has the focus.
 	document:listen("keydown", function(event)

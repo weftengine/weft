@@ -38,7 +38,7 @@ public sealed class FontFamilyTests
 
     private static float Width(UiRig rig, string style, string text = "Hello, world")
     {
-        UiElement document = rig.Show($"<rml><body><span id=\"t\" style=\"font-size: 20px; {style}\">{text}</span></body></rml>");
+        UiElement document = rig.Show($"<!DOCTYPE html><body><span id=\"t\" style=\"font-size: 20px; {style}\">{text}</span></body>");
         float width = document.ById("t")!.Rect().Width;
         document.Close();
         return width;

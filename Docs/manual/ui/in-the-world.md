@@ -1,6 +1,6 @@
 # Panels in the world
 
-A UI document can stand in the world as well as lie over the screen: a terminal on a wall, a sign, a health bar over a head. It is the same RML, RCSS, Luau scripts and data models as the rest of the [user interface](index.md), and the player can click it.
+A UI document can stand in the world as well as lie over the screen: a terminal on a wall, a sign, a health bar over a head. It is the same HTML, CSS, Luau scripts and data models as the rest of the [user interface](index.md), and the player can click it.
 
 ![Two panels titled Reactor 2 standing in a stone hall, each with text, a green bar and an orange button; the right one is turned and partly hidden by a pillar](../../assets/screenshots/ui/in-the-world.jpg)
 
@@ -8,7 +8,7 @@ A UI document can stand in the world as well as lie over the screen: a terminal 
 
 ## Make one
 
-In the editor, select an `.rml` file in **Assets** and choose **Create ▸ UI panel**, or drag the file into the viewport. The entity gets a `UiPanel` component. While you edit, the panel shows its document without running its scripts; they run when you press Play.
+In the editor, select an `.html` file in **Assets** and choose **Create ▸ UI panel**, or drag the file into the viewport. The entity gets a `UiPanel` component. While you edit, the panel shows its document without running its scripts; they run when you press Play.
 
 From Luau:
 
@@ -18,7 +18,7 @@ local UiPanel = world:component("UiPanel")
 
 local screen = world:create_entity("screen")
 world:set(screen, Transform, { Position = Vector3(0, 1.5, 0), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
-world:set(screen, UiPanel, { Document = ui:load_panel("res://ui/reactor.rml"), Width = 512, Height = 256, Interactive = true })
+world:set(screen, UiPanel, { Document = ui:load_panel("res://ui/reactor.html"), Width = 512, Height = 256, Interactive = true })
 ```
 
 The panel goes when the component or the entity does. A field left at 0 takes the usual value.
@@ -50,13 +50,13 @@ Each panel has a document of its own, also when many show the same file. Its scr
 <head>
   <script>
     document:listen("load", function()
-      document:by_id("title").inner_rml = world:get_name(entity)
+      document:by_id("title").inner_html = world:get_name(entity)
     end)
   </script>
 </head>
 ```
 
-A data model is for one panel when you name its entity. The models of two panels can then have the same name in RML and different values:
+A data model is for one panel when you name its entity. The models of two panels can then have the same name in the document and different values:
 
 ```lua
 local model = ui:open_data_model("reactor", { heat = 40 }, screen)

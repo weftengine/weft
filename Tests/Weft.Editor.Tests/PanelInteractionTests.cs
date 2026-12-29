@@ -568,7 +568,7 @@ public sealed unsafe class PanelInteractionTests : IDisposable
     {
         Assert.True(_rig.Project.Play(), _rig.Project.PlayError);
         UiSystem ui = _rig.Project.Session.Ui;
-        UiElement document = ui.LoadDocumentText("<rml><body><div id=\"knob\" style=\"width: 100px; height: 100px; drag: drag\"></div></body></rml>")!;
+        UiElement document = ui.LoadDocumentText("<!DOCTYPE html><body><div id=\"knob\" style=\"width: 100px; height: 100px; drag: drag\"></div></body>")!;
         document.Show();
         var events = new List<string>();
         foreach (string type in new[] { "dragstart", "drag", "dragend" })

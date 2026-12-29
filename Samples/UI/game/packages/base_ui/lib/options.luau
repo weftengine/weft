@@ -1,5 +1,5 @@
 --!nonstrict
--- The options screen's data: the "options" data model that ui/options.rml shows, kept in step with the state. `open` has to run before the options document loads.
+-- The options screen's data: the "options" data model that ui/options.html shows, kept in step with the state. `open` has to run before the options document loads.
 local state = require("./state")
 
 local M = {}

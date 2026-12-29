@@ -196,7 +196,7 @@ public class FontFamilyAssetTests
     }
 
     [Fact]
-    public void ANameIsOneRCSSCanCarry()
+    public void ANameIsOneCSSCanCarry()
     {
         Assert.True(FontFamilyAsset.IsValidName("Game"));
         Assert.True(FontFamilyAsset.IsValidName("Noto Sans CJK JP"));

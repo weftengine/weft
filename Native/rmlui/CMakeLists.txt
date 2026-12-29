@@ -14,9 +14,19 @@ weft_patched_sources("${RMLUI_UPSTREAM}" "${CMAKE_CURRENT_SOURCE_DIR}/patches" "
 file(GLOB RMLUI_SOURCES CONFIGURE_DEPENDS
   "${RMLUI}/Source/Core/*.cpp" "${RMLUI}/Source/Core/Elements/*.cpp" "${RMLUI}/Source/Core/FontEngineDefault/*.cpp" "${RMLUI}/Source/Core/Layout/*.cpp"
   "${RMLUI}/Source/Debugger/*.cpp")
-add_library(rmlui SHARED ${RMLUI_SOURCES} weft_rmlui.cpp)
+# lexbor reads HTML pages (weft_html.cpp): its core, DOM and HTML parser, and nothing of CSS or encodings.
+set(LEXBOR "${WEFT_THIRDPARTY}/lexbor/source")
+if(WIN32)
+  set(LEXBOR_PORT windows_nt)
+else()
+  set(LEXBOR_PORT posix)
+endif()
+file(GLOB_RECURSE LEXBOR_SOURCES CONFIGURE_DEPENDS "${LEXBOR}/lexbor/core/*.c" "${LEXBOR}/lexbor/dom/*.c" "${LEXBOR}/lexbor/html/*.c" "${LEXBOR}/lexbor/ns/*.c" "${LEXBOR}/lexbor/tag/*.c"
+  "${LEXBOR}/lexbor/ports/${LEXBOR_PORT}/*.c")
+add_library(rmlui SHARED ${RMLUI_SOURCES} ${LEXBOR_SOURCES} weft_html.cpp weft_rmlui.cpp)
+target_include_directories(rmlui PRIVATE "${LEXBOR}" "${RMLUI}/Source/Core") # weft_html.cpp fills a document's header and reads data brackets as RmlUi does
 target_include_directories(rmlui PRIVATE "${RMLUI}/Include" "${CMAKE_CURRENT_SOURCE_DIR}")
-target_compile_definitions(rmlui PRIVATE RMLUI_STATIC_LIB RMLUI_FONT_ENGINE_FREETYPE "RMLUI_VERSION=\"6.3\"")
+target_compile_definitions(rmlui PRIVATE RMLUI_STATIC_LIB RMLUI_FONT_ENGINE_FREETYPE LEXBOR_STATIC "RMLUI_VERSION=\"6.3\"")
 target_link_libraries(rmlui PRIVATE freetype)
 # The API macro of weft_rmlui.h: default visibility on Linux and macOS (everything else is hidden), dllexport on Windows.
 if(WIN32)

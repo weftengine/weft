@@ -3,7 +3,7 @@
 local hud = {}
 
 local document = ui:load_document_text([[
-<rml>
+<!DOCTYPE html>
 <head>
   <style>
     body { background-color: transparent; pointer-events: none; }
@@ -19,7 +19,7 @@ local document = ui:load_document_text([[
   <input id="say" type="text" maxlength="80" placeholder="Enter a message (1 to 4 send a short one)"/>
   <div id="status">connecting...</div>
 </body>
-</rml>
+
 ]])
 document:show()
 
@@ -28,7 +28,7 @@ local shown = ""
 
 -- Replaces what is in an element with text, which is never read as markup.
 local function write(element, text)
-	element.inner_rml = ""
+	element.inner_html = ""
 	element:append(element:create_text(text))
 end
 
@@ -47,7 +47,7 @@ function hud.chat(line)
 		table.remove(lines, 1)
 	end
 	local box = document:by_id("chat")
-	box.inner_rml = ""
+	box.inner_html = ""
 	for _, each in lines do
 		local row = box:create_element("div")
 		write(row, each)

@@ -52,10 +52,11 @@ Copy the file next to your page: do not link to the files of the engine's reposi
 
 ## On a loading or splash screen
 
-A game shows it as any other image. Copy the PNG next to a game [interface document](../ui/index.md) (an image's path in a document is relative to the document), for example `ui/splash.rml`, with the stacked badge in white on a dark screen:
+A game shows it as any other image. Copy the PNG next to a game [interface document](../ui/index.md) (an image's path in a document is relative to the document), for example `ui/splash.html`, with the stacked badge in white on a dark screen:
 
 ```html
-<rml>
+<!DOCTYPE html>
+<html>
   <head>
     <style>
       body { width: 100%; height: 100%; background-color: #101114; }
@@ -63,13 +64,13 @@ A game shows it as any other image. Copy the PNG next to a game [interface docum
     </style>
   </head>
   <body>
-    <img src="made-with-weft-stacked-white-360.png"/>
+    <img src="made-with-weft-stacked-white-360.png">
   </body>
-</rml>
+</html>
 ```
 
 ```lua
-local splash = ui:load_document("res://ui/splash.rml")
+local splash = ui:load_document("res://ui/splash.html")
 splash:show()
 task.wait(3)          -- from a task: see Tasks and game time
 splash:hide()

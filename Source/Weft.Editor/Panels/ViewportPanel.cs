@@ -461,7 +461,7 @@ public sealed unsafe class ViewportPanel
             {
                 ctx.Project.CreateEffectEmitter(path, default, Place(ctx, renderer, Gui.Mouse - min, size));
             }
-            else if (AssetFormats.Rml.Matches(path))
+            else if (AssetFormats.Html.Matches(path))
             {
                 ctx.Project.CreateUiPanel(path, default, Place(ctx, renderer, Gui.Mouse - min, size));
             }

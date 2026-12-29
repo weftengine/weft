@@ -16,7 +16,7 @@ internal static class RelativeNames
     private static readonly SearchValues<char> s_ends = SearchValues.Create("\"'`()<>[];,=\r\n");
 
     /// <summary>Whether a file of that name may name others by a relative path: a script, a UI document or a style sheet.</summary>
-    public static bool MayBeIn(string path) => IsScript(path) || AssetFormats.Rml.Matches(path) || AssetFormats.Rcss.Matches(path);
+    public static bool MayBeIn(string path) => IsScript(path) || AssetFormats.Html.Matches(path) || AssetFormats.Css.Matches(path);
 
     private static bool IsScript(string path) => path.EndsWith(".luau", StringComparison.OrdinalIgnoreCase);
 

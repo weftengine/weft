@@ -26,7 +26,7 @@ public sealed unsafe partial class UiSystem
     public UiPanels? Panels { get; internal set; }
 
     /// <summary>
-    /// The id of the document at <paramref name="path"/> (<c>res://ui/screen.rml</c>, or its <c>uid://…</c>) for <see cref="UiPanel.Document"/>: the same for every call with that path. 0 when there is no such file.
+    /// The id of the document at <paramref name="path"/> (<c>res://ui/screen.html</c>, or its <c>uid://…</c>) for <see cref="UiPanel.Document"/>: the same for every call with that path. 0 when there is no such file.
     /// </summary>
     [Method]
     public uint LoadPanel(string path)

@@ -37,9 +37,9 @@ public static unsafe partial class Rml
     [DllImport(LibraryName, EntryPoint = "ar_context_load_document", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern ulong ContextLoadDocument(ArContext* context, byte* path);
 
-    /// <summary>Loads a document from RML text; `sourceUrl` is what relative paths in it resolve against. 0 on failure (the log says why).</summary>
+    /// <summary>Loads a document from HTML text; `sourceUrl` is what relative paths in it resolve against. 0 on failure (the log says why).</summary>
     [DllImport(LibraryName, EntryPoint = "ar_context_load_document_text", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern ulong ContextLoadDocumentText(ArContext* context, byte* rml, byte* sourceUrl);
+    public static extern ulong ContextLoadDocumentText(ArContext* context, byte* html, byte* sourceUrl);
 
     /// <summary>The modal document that is shown and on top, or 0.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_context_modal_document", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -120,9 +120,9 @@ public static unsafe partial class Rml
     [DllImport(LibraryName, EntryPoint = "ar_debugger_set_visible", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void DebuggerSetVisible(CBool visible);
 
-    /// <summary>Adds the style rules in `rcss` to the document's: on top of what it has (they win where specificity ties), or with `underneath` below it (a base stylesheet that the document's own rules override).</summary>
+    /// <summary>Adds the style rules in `css` to the document's: on top of what it has (they win where specificity ties), or with `underneath` below it (a base stylesheet that the document's own rules override).</summary>
     [DllImport(LibraryName, EntryPoint = "ar_document_add_style", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern CBool DocumentAddStyle(ulong document, byte* rcss, CBool underneath);
+    public static extern CBool DocumentAddStyle(ulong document, byte* css, CBool underneath);
 
     /// <summary>Creates an element (`tag` such as "div") or a text node that no tree holds yet; its handle owns it until ar_element_append_child or ar_element_insert_before takes it. 0 on failure.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_document_create_element", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -193,8 +193,8 @@ public static unsafe partial class Rml
     [DllImport(LibraryName, EntryPoint = "ar_element_get_id", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int ElementGetId(ulong element, byte* buffer, int capacity);
 
-    [DllImport(LibraryName, EntryPoint = "ar_element_get_inner_rml", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int ElementGetInnerRml(ulong element, byte* buffer, int capacity);
+    [DllImport(LibraryName, EntryPoint = "ar_element_get_inner_html", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int ElementGetInnerHtml(ulong element, byte* buffer, int capacity);
 
     /// <summary>The element's border box in the context, in pixels, as the last ar_context_update laid it out.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_element_get_rect", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -251,10 +251,10 @@ public static unsafe partial class Rml
     [DllImport(LibraryName, EntryPoint = "ar_element_set_id", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool ElementSetId(ulong element, byte* id);
 
-    [DllImport(LibraryName, EntryPoint = "ar_element_set_inner_rml", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern CBool ElementSetInnerRml(ulong element, byte* rml);
+    [DllImport(LibraryName, EntryPoint = "ar_element_set_inner_html", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ElementSetInnerHtml(ulong element, byte* html);
 
-    /// <summary>Sets an inline style property (as RCSS: "width", "100px"); false if the name or value is not valid.</summary>
+    /// <summary>Sets an inline style property (as CSS: "width", "100px"); false if the name or value is not valid.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_element_set_property", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool ElementSetProperty(ulong element, byte* name, byte* value);
 
@@ -313,9 +313,9 @@ public static unsafe partial class Rml
     [DllImport(LibraryName, EntryPoint = "ar_release_drawn", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void ReleaseDrawn();
 
-    /// <summary>The stylesheet (RCSS text) that goes under the rules of every document loaded afterwards with ar_context_load_document*: RmlUi has no user-agent stylesheet, so a host gives it one. A document's own rules win. NULL or empty removes it. False if the text does not parse.</summary>
+    /// <summary>The stylesheet (CSS text) that goes under the rules of every document loaded afterwards with ar_context_load_document*: RmlUi has no user-agent stylesheet, so a host gives it one. A document's own rules win. NULL or empty removes it. False if the text does not parse.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_set_base_style", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern CBool SetBaseStyle(byte* rcss);
+    public static extern CBool SetBaseStyle(byte* css);
 
     /// <summary>Closes every context and document and stops RmlUi. Every handle is invalid afterwards.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_shutdown", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]

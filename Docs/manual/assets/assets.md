@@ -7,7 +7,7 @@ Assets can be referenced by virtual path (`res://models/car.glb`) or by UID (`ui
 Scenes, prefabs, and materials store `res://path|uid://...`.
 - The engine takes the file at the **path first**: a file you put at that path is the one that is used. When there is no file at the path, it looks for the one that has the UID, wherever that was moved, and logs that the reference is out of date.
 - Renaming or moving an asset in the [Assets panel](../editor/assets-panel.md) updates paths across referencing files while keeping the UID intact.
-- Scripts and UI documents (`.rml`, `.rcss`) are never rewritten. Before the move, the dialog lists the places in them that name the file (by its path, or relative to themselves as in `require("./util")` and `src="coin.png"`), and the relative names in a script or UI document that itself moves to another folder.
+- Scripts and UI documents (`.html`, `.css`) are never rewritten. Before the move, the dialog lists the places in them that name the file (by its path, or relative to themselves as in `require("./util")` and `src="coin.png"`), and the relative names in a script or UI document that itself moves to another folder.
 
 ## A clip in a model file
 

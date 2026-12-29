@@ -1,5 +1,5 @@
 --!nonstrict
--- The UI sample's game: a physics scene (lib/scene.luau) and four RML documents (ui/) that lib/screens.luau shows and hides as the state's screen changes. Documents carry their own scripts and
+-- The UI sample's game: a physics scene (lib/scene.luau) and four HTML documents (ui/) that lib/screens.luau shows and hides as the state's screen changes. Documents carry their own scripts and
 -- data models; mods put panels in the HUD's slots (lib/hud.luau).
 local state = require("./lib/state")
 local scene = require("./lib/scene")

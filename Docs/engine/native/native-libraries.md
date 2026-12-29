@@ -283,13 +283,14 @@ var host = new ArHost { Size = (uint)sizeof(ArHost), User = state, CompileGeomet
     RenderGeometry = &RenderGeo, ReadFile = &ReadFile, OnEvent = &OnEvent };
 Rml.Initialize(&host);
 ArContext* ctx = Rml.ContextCreate(name, 1280, 720);
-ulong doc = Rml.ContextLoadDocumentText(ctx, rml, url);
+ulong doc = Rml.ContextLoadDocumentText(ctx, html, url);
 Rml.DocumentShow(doc); Rml.ContextUpdate(ctx); Rml.ContextRender(ctx);
 ```
 
 - **Host callbacks (`ArHost`):** Filled with `[UnmanagedCallersOnly]` pointers for rendering (`ArVertex`, 20 bytes, premultiplied alpha), textures, system services (time, log, cursor, clipboard), VFS `read_file` (`ar_sink_write`), and optional RmlUi 6 effects (clip masks, layers, blur/drop-shadow/4×5 color-matrix filters, gradient shaders; `backdrop-filter` not forwarded). Null callbacks are skipped.
 - **Generational handles:** Elements are 64-bit generational handles backed by observer pointers (stale handles safely fail). Created elements are caller-owned until attached (`ElementAppendChild`/`InsertBefore`); release returned/event handles with `ElementRelease`.
 - **Events, scripts & data models:** `ElementAddListener` returns a token dispatched synchronously to `on_event`. `<script>`/`on*` route through `ArDocument` callbacks (`<head>` scripts execute before body). Data models (`DataModelCreate`/`Bind`/`Dirty`) store values in host callbacks via `ArVariant`.
+- **Documents are HTML:** RmlUi's XML reader is not used. `weft_html.cpp` reads every document, and what is put inside an element, with lexbor, and makes RmlUi's elements from its tree (patch `0007-html-documents` calls it from `Factory::InstanceDocumentStream` and `Element::SetInnerRML`). Styles, style sheets and scripts become the document's header: the scripts of the `<head>` run before the body is built, the others once it is (`Rml::Plugin::OnDocumentLoad`). RmlUi's own inspector goes through the same reader. Pages come from mods, so the parser is fed through limits on size, depth, open formatting tags, attributes and memory.
 - **Text, fonts & base style:** Text getters use `snprintf`-style buffers (`-1` if absent). `LoadFont` copies bytes until shutdown. Call `SetBaseStyle` to provide a user-agent stylesheet (otherwise `div` defaults to `display: inline`).
 
 ## ImGuizmo, ImPlot and imnodes

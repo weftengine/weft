@@ -83,7 +83,7 @@ public sealed class AssetBrowserModelTests
     public void WhatARowIsComesFromTheFormatTable()
     {
         using var rig = new ProjectRig();
-        string[] files = ["a.wscn", "a.wprf", "a.wmat", "a.wdat", "a.wcur", "a.wloc", "a.wfnt", "a.wphy", "a.wsfx", "a.wfx", "a.glb", "a.png", "a.ogg", "a.slang", "a.luau", "a.xml", "a.ttf", "a.rml", "a.txt", "noext"];
+        string[] files = ["a.wscn", "a.wprf", "a.wmat", "a.wdat", "a.wcur", "a.wloc", "a.wfnt", "a.wphy", "a.wsfx", "a.wfx", "a.glb", "a.png", "a.ogg", "a.slang", "a.luau", "a.xml", "a.ttf", "a.html", "a.css", "a.txt", "noext"];
         foreach (string file in files)
         {
             rig.Write("game/" + file, "x");
@@ -116,7 +116,8 @@ public sealed class AssetBrowserModelTests
         Assert.Equal(BrowserIcon.Script, rows["a.luau"].Icon);
         Assert.Equal(BrowserIcon.Document, rows["a.xml"].Icon);
         Assert.Equal(BrowserIcon.Font, rows["a.ttf"].Icon);
-        Assert.Equal(BrowserIcon.Document, rows["a.rml"].Icon);
+        Assert.Equal(BrowserIcon.Document, rows["a.html"].Icon);
+        Assert.Equal(BrowserIcon.Document, rows["a.css"].Icon);
         Assert.Equal(BrowserIcon.Other, rows["a.txt"].Icon);
         Assert.Equal("TXT file", rows["a.txt"].KindLabel);
         Assert.Equal("File", rows["noext"].KindLabel);
@@ -383,9 +384,9 @@ public sealed class AssetBrowserModelTests
         rig.Write("game/walk.wagh", "<AnimationGraph/>");
         rig.Write("game/main.luau", "print(1)");
         rig.Write("game/lit.slang", "// shader");
-        rig.Write("game/data.xml", "<a/>");
-        rig.Write("game/ui.rml", "<rml/>");
-        rig.Write("game/ui.rcss", "body {}");
+        rig.Write("game/data.xml", "<a></a>");
+        rig.Write("game/ui.html", "<!DOCTYPE html>");
+        rig.Write("game/ui.css", "body {}");
         rig.Write("game/notes.txt", "n");
         AssetBrowserModel browser = Browser(rig);
         Assert.True(browser.Navigate("res://"));
@@ -405,7 +406,7 @@ public sealed class AssetBrowserModelTests
         Assert.Equal("res://hop.wcur", Assert.Single(curves));
         Assert.Equal(OpenOutcome.OpenedVisualShader, browser.Open("res://lit.vshd", handlers));
         Assert.Equal(OpenOutcome.OpenedAnimationGraph, browser.Open("res://walk.wagh", handlers));
-        foreach (string text in new[] { "main.luau", "lit.slang", "data.xml", "ui.rml", "ui.rcss" })
+        foreach (string text in new[] { "main.luau", "lit.slang", "data.xml", "ui.html", "ui.css" })
         {
             Assert.Equal(OpenOutcome.OpenedExternally, browser.Open("res://" + text, handlers));
         }
@@ -413,7 +414,7 @@ public sealed class AssetBrowserModelTests
         Assert.Equal(OpenOutcome.Nothing, browser.Open("res://notes.txt", handlers));                  // no format knows it
         Assert.Equal(["res://lit.vshd"], shaders);                                                       // the editors get the virtual path
         Assert.Equal(["res://walk.wagh"], animations);
-        Assert.Equal(["main.luau", "lit.slang", "data.xml", "ui.rml", "ui.rcss"], external.Select(Path.GetFileName));   // the system gets the real one
+        Assert.Equal(["main.luau", "lit.slang", "data.xml", "ui.html", "ui.css"], external.Select(Path.GetFileName));   // the system gets the real one
         Assert.All(external, p => Assert.True(File.Exists(p), p));
         Assert.Equal(Path.GetFullPath(Path.Combine(rig.Root, "game", "main.luau")), Path.GetFullPath(external[0]));
 

@@ -16,7 +16,7 @@ namespace Weft.UI.Tests;
 public sealed unsafe class UiNavigationTests
 {
     private const string MenuRml = """
-        <rml><body>
+        <!DOCTYPE html><body>
           <button id="b1" style="display: block; width: 120px; height: 24px; margin: 4px 0;">One</button>
           <button id="b2" style="display: block; width: 120px; height: 24px; margin: 4px 0;">Two</button>
           <button id="b3" style="display: block; width: 120px; height: 24px; margin: 4px 0;">Three</button>
@@ -27,7 +27,7 @@ public sealed unsafe class UiNavigationTests
             <option value="c">C</option>
           </select>
           <button id="b4" style="display: block; width: 120px; height: 24px; margin: 4px 0;">Four</button>
-        </body></rml>
+        </body>
         """;
 
     private static uint AttachVirtualGamepad(string name = "Test Pad")
@@ -74,10 +74,10 @@ public sealed unsafe class UiNavigationTests
         rig.Ui.Update(0.016f);
 
         UiElement withAutofocus = rig.Ui.LoadDocumentText("""
-            <rml><body>
+            <!DOCTYPE html><body>
               <button id="b1" style="display: block; width: 120px; height: 24px;">One</button>
               <button id="b2" autofocus="" style="display: block; width: 120px; height: 24px;">Two</button>
-            </body></rml>
+            </body>
             """)!;
         withAutofocus.ShowModal();
         rig.Ui.Update(0.016f);
@@ -86,10 +86,10 @@ public sealed unsafe class UiNavigationTests
         rig.Ui.Update(0.016f);
 
         UiElement withDisabled = rig.Ui.LoadDocumentText("""
-            <rml><body>
+            <!DOCTYPE html><body>
               <button id="b1" disabled="" style="display: block; width: 120px; height: 24px;">Off</button>
               <button id="b2" style="display: block; width: 120px; height: 24px;">On</button>
-            </body></rml>
+            </body>
             """)!;
         withDisabled.ShowModal();
         rig.Ui.Update(0.016f);
@@ -185,12 +185,12 @@ public sealed unsafe class UiNavigationTests
     {
         using var rig = new UiRig(400, 300);
         UiElement doc = rig.Ui.LoadDocumentText("""
-            <rml><body>
+            <!DOCTYPE html><body>
               <div id="box" style="width: 160px; height: 50px; overflow: auto;">
                 <button id="inside" style="display: block; width: 120px; height: 24px;">Top</button>
                 <div style="height: 240px;"></div>
               </div>
-            </body></rml>
+            </body>
             """)!;
         doc.ShowModal();
         rig.Ui.Update(0.016f);
@@ -206,10 +206,10 @@ public sealed unsafe class UiNavigationTests
     {
         using var rig = new UiRig(400, 300);
         UiElement hud = rig.Show("""
-            <rml><body>
+            <!DOCTYPE html><body>
               <button id="h1" style="display: block; width: 120px; height: 24px;">One</button>
               <button id="h2" style="display: block; width: 120px; height: 24px;">Two</button>
-            </body></rml>
+            </body>
             """);
 
         Assert.False(rig.Ui.WantsNavigation);
@@ -227,16 +227,16 @@ public sealed unsafe class UiNavigationTests
     {
         using var rig = new UiRig(400, 300);
         UiElement first = rig.Ui.LoadDocumentText("""
-            <rml><body>
+            <!DOCTYPE html><body>
               <button id="f1" style="display: block; width: 120px; height: 24px;">F1</button>
               <button id="f2" style="display: block; width: 120px; height: 24px;">F2</button>
-            </body></rml>
+            </body>
             """)!;
         UiElement second = rig.Ui.LoadDocumentText("""
-            <rml><body>
+            <!DOCTYPE html><body>
               <button id="s1" style="display: block; width: 120px; height: 24px;">S1</button>
               <button id="s2" style="display: block; width: 120px; height: 24px;">S2</button>
-            </body></rml>
+            </body>
             """)!;
 
         Assert.False(rig.Ui.WantsNavigation);
@@ -268,7 +268,7 @@ public sealed unsafe class UiNavigationTests
     {
         using var rig = new ScriptedRig(400, 300);
         IReadOnlyList<Value> result = rig.Run("""
-            local doc = ui:load_document_text("<rml><body><button id='ok'>OK</button></body></rml>")
+            local doc = ui:load_document_text("<!DOCTYPE html><body><button id='ok'>OK</button></body>")
             doc:show_modal()
             local open = ui.wants_navigation
             ui:update(0.016)
@@ -308,13 +308,13 @@ public sealed unsafe class UiNavigationTests
             PlatformHost.PumpEvents();
 
             UiElement doc = rig.Ui.LoadDocumentText("""
-                <rml><body>
+                <!DOCTYPE html><body>
                   <button id="b1" style="display: block; width: 120px; height: 24px; margin: 4px 0;">One</button>
                   <button id="b2" style="display: block; width: 120px; height: 24px; margin: 4px 0;">Two</button>
                   <button id="b3" style="display: block; width: 120px; height: 24px; margin: 4px 0;">Three</button>
                   <button id="b4" style="display: block; width: 120px; height: 24px; margin: 4px 0;">Four</button>
                   <button id="b5" style="display: block; width: 120px; height: 24px; margin: 4px 0;">Five</button>
-                </body></rml>
+                </body>
                 """)!;
             doc.ShowModal();
             rig.Ui.Update(0.016f);
@@ -392,9 +392,9 @@ public sealed unsafe class UiNavigationTests
             using var uiInput = new UiInput(rig.Ui, 0) { Suspended = () => suspended };
 
             UiElement doc = rig.Ui.LoadDocumentText("""
-                <rml><body>
+                <!DOCTYPE html><body>
                   <button id="b1" style="display: block; width: 120px; height: 24px;">One</button>
-                </body></rml>
+                </body>
                 """)!;
             int cancels = 0;
             int keyDowns = 0;

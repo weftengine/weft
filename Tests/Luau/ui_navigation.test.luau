@@ -9,7 +9,7 @@ end
 
 test.describe("modal menus", function()
 	test.it("tracks wants_navigation while a modal document is open", function()
-		local doc = ui:load_document_text("<rml><body><button id='first'>First</button></body></rml>")
+		local doc = ui:load_document_text("<!DOCTYPE html><body><button id='first'>First</button></body>")
 		assert(doc ~= nil)
 		doc:show_modal()
 		test.expect(ui.wants_navigation).toBe(true)

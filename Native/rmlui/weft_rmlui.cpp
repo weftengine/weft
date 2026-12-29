@@ -1,6 +1,7 @@
 // Our C API over RmlUi: see weft_rmlui.h.
 
 #include "weft_rmlui.h"
+#include "weft_html.h"
 #include "weft_scripts.h"
 
 #include <algorithm>
@@ -825,6 +826,8 @@ namespace
 
         void LoadInlineScript(const Rml::String& content, const Rml::String& source, int line) override
         {
+            if (Defer({content, source, line, false}))
+                return;
             ScriptCall call;
             if (g_host.load_inline_script != nullptr)
                 g_host.load_inline_script(g_host.user, DocumentId(this), Allocate(this), source.c_str(), content.c_str(), (int32_t)line);
@@ -832,15 +835,71 @@ namespace
 
         void LoadExternalScript(const Rml::String& path) override
         {
+            if (Defer({"", path, 0, true}))
+                return;
             ScriptCall call;
             if (g_host.load_external_script != nullptr)
                 g_host.load_external_script(g_host.user, DocumentId(this), Allocate(this), path.c_str());
         }
 
+        // As in a browser, the scripts of the <head> run before the body is there. The others run when the whole page is built, before its load event.
+        void RunDeferredScripts()
+        {
+            std::vector<Script> scripts = std::move(deferred);
+            deferred.clear();
+            built = true;
+            for (const Script& script : scripts)
+            {
+                if (script.external)
+                    LoadExternalScript(script.source);
+                else
+                    LoadInlineScript(script.content, script.source, script.line);
+            }
+        }
+
+        size_t early = 0; // scripts that are yet to run at once
+        bool built = false;
+
     private:
+        struct Script
+        {
+            Rml::String content;
+            Rml::String source;
+            int line;
+            bool external;
+        };
+
+        bool Defer(Script script)
+        {
+            if (built)
+                return false;
+            if (early > 0)
+            {
+                early--;
+                return false;
+            }
+
+            deferred.push_back(std::move(script));
+            return true;
+        }
+
+        std::vector<Script> deferred;
         bool wantsBase;
         bool baseApplied = false;
     };
+
+    class HtmlPlugin final : public Rml::Plugin
+    {
+        int GetEventClasses() override { return EVT_DOCUMENT; }
+
+        void OnDocumentLoad(Rml::ElementDocument* document) override
+        {
+            if (auto* mine = dynamic_cast<ArDocument*>(document); mine != nullptr && !mine->built)
+                mine->RunDeferredScripts();
+        }
+    };
+
+    HtmlPlugin g_htmlPlugin;
 
     Rml::ElementInstancerGeneric<ArDocument> g_documentInstancer;
 
@@ -1036,6 +1095,15 @@ namespace
     }
 }
 
+namespace weft
+{
+    void SetEarlyScripts(Rml::ElementDocument& document, size_t count)
+    {
+        if (auto* mine = dynamic_cast<ArDocument*>(&document))
+            mine->early = count;
+    }
+}
+
 extern "C"
 {
     WEFT_RMLUI_API void ar_sink_write(void* sink, const void* data, size_t size)
@@ -1058,6 +1126,8 @@ extern "C"
         Rml::SetRenderInterface(&g_render);
         Rml::SetFileInterface(&g_files);
         g_initialized = Rml::Initialise();
+        if (g_initialized)
+            Rml::RegisterPlugin(&g_htmlPlugin);
         if (g_initialized)
         {
             // Documents and on* attributes reach the host's scripts.
@@ -1084,12 +1154,12 @@ extern "C"
         g_host = {};
     }
 
-    WEFT_RMLUI_API bool ar_set_base_style(const char* rcss)
+    WEFT_RMLUI_API bool ar_set_base_style(const char* css)
     {
         if (!g_initialized)
             return false;
-        g_baseSheet = rcss != nullptr && rcss[0] != 0 ? Rml::Factory::InstanceStyleSheetString(rcss) : nullptr;
-        return rcss == nullptr || rcss[0] == 0 || (bool)g_baseSheet;
+        g_baseSheet = css != nullptr && css[0] != 0 ? Rml::Factory::InstanceStyleSheetString(css) : nullptr;
+        return css == nullptr || css[0] == 0 || (bool)g_baseSheet;
     }
 
     WEFT_RMLUI_API const char* ar_version(void)
@@ -1154,11 +1224,11 @@ extern "C"
         Rml::ReleaseTextures();
     }
 
-    WEFT_RMLUI_API ArElement ar_context_load_document_text(ArContext* context, const char* rml, const char* sourceUrl)
+    WEFT_RMLUI_API ArElement ar_context_load_document_text(ArContext* context, const char* html, const char* sourceUrl)
     {
-        if (context == nullptr || rml == nullptr)
+        if (context == nullptr || html == nullptr)
             return 0;
-        return Allocate(LoadWithBase([&] { return ContextOf(context)->LoadDocumentFromMemory(rml, sourceUrl != nullptr ? sourceUrl : "[document from memory]"); }));
+        return Allocate(LoadWithBase([&] { return ContextOf(context)->LoadDocumentFromMemory(html, sourceUrl != nullptr ? sourceUrl : "[document from memory]"); }));
     }
 
     WEFT_RMLUI_API ArElement ar_context_load_document(ArContext* context, const char* path)
@@ -1217,12 +1287,12 @@ extern "C"
         return e != nullptr ? Allocate(e->GetOwnerDocument()) : 0;
     }
 
-    WEFT_RMLUI_API bool ar_document_add_style(ArElement document, const char* rcss, bool underneath)
+    WEFT_RMLUI_API bool ar_document_add_style(ArElement document, const char* css, bool underneath)
     {
         Rml::ElementDocument* doc = DocumentOf(document);
-        if (doc == nullptr || rcss == nullptr)
+        if (doc == nullptr || css == nullptr)
             return false;
-        Rml::SharedPtr<Rml::StyleSheetContainer> sheet = Rml::Factory::InstanceStyleSheetString(rcss);
+        Rml::SharedPtr<Rml::StyleSheetContainer> sheet = Rml::Factory::InstanceStyleSheetString(css);
         if (!sheet)
             return false;
         const Rml::StyleSheetContainer* current = doc->GetStyleSheetContainer();
@@ -1548,18 +1618,18 @@ extern "C"
         return true;
     }
 
-    WEFT_RMLUI_API int32_t ar_element_get_inner_rml(ArElement element, char* buffer, int32_t capacity)
+    WEFT_RMLUI_API int32_t ar_element_get_inner_html(ArElement element, char* buffer, int32_t capacity)
     {
         Rml::Element* e = Get(element);
         return e != nullptr ? CopyOut(e->GetInnerRML(), buffer, capacity) : -1;
     }
 
-    WEFT_RMLUI_API bool ar_element_set_inner_rml(ArElement element, const char* rml)
+    WEFT_RMLUI_API bool ar_element_set_inner_html(ArElement element, const char* html)
     {
         Rml::Element* e = Get(element);
-        if (e == nullptr || rml == nullptr || !CanChangeChildren(e))
+        if (e == nullptr || html == nullptr || !CanChangeChildren(e))
             return false;
-        e->SetInnerRML(rml);
+        e->SetInnerRML(html);
         return true;
     }
 

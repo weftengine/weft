@@ -169,6 +169,42 @@ includes the notice. RmlUi carries two third-party parts, whose licenses travel 
 Courier Prime Code and Courier Prime Code Italic (Copyright (c) 2013 Quote-Unquote Apps, with the Reserved Font Name Courier Prime, under the SIL Open Font License 1.1; `ThirdParty/rmlui/Source/Debugger/LICENSE.txt`).
 The debugger is part of the library in every build, so a game includes the font notice with it.
 
+## lexbor
+
+HTML pages of the UI are parsed by lexbor (`ThirdParty/lexbor/LICENSE` and `NOTICE`: Apache-2.0, "Copyright 2018-2020 Alexander Borisov"), which is part of the `rmlui` library. Its number conversion
+(`ThirdParty/lexbor/source/lexbor/core/dtoa.c`, `strtod.c`, `diyfp.c`) comes from NGINX and is under the 2-clause BSD license. A game that ships the `rmlui` library includes `LICENSE`, `NOTICE` and this notice:
+
+```text
+Copyright (C) 2015-2019 NGINX, Inc.
+Copyright (C) 2019-2025 F5, Inc.
+Copyright (C) 2015-2021 Igor Sysoev
+Copyright (C) 2017-2025 Dmitry Volyntsev
+Copyright (C) 2019-2022 Alexander Borisov
+Copyright (C) 2022-2025 Vadim Zhestikov
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+SUCH DAMAGE.
+```
+
 ## Inter
 
 The engine's default UI font, Inter (`Source/Weft.UI/Fonts`: Regular, Bold and Italic, embedded in `Weft.UI.dll`), is Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter) and licensed under the SIL Open Font

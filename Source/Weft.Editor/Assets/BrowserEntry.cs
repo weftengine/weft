@@ -159,7 +159,7 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
     /// <summary>Opening the row takes the place of the scene that is being edited, which cannot be while the game runs.</summary>
     public bool OpensInPlaceOfTheScene => IsScene || IsPrefab;
 
-    private static readonly AssetFormat[] s_textSources = [AssetFormats.Luau, AssetFormats.Slang, AssetFormats.XmlData, AssetFormats.Rml, AssetFormats.Rcss, AssetFormats.Effect, AssetFormats.Terrain];
+    private static readonly AssetFormat[] s_textSources = [AssetFormats.Luau, AssetFormats.Slang, AssetFormats.XmlData, AssetFormats.Html, AssetFormats.Css, AssetFormats.Effect, AssetFormats.Terrain];
 
     /// <summary>The picture of a file with <paramref name="format"/>, or of one no format knows (<paramref name="format"/> null).</summary>
     public static BrowserIcon IconOf(AssetFormat? format)
@@ -235,8 +235,8 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
         (AssetFormats.Slang, BrowserIcon.Shader),
         (AssetFormats.Luau, BrowserIcon.Script),
         (AssetFormats.XmlData, BrowserIcon.Document),
-        (AssetFormats.Rml, BrowserIcon.Document),
-        (AssetFormats.Rcss, BrowserIcon.Document),
+        (AssetFormats.Html, BrowserIcon.Document),
+        (AssetFormats.Css, BrowserIcon.Document),
     ];
 }
 

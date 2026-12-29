@@ -895,7 +895,7 @@ public class CommandTests
 
             Assert.All(cooked, path => Assert.True(Weft.Content.Xml.XmlBinary.IsBinary(files.ReadAllBytes(path)), path));
             Assert.StartsWith("<Mod ", files.ReadAllText("res://packages/core/mod.wmod"), StringComparison.Ordinal);
-            Assert.StartsWith("<rml>", files.ReadAllText("res://packages/core/ui/fixture.rml"), StringComparison.Ordinal);
+            Assert.StartsWith("<!DOCTYPE html>", files.ReadAllText("res://packages/core/ui/fixture.html"), StringComparison.Ordinal);
             Assert.StartsWith("<Mod ", files.ReadAllText("res://dev_mods/patcher/mod.wmod"), StringComparison.Ordinal);
             Assert.False(files.FileExists("res://icon.png")); // the source of an imported asset is not in a cooked pack
             Assert.False(files.FileExists("res://packages/core/anims/walk.glb")); // nor is that of a package's, which the game names mod://core/anims/walk.glb
@@ -1972,7 +1972,7 @@ public sealed class WorldRenderingTests : Weft.Graphics.Tests.GpuTest
     {
         using var scratch = new Scratch();
         string game = Scene(scratch, """
-            local doc = ui:load_document_text('<rml><head><style>#box { margin: 20px; width: 50px; height: 50px; background-color: #ff0000; }</style></head><body><div id="box"></div></body></rml>')
+            local doc = ui:load_document_text('<!DOCTYPE html><head><style>#box { margin: 20px; width: 50px; height: 50px; background-color: #ff0000; }</style></head><body><div id="box"></div></body>')
             assert(doc ~= nil, "the document loads")
             doc:show()
             local clicks = 0
@@ -2015,7 +2015,7 @@ public sealed class WorldRenderingTests : Weft.Graphics.Tests.GpuTest
     {
         using var scratch = new Scratch();
         string game = Scene(scratch, """
-            local doc = ui:load_document("mod://scene/ui/panel.rml")
+            local doc = ui:load_document("mod://scene/ui/panel.html")
             assert(doc ~= nil, "the document loads")
             doc:show()
 
@@ -2030,16 +2030,15 @@ public sealed class WorldRenderingTests : Weft.Graphics.Tests.GpuTest
                 end
             end)
             """);
-        scratch.Write("game/packages/scene/ui/panel.rml", """
-            <rml>
+        scratch.Write("game/packages/scene/ui/panel.html", """
+            <!DOCTYPE html>
             <head>
               <style>#box { margin: 20px; width: 50px; height: 50px; }</style>
-              <script src="panel.luau"/>
+              <script type="text/luau" src="panel.luau"></script>
             </head>
             <body data-model="panel">
               <div id="box" data-style-background-color="color" onclick="press(event)"></div>
             </body>
-            </rml>
             """);
         scratch.Write("game/packages/scene/ui/panel.luau", """
             local data = { color = "#ff0000", presses = 0 }

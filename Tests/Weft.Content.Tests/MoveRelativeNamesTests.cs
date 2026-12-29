@@ -57,13 +57,13 @@ public class MoveRelativeNamesTests
         using var game = new MoveGame();
         game.AddAsset("ui/icons/coin.png", MoveGame.UidOfNumber(1));
         game.AddAsset("ui/frame.png", MoveGame.UidOfNumber(2));
-        game.Write("ui/hud.rml", "<rml>\n<head><link type=\"text/rcss\" href=\"hud.rcss\"/></head>\n<body>\n<img src=\"icons/coin.png\"/><img src=\"res://ui/icons/coin.png\"/>\n<img src='../ui/icons/coin.png'/>\n<p>icons/coin.pngx</p></body></rml>");
-        game.Write("ui/hud.rcss", "body {\n  decorator: image( frame.png stretch );\n}\n");
+        game.Write("ui/hud.html", "<!DOCTYPE html>\n<head><link rel=\"stylesheet\" href=\"hud.css\"></head>\n<body>\n<img src=\"icons/coin.png\"/><img src=\"res://ui/icons/coin.png\"/>\n<img src='../ui/icons/coin.png'/>\n<p>icons/coin.pngx</p></body>");
+        game.Write("ui/hud.css", "body {\n  decorator: image( frame.png stretch );\n}\n");
         game.Commit();
 
-        Assert.Equal(["res://ui/hud.rml:4 res://ui/icons/coin.png", "res://ui/hud.rml:4 res://ui/icons/coin.png", "res://ui/hud.rml:5 res://ui/icons/coin.png"], Mentions(game, ("res://ui/icons/coin.png", "res://art/coin.png")));
-        Assert.Equal(["res://ui/hud.rcss:2 res://ui/frame.png"], Mentions(game, ("res://ui/frame.png", "res://ui/border.png")));
-        Assert.Equal(["res://ui/hud.rml:2 res://ui/hud.rcss"], Mentions(game, ("res://ui/hud.rcss", "res://ui/style.rcss")));
+        Assert.Equal(["res://ui/hud.html:4 res://ui/icons/coin.png", "res://ui/hud.html:4 res://ui/icons/coin.png", "res://ui/hud.html:5 res://ui/icons/coin.png"], Mentions(game, ("res://ui/icons/coin.png", "res://art/coin.png")));
+        Assert.Equal(["res://ui/hud.css:2 res://ui/frame.png"], Mentions(game, ("res://ui/frame.png", "res://ui/border.png")));
+        Assert.Equal(["res://ui/hud.html:2 res://ui/hud.css"], Mentions(game, ("res://ui/hud.css", "res://ui/style.css")));
     }
 
     [Fact]
@@ -72,13 +72,13 @@ public class MoveRelativeNamesTests
         using var game = new MoveGame();
         game.AddAsset("ui/coin.png", MoveGame.UidOfNumber(1));
         game.AddAsset("shared/font.png", MoveGame.UidOfNumber(2));
-        game.Write("ui/hud.rml", "<rml><img src=\"coin.png\"/>\n<img src=\"/shared/font.png\"/><img src=\"missing.png\"/></rml>");
+        game.Write("ui/hud.html", "<!DOCTYPE html><img src=\"coin.png\"/>\n<img src=\"/shared/font.png\"/><img src=\"missing.png\"/>");
         game.Commit();
 
-        Assert.Equal(["res://ui/hud.rml:1 res://ui/coin.png"], Mentions(game, ("res://ui/hud.rml", "res://screens/hud.rml")));
-        Assert.Empty(Mentions(game, ("res://ui/hud.rml", "res://ui/main.rml")));                                                          // the same folder
-        Assert.Empty(Mentions(game, ("res://ui/hud.rml", "res://screens/hud.rml"), ("res://ui/coin.png", "res://screens/coin.png")));     // together
-        Assert.Equal(["res://ui/hud.rml:1 res://ui/coin.png"], Mentions(game, ("res://ui/hud.rml", "res://screens/hud.rml"), ("res://ui/coin.png", "res://art/coin.png")));
+        Assert.Equal(["res://ui/hud.html:1 res://ui/coin.png"], Mentions(game, ("res://ui/hud.html", "res://screens/hud.html")));
+        Assert.Empty(Mentions(game, ("res://ui/hud.html", "res://ui/main.html")));                                                          // the same folder
+        Assert.Empty(Mentions(game, ("res://ui/hud.html", "res://screens/hud.html"), ("res://ui/coin.png", "res://screens/coin.png")));     // together
+        Assert.Equal(["res://ui/hud.html:1 res://ui/coin.png"], Mentions(game, ("res://ui/hud.html", "res://screens/hud.html"), ("res://ui/coin.png", "res://art/coin.png")));
     }
 
     [Fact]
