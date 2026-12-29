@@ -19,6 +19,7 @@ The Viewport renders the active scene through the editor camera.
 - **Click** an entity to select it; **drag** on empty space to box-select multiple entities.
 - Press **W**, **E**, or **R** (with pointer over the Viewport) to switch between **Move**, **Rotate**, and **Scale** gizmos.
 - Dragging a gizmo axis, plane, or ring records a single undo step.
+- Hold **Ctrl+Shift** and drag with the left button to put the selection on what is under the pointer: a face of a model's bounding box (not its exact shape), or the ground (height 0) where there is no model. Several entities move as one group, nothing turns, and the whole drag is one undo step.
 
 Right-click an entity for a menu with **Show the selection**, Copy, Cut, Duplicate, Delete and **Create prefab**; on empty ground the menu has Paste and **Create**.
 

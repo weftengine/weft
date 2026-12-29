@@ -32,6 +32,7 @@ Engine-specific formats start with `w` (`.wscn`, `.wmdl`, `.wpak`, ...), except 
 | `.wtex` | Imported texture (portable or GPU-compressed) | Binary (`WTEX`, v1) | [Binary formats](../../engine/content/binary-formats.md) |
 | `.wsnd` | Imported sound | Binary (`WSND`, v1) | [Binary formats](../../engine/content/binary-formats.md) |
 | `.wnav` | Navigation mesh (baked from the physics world; read as it is, not an import) | Binary (`WNAV`, v1 and v2) | [Navigation](../navigation/navigation.md#the-mesh-file) |
+| `.wsav` | Save slot | Binary (`WSAV`, v1) | [Save games](saves.md) |
 
 ## Sidecars and artifacts
 
@@ -55,6 +56,5 @@ Not yet read or written by the engine; layouts may change.
 | `.wcol` | Cooked collision shapes | Binary (`WCOL`) |
 | `.wsky` | Sky and environment | XML |
 | `.wpp` | Post-process volume | XML |
-| `.wsav` | Save slot | XML |
 | `.wwld` | Streamed world | XML |
 | `.wbak` | Baked lighting | Binary (`WBAK`) |

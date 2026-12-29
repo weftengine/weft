@@ -55,6 +55,12 @@ The reader checks every count against the limits and the bytes left before it al
 
 The reader checks a `SKIN` and a `RAGD` block as it checks the rest: the sizes against the counts, every joint index against the skin's joints, every parent (the joints are in any order, not in a loop, and at most 1,024 deep; a part of a ragdoll comes after its parent), and every number for finiteness; the writer reads the block back before it writes the file. The textures are not in the file: each is a sibling sub-asset at `imported/<model>/<n>.wtex`.
 
+## `WSAV` (Save game, v1)
+
+`SaveFile` uses the common 64-byte binary container with `WSAV` magic and format version 1. Its blocks are `META` followed by `DATA` (Zstd). The `META` bytes, in order, are the schema version (`i32`), saved UTC time in Unix seconds (`i64`), play time in seconds (`f64`), title (UTF-8 byte length as `i32`, then bytes), mod count (`i32`, at most 512), and that many mod IDs in the same string form. The decoded metadata block must end there.
+
+The decompressed `DATA` bytes are the scene XML (string in the same form), value count (`i32`, at most 16,384), then that many key and value string pairs. Strings have a signed 32-bit byte length followed by UTF-8 bytes. The payload must end after the last value. The container checks block CRC-32C after decoding; unsupported format versions and invalid lengths or counts are rejected.
+
 ## `WTEX` (Texture, v1)
 
 - **`META`** (48 bytes): width, height, depth, layers, faces and number of mip levels (`u32` each), the flags (`u32`: portable 1, sRGB 2, two-channel normal map 4, alpha coverage 8, premultiplied 16, HDR 32, cube 64, array 128), then a byte each for the payload (0 UASTC, 1 RGBA8, 2 BC7, 3 BC5, 4 BC4, 5 BC6H, 6 half-float RGBA), the group, the LOD bias (signed) and the first level of the tail, the alpha cutoff (`f32`), then a byte each for the filter, whether mips are used, the wrap across and down, and the channels; zeros to the end.

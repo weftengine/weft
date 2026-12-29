@@ -46,6 +46,15 @@ The Inspector shows the selected entity's name and its components, each under a 
 
 ![The list of the Add button: a search field, and the components by kind](../../assets/screenshots/editor/add-component-menu.png){ width="260" }
 
+### Several entities
+
+With several entities selected, the Inspector lists the components that all of them have, and an edit goes to all of them:
+
+- A value that is not the same on all of them is marked as mixed (`---` in an asset field).
+- Only what you edit is written: one axis of a position, one angle, one flag. Each entity keeps its own values for the rest.
+- **Add** gives the component to those that lack it, and **Remove component** takes it from all.
+- Each edit is one undo step for all of them.
+
 ## Scenes and file dialogs
 
 **File > Save** (`Ctrl+S`) and **File > Open scene** use the OS file dialog when available, or the editor's built-in path/scene picker on headless or minimal desktops.
