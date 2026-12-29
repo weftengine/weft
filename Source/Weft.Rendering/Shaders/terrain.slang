@@ -358,7 +358,7 @@ float4 terrainForwardFs(TerrainForwardOutput input) : SV_Target
         Material material = push.draw->layers[top].material[0];
         float2 uv = transformUv(material.transforms[0], material.transforms[1], input.terrainXZ / max(push.draw->layers[top].tiling, 1e-3));
         float3 toEye = normalize(frame->cameraPosition.xyz - input.worldPosition);
-        return float4(textureView(frame->counts.y, material.textures0.x, material.streamSizes[0][0], uv, input.worldPosition) * (0.35 + 0.65 * saturate(dot(groundNormal, toEye))), 0.0);
+        return float4(textureView(frame->counts.y, material.textures0.x, material.streamSizes[0].x, uv, input.worldPosition) * (0.35 + 0.65 * saturate(dot(groundNormal, toEye))), 0.0);
     }
 
     for (uint k = 0; k < active; k++)

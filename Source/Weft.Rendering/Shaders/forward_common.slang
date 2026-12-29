@@ -188,7 +188,7 @@ float3 surfaceView(FrameData* frame, uint view, uint instance, uint draw, Materi
     {
         float2 uv = ((material.textures1.z >> SLOT_BASE_COLOR) & 1u) != 0 ? uv1 : uv0;
         uv = transformUv(material.transforms[SLOT_BASE_COLOR * 2], material.transforms[SLOT_BASE_COLOR * 2 + 1], uv);
-        return textureView(view, material.textures0.x, material.streamSizes[0][0], uv, worldPosition) * (0.35 + 0.65 * saturate(dot(geometricNormal, V)));
+        return textureView(view, material.textures0.x, material.streamSizes[0].x, uv, worldPosition) * (0.35 + 0.65 * saturate(dot(geometricNormal, V)));
     }
     default:
         return baseColor;
