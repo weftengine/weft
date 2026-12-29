@@ -11,12 +11,12 @@ namespace Weft.Content.Tests;
 
 public class WatcherTests
 {
-    /// <summary>Changes, collected until <paramref name="done"/> holds or twenty seconds pass.</summary>
+    /// <summary>Changes, collected until <paramref name="done"/> holds, or two minutes pass: the events come on the thread pool, which the other tests may keep busy for long on a small machine.</summary>
     private static List<string> Collect(VfsWatcher watcher, Func<List<string>, bool> done)
     {
         var all = new List<string>();
         var sw = Stopwatch.StartNew();
-        TimeSpan timeout = TimeSpan.FromSeconds(20);
+        TimeSpan timeout = TimeSpan.FromMinutes(2);
         while (sw.Elapsed < timeout && !done(all))
         {
             all.AddRange(watcher.TakeChanges());
