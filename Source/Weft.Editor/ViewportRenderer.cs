@@ -79,12 +79,18 @@ public sealed class ViewportRenderer : IDisposable
 
         if (playing)
         {
-            // The game's input actions work while the viewport has the keyboard and the pointer; the editor's own widgets keep them otherwise.
-            _devices = new InputDevices(session.Input) { KeyboardCaptured = () => !viewportHasKeyboard(), MouseCaptured = () => !viewportHasMouse() };
-
+            // Created before InputDevices so the UI handles each event first (closing a menu keeps WantsNavigation true for the same event, and calling Listen takes effect on the next one).
             // The game's UI gets the keys and the typed text while the viewport has the keyboard; the pointer is fed by the panel, in the panel's coordinates.
             _viewportHasKeyboard = viewportHasKeyboard;
-            _uiInput = new UiInput(session.Ui, 0) { PointerEnabled = false, KeyboardEnabled = viewportHasKeyboard };
+            _uiInput = new UiInput(session.Ui, 0) { PointerEnabled = false, KeyboardEnabled = viewportHasKeyboard, Suspended = () => session.Input.IsListening };
+
+            // The game's input actions work while the viewport has the keyboard and the pointer and the game's UI does not hold them; the editor's own widgets keep them otherwise.
+            _devices = new InputDevices(session.Input)
+            {
+                KeyboardCaptured = () => !viewportHasKeyboard() || session.Ui.WantsKeyboard || session.Ui.WantsNavigation,
+                MouseCaptured = () => !viewportHasMouse() || session.Ui.WantsMouse,
+                GamepadCaptured = () => session.Ui.WantsNavigation,
+            };
         }
     }
 

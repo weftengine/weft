@@ -520,6 +520,12 @@ WEFT_RMLUI_API void ar_context_unload_document(ArContext* context, ArElement doc
 
 WEFT_RMLUI_API void ar_document_show(ArElement document);
 WEFT_RMLUI_API void ar_document_hide(ArElement document);
+/**
+ * Shows a document as a modal one: it takes the focus and keeps it, no other document reacts to the pointer or the keys, and its body has the :modal pseudo-class (the base style lets the arrows and
+ * Tab move the focus there). The focus goes to the element with an autofocus attribute, or else to the first control. focus_visible: whether the focused element shows it (:focus-visible).
+ * Hiding the document, or showing it with ar_document_show, ends it.
+ */
+WEFT_RMLUI_API void ar_document_show_modal(ArElement document, bool focus_visible);
 
 /**
  * Adds the style rules in `rcss` to the document's: on top of what it has (they win where specificity ties), or with `underneath` below it (a base stylesheet that the document's own rules override).
@@ -537,6 +543,14 @@ WEFT_RMLUI_API ArElement ar_document_create_text(ArElement document, const char*
 WEFT_RMLUI_API ArElement ar_context_element_at(ArContext* context, float x, float y);
 WEFT_RMLUI_API bool ar_context_is_mouse_over_ui(ArContext* context);
 WEFT_RMLUI_API ArElement ar_context_focused_element(ArContext* context);
+/** The modal document that is shown and on top, or 0. */
+WEFT_RMLUI_API ArElement ar_context_modal_document(ArContext* context);
+/** "Back": closes the open list of the focused select, or else sends a "cancel" event to the modal document. False without a modal document. */
+WEFT_RMLUI_API bool ar_context_cancel(ArContext* context);
+/** Sends a "page" event with the parameter "direction" (-1 or 1) to the modal document. False without one. */
+WEFT_RMLUI_API bool ar_context_page(ArContext* context, int32_t direction);
+/** Scrolls what the focused element of the modal document is in: the nearest box that can scroll that way, by so many pixels. False when nothing moved. */
+WEFT_RMLUI_API bool ar_context_scroll_focused(ArContext* context, float x, float y);
 
 /* ---- Input ----
  * Each returns false when a document consumed the input (a button was clicked, a text field took the key): the game should then leave it alone. */

@@ -341,4 +341,60 @@ public sealed unsafe class ImGuiInputTests : IDisposable
 
         Assert.False(_host.WantsMouse);
     }
+
+    /// <summary>One frame with a window of three buttons (the first takes the focus as the window opens); returns which one has the focus, or -1.</summary>
+    private int FocusedButton()
+    {
+        PlatformHost.PumpEvents();
+        _host.BeginFrame(640, 360, 1f, 1f / 60f);
+        int focused = -1;
+        fixed (byte* window = "menu\0"u8, first = "first\0"u8, second = "second\0"u8, third = "third\0"u8)
+        {
+            ImGui.Begin(window, null, 0);
+            if (ImGui.IsWindowAppearing())
+            {
+                ImGui.SetKeyboardFocusHere(0);
+            }
+
+            byte*[] labels = [first, second, third];
+            for (int i = 0; i < labels.Length; i++)
+            {
+                ImGui.Button(labels[i], default);
+                focused = ImGui.IsItemFocused() ? i : focused;
+            }
+
+            ImGui.End();
+        }
+
+        _host.EndFrame();
+        return focused;
+    }
+
+    private int FocusAfterDown()
+    {
+        Key(Sdl.Scancode.Down, down: true, 0);
+        FocusedButton();
+        Key(Sdl.Scancode.Down, down: false, 0);
+        FocusedButton();
+        return FocusedButton();
+    }
+
+    [Fact]
+    public void TheArrowKeysLeaveTheWidgetsAloneWhileKeyboardNavigationIsOff()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            FocusedButton();
+        }
+
+        Assert.True(_host.KeyboardNavigation);
+        Assert.Equal(1, FocusAfterDown());
+
+        _host.KeyboardNavigation = false;
+        Assert.Equal(1, FocusAfterDown());
+        Assert.False(_host.WantsKeyboard);
+
+        _host.KeyboardNavigation = true;
+        Assert.Equal(2, FocusAfterDown());
+    }
 }

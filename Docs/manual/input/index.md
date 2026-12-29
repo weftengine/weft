@@ -47,7 +47,7 @@ Helper methods on `input.map`: `normalize_binding(text)`, `binding_error(text)` 
 - **Most-specific modifiers win:** Pressing `Shift+Tab` fires only `Shift+Tab`, not `Tab`; holding `Shift` still allows `W` to fire if no `Shift+W` exists.
 - **Hold (`0.4` s) & Double tap (`0.3` s):** A key with both press and `Hold` bindings fires press on quick release, or hold after `0.4` s. A key with `Double` waits `0.3` s for a second tap before firing single press.
 - **Axes & dead zones:** Gamepad sticks and triggers apply a `0.2` dead zone scaled to `0..1`. Centred joystick axes use `0.05` and end-resting joystick axes (pedals, throttles) use `0.02`. Axes also emit digital presses past `0.5` and release below `0.4`.
-- **UI capture & focus:** While the dev overlay or UI captures keyboard/mouse, new presses and mouse motion are suppressed, while releases always deliver (no stuck keys). Losing window focus releases all inputs.
+- **UI capture & focus:** While the dev overlay or UI captures keyboard/mouse, new presses and mouse motion are suppressed, while releases always deliver (no stuck keys). While a [modal menu](../ui/index.md#menus-gamepad-and-keyboard) is open (`ui.wants_navigation`), keyboard and controller presses are captured too and axes may only return toward rest (crossing rest sends `0`); `input:listen()` still receives captured inputs starting with the next event so rebinding works inside menus. Losing window focus releases all inputs.
 
 ## Rebinding
 

@@ -9,6 +9,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Source/Weft.UI/Weft.UI.csproj" />
+    <ProjectReference Include="../../Source/Weft.Input/Weft.Input.csproj" />
     <ProjectReference Include="../../Source/Weft.Scripting/Weft.Scripting.csproj" />
     <Compile Include="../Weft.Native.Tests/NativeRequirements.cs" Link="NativeRequirements.cs" />
     <Compile Include="../Weft.Graphics.Tests/GpuFixture.cs" Link="GpuFixture.cs" />

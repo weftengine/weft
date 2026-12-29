@@ -15,6 +15,34 @@ using Sdl = Weft.Native.Sdl;
 
 namespace Weft.UI;
 
+/// <summary>A navigation action sent to the open modal menu.</summary>
+public enum UiNavigation
+{
+    /// <summary>Move focus or adjust a control upward.</summary>
+    Up,
+
+    /// <summary>Move focus or adjust a control downward.</summary>
+    Down,
+
+    /// <summary>Move focus or adjust a control to the left.</summary>
+    Left,
+
+    /// <summary>Move focus or adjust a control to the right.</summary>
+    Right,
+
+    /// <summary>Activate the focused control.</summary>
+    Accept,
+
+    /// <summary>Close an open select list, or send a <c>cancel</c> event to the modal document.</summary>
+    Cancel,
+
+    /// <summary>Send a <c>page</c> event with <c>direction</c> -1 to the modal document.</summary>
+    PreviousPage,
+
+    /// <summary>Send a <c>page</c> event with <c>direction</c> 1 to the modal document.</summary>
+    NextPage,
+}
+
 /// <summary>
 /// The game's user interface: RmlUi with one context (the screen), its documents, fonts and input, behind the script global <c>ui</c>. Documents are written in RML and RCSS (HTML and CSS as RmlUi
 /// knows them) with scripts of their own in Luau, or built from Luau; both go through <see cref="UiElement"/>s. RmlUi is process-wide, so there is one system at a time.
@@ -46,6 +74,10 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     private ulong _fakeHandles = 1;
     private int _framesSincePrune;
     private bool _debugger;
+    private bool _hadModal;
+    private bool _lastInputWasMouse;
+    private int _lastMouseX = int.MinValue;
+    private int _lastMouseY = int.MinValue;
     private bool _disposed;
 
     private readonly List<(long Id, ScriptFunction Handler)> _updates = [];
@@ -202,6 +234,30 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         }
     }
 
+    /// <summary>True while a modal document is shown, and until the end of the frame in which the last one closed so the press that closed it does not also reach the game.</summary>
+    [Property]
+    public bool WantsNavigation => !_disposed && (HasModalDocument || _hadModal);
+
+    internal bool HasModalDocument
+    {
+        get
+        {
+            if (_disposed)
+            {
+                return false;
+            }
+
+            ulong modal = Rml.ContextModalDocument(Context);
+            if (modal == 0)
+            {
+                return false;
+            }
+
+            Rml.ElementRelease(modal);
+            return true;
+        }
+    }
+
     /// <summary>The mouse cursor the UI wants (<c>pointer</c>, <c>text</c>, <c>default</c>...), as RmlUi last said.</summary>
     public string Cursor { get; private set; } = "default";
 
@@ -250,6 +306,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
             _time += Math.Max(deltaSeconds, 0f);
             RunUpdateHandlers(deltaSeconds);
             changed = Rml.ContextUpdate(Context);
+            _hadModal = HasModalDocument;
         }
         finally
         {
@@ -378,6 +435,14 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         return element;
     }
 
+    internal void ShowModal(ulong document)
+    {
+        if (!_disposed)
+        {
+            Rml.DocumentShowModal(document, !_lastInputWasMouse);
+        }
+    }
+
     internal void CloseDocument(UiElement document)
     {
         if (!_disposed && !document.IsDestroyed && Rml.ElementIsAlive(document.Native))
@@ -474,18 +539,101 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
     // ---- Input ----
 
+    /// <summary>The player uses keys or a gamepad now: the next menu that opens shows where the focus is.</summary>
+    internal void UsesButtons() => _lastInputWasMouse = false;
+
     /// <summary>The pointer moved to (<paramref name="x"/>, <paramref name="y"/>) pixels. False when the UI used it.</summary>
-    public bool MouseMove(int x, int y, int modifiers = 0) => Rml.ContextMouseMove(Context, x, y, modifiers);
+    public bool MouseMove(int x, int y, int modifiers = 0)
+    {
+        if (x != _lastMouseX || y != _lastMouseY)
+        {
+            _lastMouseX = x;
+            _lastMouseY = y;
+            _lastInputWasMouse = true;
+        }
+
+        return Rml.ContextMouseMove(Context, x, y, modifiers);
+    }
 
     /// <summary>A button went down or up: 0 left, 1 right, 2 middle. False when the UI used it.</summary>
-    public bool MouseButton(int button, bool down, int modifiers = 0) => Rml.ContextMouseButton(Context, button, down, modifiers);
+    public bool MouseButton(int button, bool down, int modifiers = 0)
+    {
+        _lastInputWasMouse = true;
+        return Rml.ContextMouseButton(Context, button, down, modifiers);
+    }
 
-    public bool MouseWheel(float x, float y, int modifiers = 0) => Rml.ContextMouseWheel(Context, x, y, modifiers);
+    public bool MouseWheel(float x, float y, int modifiers = 0)
+    {
+        _lastInputWasMouse = true;
+        return Rml.ContextMouseWheel(Context, x, y, modifiers);
+    }
 
     public bool MouseLeave() => Rml.ContextMouseLeave(Context);
 
     /// <summary>A key went down or up (<see cref="ArKey"/>).</summary>
-    public bool Key(ArKey key, bool down, int modifiers = 0) => Rml.ContextKey(Context, (int)key, down, modifiers);
+    public bool Key(ArKey key, bool down, int modifiers = 0)
+    {
+        _lastInputWasMouse = false;
+        return Rml.ContextKey(Context, (int)key, down, modifiers);
+    }
+
+    /// <summary>
+    /// Sends a navigation action to the open modal document (does nothing without one, or while updating or running a script): the directions and <see cref="UiNavigation.Accept"/> send the matching
+    /// key down and up through <see cref="Key"/>, <see cref="UiNavigation.Cancel"/> closes an open select list or sends <c>cancel</c>, and the pages send <c>page</c> with <c>direction</c> -1 or 1.
+    /// </summary>
+    public bool Navigate(UiNavigation what)
+    {
+        if (_disposed || _updating || Rml.IsScriptRunning() || !HasModalDocument)
+        {
+            return false;
+        }
+
+        _lastInputWasMouse = false;
+        switch (what)
+        {
+            case UiNavigation.Up:
+                return PressNavigationKey(ArKey.Up);
+            case UiNavigation.Down:
+                return PressNavigationKey(ArKey.Down);
+            case UiNavigation.Left:
+                return PressNavigationKey(ArKey.Left);
+            case UiNavigation.Right:
+                return PressNavigationKey(ArKey.Right);
+            case UiNavigation.Accept:
+                return PressNavigationKey(ArKey.Return);
+            case UiNavigation.Cancel:
+                return Rml.ContextCancel(Context);
+            case UiNavigation.PreviousPage:
+                return Rml.ContextPage(Context, -1);
+            case UiNavigation.NextPage:
+                return Rml.ContextPage(Context, 1);
+            default:
+                return false;
+        }
+    }
+
+    private bool PressNavigationKey(ArKey key)
+    {
+        _ = Key(key, down: true);
+        if (!_disposed)
+        {
+            _ = Key(key, down: false);
+        }
+
+        return true;
+    }
+
+    /// <summary>Scrolls the nearest scrollable box around the focused element of the open modal document by (<paramref name="x"/>, <paramref name="y"/>) pixels. Returns true when it moved.</summary>
+    public bool ScrollFocused(float x, float y)
+    {
+        if (_disposed || _updating || Rml.IsScriptRunning() || !HasModalDocument)
+        {
+            return false;
+        }
+
+        _lastInputWasMouse = false;
+        return Rml.ContextScrollFocused(Context, x, y);
+    }
 
     /// <summary>Typed text, as UTF-8 characters.</summary>
     public bool Text(string text)
@@ -811,6 +959,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
         CloseModels();
         _disposed = true;
+        _hadModal = false;
         _listeners.Clear();
         _updates.Clear();
         Rml.Shutdown();

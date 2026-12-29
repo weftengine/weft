@@ -31,6 +31,9 @@ public static unsafe class PlatformHost
 
     public static event RawEventCallback? RawEvent;
 
+    /// <summary>Increases by one before each SDL event is passed to <see cref="RawEvent"/>.</summary>
+    public static long EventSequence { get; private set; }
+
     /// <summary>
     /// Raised when the user drops files or folders from the operating system onto a window: once per drag-and-drop (see <see cref="FileDrop"/>), from <see cref="PumpEvents"/> on the main thread, with copies of
     /// the paths. A handler that throws is logged and does not stop the pump.
@@ -117,6 +120,7 @@ public static unsafe class PlatformHost
         Event sdlEvent;
         while (SDL.PollEvent(&sdlEvent))
         {
+            EventSequence++;
             RawEvent?.Invoke(in sdlEvent);
             Deliver(s_drops.Handle(in sdlEvent));
 

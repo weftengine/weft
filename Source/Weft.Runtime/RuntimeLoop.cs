@@ -351,11 +351,12 @@ internal static class RuntimeLoop
             using var view = new WorldView(device, shaders, session, overlays);
             host.Attach(window);
             using var keys = new Keys(window.Id);
-            using var uiInput = new UiInput(session.Ui, window.Id);
+            using var uiInput = new UiInput(session.Ui, window.Id) { Suspended = () => session.Input.IsListening };
             using var devices = new Weft.Input.InputDevices(session.Input)
             {
-                KeyboardCaptured = () => host.WantsKeyboard || session.Ui.WantsKeyboard,
+                KeyboardCaptured = () => host.WantsKeyboard || session.Ui.WantsKeyboard || session.Ui.WantsNavigation,
                 MouseCaptured = () => host.WantsMouse || session.Ui.WantsMouse,
+                GamepadCaptured = () => session.Ui.WantsNavigation,
             };
             DevOverlay? overlay = options.WindowHasOverlay ? new DevOverlay() : null;
             var frozen = new StrongBox<bool>();
@@ -383,7 +384,7 @@ internal static class RuntimeLoop
 
                 uiInput.Update(window, applyCursor: !host.WantsMouse);
                 eventsZone.Dispose();
-                if (keys.Pressed(Sdl.Scancode.Escape) && GameLibrary.EscapeQuits && !host.WantsKeyboard && !session.Ui.WantsKeyboard)
+                if (keys.Pressed(Sdl.Scancode.Escape) && GameLibrary.EscapeQuits && !host.WantsKeyboard && !session.Ui.WantsKeyboard && !session.Ui.WantsNavigation)
                 {
                     break;
                 }
@@ -396,6 +397,7 @@ internal static class RuntimeLoop
                 Update(session, delta, frozen.Value);
 
                 ProfilerZone guiZone = Profiler.Zone(s_guiZone);
+                host.KeyboardNavigation = !session.Ui.WantsNavigation; // the keys of the game's menu do not also move through the overlay
                 host.BeginFrame(Math.Max(delta, 1e-4f));
                 ScriptGui.RunGui();
                 overlay?.Draw(new DevOverlayData

@@ -77,6 +77,28 @@ button:hover, input.submit:hover, input.button:hover { background-color: #4b5563
 button:active, input.submit:active, input.button:active { background-color: #1f2937; }
 button:disabled, input:disabled { opacity: 0.5; cursor: unavailable; }
 
+/* Modal menus: keyboard and gamepad navigation apply only inside a modal document, so HUDs stay untouched. */
+body:modal {
+	nav: auto;
+}
+
+body:modal button:not([disabled]),
+body:modal a:not([disabled]),
+body:modal input:not([disabled]),
+body:modal select:not([disabled]),
+body:modal textarea:not([disabled]) {
+	tab-index: auto;
+	nav: auto;
+}
+
+body:modal button:focus-visible,
+body:modal a:focus-visible,
+body:modal input:focus-visible,
+body:modal select:focus-visible,
+body:modal textarea:focus-visible {
+	box-shadow: 0 0 0 2px #3b82f6;
+}
+
 /* Tables. */
 table { box-sizing: border-box; display: table; }
 tr { box-sizing: border-box; display: table-row; }

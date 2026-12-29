@@ -14,6 +14,7 @@
 
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/ElementText.h>
+#include <RmlUi/Core/Elements/ElementFormControlSelect.h>
 #include <RmlUi/Core/DecorationTypes.h>
 #include <RmlUi/Core/ElementInstancer.h>
 #include <RmlUi/Core/EventListenerInstancer.h>
@@ -1020,6 +1021,19 @@ namespace
         Rml::Element* element = Get(handle);
         return element != nullptr ? rmlui_dynamic_cast<Rml::ElementDocument*>(element) : nullptr;
     }
+
+    // The modal document on top (the last one drawn), or null.
+    Rml::ElementDocument* ModalOf(ArContext* context)
+    {
+        Rml::Context* c = ContextOf(context);
+        for (int i = c->GetNumDocuments() - 1; i >= 0; i--)
+        {
+            Rml::ElementDocument* document = c->GetDocument(i);
+            if (document->IsModal() && document->IsVisible())
+                return document;
+        }
+        return nullptr;
+    }
 }
 
 extern "C"
@@ -1163,13 +1177,37 @@ extern "C"
     WEFT_RMLUI_API void ar_document_show(ArElement document)
     {
         if (Rml::ElementDocument* doc = DocumentOf(document))
+        {
+            doc->SetPseudoClass("modal", false);
             doc->Show();
+        }
     }
 
     WEFT_RMLUI_API void ar_document_hide(ArElement document)
     {
         if (Rml::ElementDocument* doc = DocumentOf(document))
+        {
             doc->Hide();
+            doc->SetPseudoClass("modal", false);
+        }
+    }
+
+    WEFT_RMLUI_API void ar_document_show_modal(ArElement document, bool focus_visible)
+    {
+        Rml::ElementDocument* doc = DocumentOf(document);
+        if (doc == nullptr)
+            return;
+
+        // The pseudo-class first: what can have the focus depends on the style it brings.
+        doc->SetPseudoClass("modal", true);
+        doc->Show(Rml::ModalFlag::Modal, Rml::FocusFlag::Auto);
+
+        // Without an autofocus element the focus is on the document: go on to its first control. A handler of the focus may have hidden the document by now.
+        Rml::Element* leaf = doc->GetFocusLeafNode();
+        if (leaf == doc)
+            leaf = doc->FindNextTabElement(doc, true);
+        if (leaf != nullptr && doc->IsVisible())
+            leaf->Focus(focus_visible);
     }
 
     WEFT_RMLUI_API ArElement ar_element_document(ArElement element)
@@ -1225,6 +1263,54 @@ extern "C"
     WEFT_RMLUI_API bool ar_context_is_mouse_over_ui(ArContext* context) { return context != nullptr && ContextOf(context)->IsMouseInteracting(); }
 
     WEFT_RMLUI_API ArElement ar_context_focused_element(ArContext* context) { return context != nullptr ? Allocate(ContextOf(context)->GetFocusElement()) : 0; }
+
+    WEFT_RMLUI_API ArElement ar_context_modal_document(ArContext* context) { return context != nullptr ? Allocate(ModalOf(context)) : 0; }
+
+    WEFT_RMLUI_API bool ar_context_cancel(ArContext* context)
+    {
+        Rml::ElementDocument* modal = context != nullptr ? ModalOf(context) : nullptr;
+        if (modal == nullptr)
+            return false;
+
+        if (auto* select = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(modal->GetFocusLeafNode()); select != nullptr && select->IsSelectBoxVisible())
+            select->HideSelectBox();
+        else
+            modal->DispatchEvent("cancel", Rml::Dictionary());
+        return true;
+    }
+
+    WEFT_RMLUI_API bool ar_context_page(ArContext* context, int32_t direction)
+    {
+        Rml::ElementDocument* modal = context != nullptr ? ModalOf(context) : nullptr;
+        if (modal == nullptr)
+            return false;
+
+        Rml::Dictionary parameters;
+        parameters["direction"] = direction < 0 ? -1 : 1;
+        modal->DispatchEvent("page", parameters);
+        return true;
+    }
+
+    WEFT_RMLUI_API bool ar_context_scroll_focused(ArContext* context, float x, float y)
+    {
+        Rml::ElementDocument* modal = context != nullptr ? ModalOf(context) : nullptr;
+        if (modal == nullptr)
+            return false;
+
+        for (Rml::Element* e = modal->GetFocusLeafNode(); e != nullptr; e = e->GetParentNode())
+        {
+            const float left = e->GetScrollLeft(), top = e->GetScrollTop();
+            const bool across = x != 0 && e->GetComputedValues().overflow_x() >= Rml::Style::Overflow::Auto && e->GetScrollWidth() > e->GetClientWidth();
+            const bool down = y != 0 && e->GetComputedValues().overflow_y() >= Rml::Style::Overflow::Auto && e->GetScrollHeight() > e->GetClientHeight();
+            if (across)
+                e->SetScrollLeft(left + x);
+            if (down)
+                e->SetScrollTop(top + y);
+            if (across || down)
+                return e->GetScrollLeft() != left || e->GetScrollTop() != top;
+        }
+        return false;
+    }
 
     // ---- Input ----
 

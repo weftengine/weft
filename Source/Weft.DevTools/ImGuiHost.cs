@@ -67,6 +67,13 @@ public sealed unsafe class ImGuiHost : IDisposable
     /// <summary>True while ImGui wants the keyboard (a text field is active).</summary>
     public bool WantsKeyboard => IO->WantCaptureKeyboard;
 
+    /// <summary>Whether the arrow keys, Tab, Enter and Escape move through the widgets of the focused window (on unless set). A game's menu turns it off while it is open: one press must not move in both.</summary>
+    public bool KeyboardNavigation
+    {
+        get => (IO->ConfigFlags & ImGuiConfigFlags.NavEnableKeyboard) != 0;
+        set => IO->ConfigFlags = value ? IO->ConfigFlags | ImGuiConfigFlags.NavEnableKeyboard : IO->ConfigFlags & ~ImGuiConfigFlags.NavEnableKeyboard;
+    }
+
     /// <summary>
     /// Lets windows dock into each other and into a dockspace (<see cref="ImGui.DockSpaceOverViewport"/>). It is off by default: the dev overlay's windows float.
     /// Windows stay inside the one OS window: ImGui's multi-viewport is not enabled, as it places OS windows itself and follows the pointer between them, which Wayland allows no program. What goes to another OS window has a host

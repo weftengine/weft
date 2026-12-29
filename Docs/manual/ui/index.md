@@ -55,6 +55,51 @@ Every document automatically receives a base stylesheet (`box-sizing: border-box
 - **Hot reload:** Reloading a script module automatically closes documents and removes listeners created while that module loaded.
 - **Inspector:** Set `ui.debugger = true` to toggle RmlUi's live element and style inspector over the viewport.
 
+## Menus: gamepad and keyboard
+
+HUD documents shown with `doc:show()` stay untouched by arrow keys and gamepads. For a menu, call `doc:show_modal()`:
+
+- It traps focus in that document, stops other documents from reacting to the pointer or keys, and gives `body` the `:modal` pseudo-class (the base stylesheet turns on Tab, arrow navigation and a focus ring only inside `body:modal`, skipping `[disabled]` controls).
+- Focus starts on the element with an `autofocus` attribute, or else the first enabled control (`button`, `a`, `input`, `select`, `textarea`).
+- The focus ring (`:focus-visible`) is shown unless the mouse was the last input used in the UI.
+- `ui.wants_navigation` stays `true` while a modal document is open and until the end of the frame in which the last one closes, so the press that closes a menu does not also reach game actions or quit on `Escape`.
+- Stacking a second modal document sends input to the top one; hiding or closing it restores focus to the document underneath.
+- Typing text with a gamepad needs the system's own on-screen keyboard.
+
+| Input | Action |
+| --- | --- |
+| D-pad / Left stick / Arrow keys | Move focus (`nav-up`, `nav-down`, `nav-left`, `nav-right`), adjust a range slider (`Left`/`Right`), or pick options in an open `select`. Held gamepad directions repeat after 0.4 s, then every 0.1 s. |
+| `Tab` / `Shift+Tab` | Move focus forward / backward. |
+| South (`A`) / `Enter` / `Space` | Click the focused control (opens a `select`). |
+| East (`B`) / `Escape` | Close an open `select` list, or else send `cancel` to the modal document. |
+| `LB` / `RB` | Send `page` to the modal document with `direction` `-1` or `1`. |
+| Right stick | Scroll the nearest scrollable box around the focused control. |
+
+### `cancel` and `page` events
+
+```lua
+local pause = ui:load_document("res://ui/pause.rml")
+pause:listen("cancel", function()
+	pause:hide()
+end)
+pause:listen("page", function(event)
+	local step = event:get_number("direction") -- -1 for LB, 1 for RB
+	switch_tab(step)
+end)
+
+input.action_fired:connect(function(action)
+	if action == "pause" and not ui.wants_navigation then
+		pause:show_modal()
+	end
+end)
+```
+
+### Focus order and styling
+
+- Add `autofocus` to the control that should start focused when the menu opens.
+- Override where arrows move with `nav-up`, `nav-down`, `nav-left`, `nav-right` (for example `nav-right: "#apply";`, `nav-down: none;`, or `nav: auto;`).
+- Restyle the default blue focus ring (`box-shadow: 0 0 0 2px #3b82f6;`) in your RCSS with `body:modal button:focus-visible` (and `a`, `input`, `select`, `textarea`) to match its specificity.
+
 ## Fonts
 
 Load a single face with `ui:load_font(path, family, bold, italic, fallback)` or a complete **font family asset** ([`.wfnt`](../assets/formats.md#implemented-formats)):
@@ -148,7 +193,8 @@ Weft keeps RmlUi's model using snake_case names:
 | Operation | Weft Luau API |
 | --- | --- |
 | Load / create document | `ui:load_document(path)`, `ui:load_document_text(rml, url?)`, `ui:create_document()` |
-| Show / hide / close | `doc:show()`, `doc:hide()`, `doc:close()` |
+| Show / hide / close | `doc:show()`, `doc:show_modal()`, `doc:hide()`, `doc:close()` |
+| Menu navigation | `ui.wants_navigation`, `cancel` and `page` (`direction`) events, `autofocus`, `nav-up` / `nav-down` / `nav-left` / `nav-right`, `:focus-visible` |
 | Query & tree edits | `doc:by_id(id)`, `el:append(child)`, `el:insert_before(child, ref)`, `el:remove(child)` |
 | Properties & styles | `el.id`, `el.class_name`, `el.inner_rml`, `el:set_attribute(k, v)`, `el:get_attribute(k)`, `el:set_property(k, v)` |
 | Events | `el:listen(type, fn, capture?)`, `ui:unlisten(id)`, `event:stop_propagation()`, `event:get_number(k)` |

@@ -14,8 +14,9 @@ namespace Weft.Input;
 /// <see cref="PlatformHost.Initialize"/>). Controllers are opened when they are plugged in, or at once when they already are, and closed when they are removed;
 /// unmapped devices as well as wheels, flight sticks and throttles are opened as joysticks, and every other mapped device as a gamepad (never both).
 /// Their inputs are let go and their rumble is stopped when the window loses focus or when this object is disposed.
-/// While a text field or a panel has the keyboard or the mouse (<see cref="KeyboardCaptured"/>, <see cref="MouseCaptured"/>), new presses and the mouse's motion are not routed;
-/// releases always are, so nothing stays down.
+/// While a text field, a panel or a modal menu has the keyboard, the mouse or the gamepads (<see cref="KeyboardCaptured"/>, <see cref="MouseCaptured"/>, <see cref="GamepadCaptured"/>),
+/// new presses and mouse motion are not routed and axes may only return toward rest (crossing rest routes 0); releases always are, so nothing stays down or pushed.
+/// While <see cref="InputActionRouter.IsListening"/> is true (starting with the event after <see cref="InputActionRouter.Listen"/>), captured inputs still reach the router so rebinding works inside menus.
 /// </summary>
 public sealed unsafe class InputDevices : IDisposable
 {
@@ -49,7 +50,7 @@ public sealed unsafe class InputDevices : IDisposable
         public bool RumbleTriggers(ushort left, ushort right, uint durationMs) => SDL.RumbleJoystickTriggers(handle, left, right, durationMs);
     }
 
-    private sealed class OpenDeviceEntry(nint handle, bool isGamepad, InputController controller, InputActionRouter.DeviceState state, AxisMode[] axisModes, byte[] hatState)
+    private sealed class OpenDeviceEntry(nint handle, bool isGamepad, InputController controller, InputActionRouter.DeviceState state, AxisMode[] axisModes, byte[] hatState, float[] lastAxes)
     {
         public nint Handle { get; } = handle;
 
@@ -62,6 +63,8 @@ public sealed unsafe class InputDevices : IDisposable
         public AxisMode[] AxisModes { get; } = axisModes;
 
         public byte[] HatState { get; } = hatState;
+
+        public float[] LastAxes { get; } = lastAxes;
 
         public void StopRumble()
         {
@@ -140,6 +143,7 @@ public sealed unsafe class InputDevices : IDisposable
     private readonly HashSet<Scancode> _keys = [];
     private readonly HashSet<byte> _buttons = [];
     private readonly Dictionary<uint, OpenDeviceEntry> _entries = [];
+    private readonly float[] _fallbackGamepadAxes = new float[(int)GamepadAxis.Count];
 
     public InputDevices(InputActionRouter router)
     {
@@ -165,6 +169,50 @@ public sealed unsafe class InputDevices : IDisposable
 
     /// <summary>Asked when a mouse button goes down or the mouse moves: true while the pointer is over something else (a panel).</summary>
     public Func<bool>? MouseCaptured { get; set; }
+
+    /// <summary>Asked when a gamepad or joystick button, hat or axis moves: true while something else (a modal menu) handles controllers.</summary>
+    public Func<bool>? GamepadCaptured { get; set; }
+
+    private bool ListeningActive => _router.IsListening && _router.ListenEvent != PlatformHost.EventSequence;
+
+    private bool IsKeyboardCaptured => !ListeningActive && (KeyboardCaptured?.Invoke() ?? false);
+
+    private bool IsMouseCaptured => !ListeningActive && (MouseCaptured?.Invoke() ?? false);
+
+    private bool IsGamepadCaptured => !ListeningActive && (GamepadCaptured?.Invoke() ?? false);
+
+    private bool TryFilterAxis(ref float lastRouted, float value, out float routed)
+    {
+        if (!IsGamepadCaptured)
+        {
+            lastRouted = value;
+            routed = value;
+            return true;
+        }
+
+        if (lastRouted == 0f)
+        {
+            routed = 0f;
+            return false;
+        }
+
+        if ((lastRouted > 0f && value <= 0f) || (lastRouted < 0f && value >= 0f))
+        {
+            lastRouted = 0f;
+            routed = 0f;
+            return true;
+        }
+
+        if (MathF.Abs(value) < MathF.Abs(lastRouted))
+        {
+            lastRouted = value;
+            routed = value;
+            return true;
+        }
+
+        routed = lastRouted;
+        return false;
+    }
 
     /// <summary>How many gamepads are open.</summary>
     public int GamepadCount => CountEntries(isGamepad: true);
@@ -217,7 +265,7 @@ public sealed unsafe class InputDevices : IDisposable
             case EventType.KeyUp:
                 OnKeyUp(e.Key.Scancode, now);
                 break;
-            case EventType.MouseButtonDown when !(MouseCaptured?.Invoke() ?? false):
+            case EventType.MouseButtonDown when !IsMouseCaptured:
                 if (MouseName(e.Button.Button) is { } down)
                 {
                     _buttons.Add(e.Button.Button);
@@ -232,11 +280,11 @@ public sealed unsafe class InputDevices : IDisposable
                 }
 
                 break;
-            case EventType.MouseMotion when !(MouseCaptured?.Invoke() ?? false):
+            case EventType.MouseMotion when !IsMouseCaptured:
                 _router.Axis("Mouse X", e.Motion.Xrel, now);
                 _router.Axis("Mouse Y", e.Motion.Yrel, now);
                 break;
-            case EventType.MouseWheel when !(MouseCaptured?.Invoke() ?? false):
+            case EventType.MouseWheel when !IsMouseCaptured:
                 string wheel = e.Wheel.IntegerY > 0 ? "Mouse Wheel Up" : "Mouse Wheel Down";
                 for (int step = Math.Abs(e.Wheel.IntegerY); step > 0; step--) // whole steps: a touchpad or a fine wheel sends many events for one, and a fast turn has several in one event
                 {
@@ -257,7 +305,7 @@ public sealed unsafe class InputDevices : IDisposable
             case EventType.GamepadRemoved:
                 CloseDevice(e.Gdevice.Which, now);
                 break;
-            case EventType.GamepadButtonDown:
+            case EventType.GamepadButtonDown when !IsGamepadCaptured:
                 if (PadButtonName((GamepadButton)e.Gbutton.Button) is { } pad)
                 {
                     if (_entries.TryGetValue(e.Gbutton.Which, out OpenDeviceEntry? gpDown))
@@ -294,22 +342,23 @@ public sealed unsafe class InputDevices : IDisposable
             case EventType.GamepadAxisMotion:
                 if (PadAxisName((GamepadAxis)e.Gaxis.Axis) is { } axis)
                 {
+                    int axisIndex = e.Gaxis.Axis;
                     float value = Math.Clamp(e.Gaxis.Value / AxisMax, -1f, 1f);
                     if (_entries.TryGetValue(e.Gaxis.Which, out OpenDeviceEntry? gpAxis))
                     {
-                        if (gpAxis.IsGamepad)
+                        if (gpAxis.IsGamepad && TryFilterAxis(ref gpAxis.LastAxes[axisIndex], value, out float routed))
                         {
-                            _router.AxisFrom(gpAxis.State, axis, value, now);
+                            _router.AxisFrom(gpAxis.State, axis, routed, now);
                         }
                     }
-                    else
+                    else if (axisIndex >= 0 && axisIndex < _fallbackGamepadAxes.Length && TryFilterAxis(ref _fallbackGamepadAxes[axisIndex], value, out float fallbackRouted))
                     {
-                        _router.Axis(axis, value, now);
+                        _router.Axis(axis, fallbackRouted, now);
                     }
                 }
 
                 break;
-            case EventType.JoystickButtonDown:
+            case EventType.JoystickButtonDown when !IsGamepadCaptured:
                 if (_entries.TryGetValue(e.Jbutton.Which, out OpenDeviceEntry? jbDown) && !jbDown.IsGamepad && e.Jbutton.Button < Binding.MaxStickButtons)
                 {
                     _router.PressFrom(jbDown.State, StickNames.Buttons[e.Jbutton.Button], Modifiers.None, now);
@@ -340,10 +389,12 @@ public sealed unsafe class InputDevices : IDisposable
             case EventType.WindowFocusLost:
                 _keys.Clear();
                 _buttons.Clear();
+                Array.Clear(_fallbackGamepadAxes);
                 foreach (OpenDeviceEntry entry in _entries.Values)
                 {
                     entry.StopRumble();
                     Array.Clear(entry.HatState);
+                    Array.Clear(entry.LastAxes);
                 }
 
                 _router.ReleaseAll();
@@ -388,14 +439,35 @@ public sealed unsafe class InputDevices : IDisposable
         switch (mode)
         {
             case AxisMode.RestLow:
-                _router.SetAxisFrom(entry.State, StickNames.Axes[axis], Math.Clamp((raw + 32768f) / 65535f, 0f, 1f), now);
+            {
+                float value = Math.Clamp((raw + 32768f) / 65535f, 0f, 1f);
+                if (TryFilterAxis(ref entry.LastAxes[axis], value, out float routed))
+                {
+                    _router.SetAxisFrom(entry.State, StickNames.Axes[axis], routed, now);
+                }
+
                 break;
+            }
             case AxisMode.RestHigh:
-                _router.SetAxisFrom(entry.State, StickNames.Axes[axis], Math.Clamp((32767f - raw) / 65535f, 0f, 1f), now);
+            {
+                float value = Math.Clamp((32767f - raw) / 65535f, 0f, 1f);
+                if (TryFilterAxis(ref entry.LastAxes[axis], value, out float routed))
+                {
+                    _router.SetAxisFrom(entry.State, StickNames.Axes[axis], routed, now);
+                }
+
                 break;
+            }
             default:
-                _router.AxisFrom(entry.State, StickNames.AxesPos[axis], StickNames.AxesNeg[axis], Math.Clamp(raw / AxisMax, -1f, 1f), now);
+            {
+                float value = Math.Clamp(raw / AxisMax, -1f, 1f);
+                if (TryFilterAxis(ref entry.LastAxes[axis], value, out float routed))
+                {
+                    _router.AxisFrom(entry.State, StickNames.AxesPos[axis], StickNames.AxesNeg[axis], routed, now);
+                }
+
                 break;
+            }
         }
     }
 
@@ -425,7 +497,10 @@ public sealed unsafe class InputDevices : IDisposable
 
         if ((current & mask) != 0)
         {
-            _router.PressFrom(state, name, Modifiers.None, now);
+            if (!IsGamepadCaptured)
+            {
+                _router.PressFrom(state, name, Modifiers.None, now);
+            }
         }
         else
         {
@@ -435,7 +510,7 @@ public sealed unsafe class InputDevices : IDisposable
 
     private void OnKeyDown(Scancode key, double now)
     {
-        if (KeyboardCaptured?.Invoke() ?? false)
+        if (IsKeyboardCaptured)
         {
             return;
         }
@@ -529,7 +604,7 @@ public sealed unsafe class InputDevices : IDisposable
             ControllerKind kind = JoystickKind(joystickType);
             var controller = new InputController(name, kind, id, new JoystickBackend(joy, HasRumble(joy)));
             InputActionRouter.DeviceState state = _router.RegisterController(controller);
-            _entries[id] = new OpenDeviceEntry((nint)joy, isGamepad: false, controller, state, new AxisMode[Binding.MaxStickAxes], new byte[Binding.MaxStickHats]);
+            _entries[id] = new OpenDeviceEntry((nint)joy, isGamepad: false, controller, state, new AxisMode[Binding.MaxStickAxes], new byte[Binding.MaxStickHats], new float[Binding.MaxStickAxes]);
             Log.Info(LogCategory, $"Joystick opened: {name} ({kind})");
         }
         else
@@ -545,7 +620,7 @@ public sealed unsafe class InputDevices : IDisposable
             bool canRumble = HasRumble(SDL.GetGamepadJoystick(pad));
             var controller = new InputController(name, ControllerKind.Gamepad, id, new GamepadBackend(pad, canRumble));
             InputActionRouter.DeviceState state = _router.RegisterController(controller);
-            _entries[id] = new OpenDeviceEntry((nint)pad, isGamepad: true, controller, state, [], []);
+            _entries[id] = new OpenDeviceEntry((nint)pad, isGamepad: true, controller, state, [], [], new float[(int)GamepadAxis.Count]);
             Log.Info(LogCategory, $"Gamepad opened: {name}");
         }
     }

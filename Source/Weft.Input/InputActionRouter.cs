@@ -113,6 +113,7 @@ public sealed partial class InputActionRouter : EngineObject
     private readonly List<string> _captured = [];
     private InputDevice _lastDevice;
     private bool _listening;
+    private long _listenEvent = -1;
 
     /// <summary>The actions to route. The router takes the map over: it lives as long as the router does, also when another one takes its place (it can be put back).</summary>
     [Property]
@@ -240,12 +241,21 @@ public sealed partial class InputActionRouter : EngineObject
         return found is not null && _contexts.AsSpan().IndexOfAny(found.ContextArray) >= 0;
     }
 
+    /// <summary>True while <see cref="Listen"/> is waiting for the next input to capture.</summary>
+    public bool IsListening => _listening;
+
+    internal long ListenEvent => _listenEvent;
+
     /// <summary>
     /// Rebinding: the next key (with the modifiers held), mouse button, wheel step, gamepad button, joystick button, hat direction or stick/axis pushed past half way is not routed; <see cref="Captured"/>
     /// gets its binding text (<c>Shift+F</c>, <c>Joy LY-</c>, <c>Stick Axis 1 (Logitech G29)</c>) at the next <see cref="Update"/>, and listening ends. A modifier key alone does not count: it waits for the key it goes with.
     /// </summary>
     [Method]
-    public void Listen() => _listening = true;
+    public void Listen()
+    {
+        _listening = true;
+        _listenEvent = PlatformHost.EventSequence;
+    }
 
     [Method]
     public void StopListening() => _listening = false;

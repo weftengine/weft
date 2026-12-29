@@ -125,6 +125,10 @@ public sealed unsafe partial class UiElement : EngineObject
     [Method]
     public void Show() => Rml.DocumentShow(Native);
 
+    /// <summary>Shows the document as a modal menu: it takes and keeps the focus, arrows and Tab move between its controls, and other documents do not react to input. Focus is shown visibly unless the mouse was used last.</summary>
+    [Method]
+    public void ShowModal() => _system.ShowModal(Native);
+
     [Method]
     public void Hide() => Rml.DocumentHide(Native);
 

@@ -9,6 +9,10 @@ public static unsafe partial class Rml
 {
     internal const string LibraryName = "rmlui";
 
+    /// <summary>"Back": closes the open list of the focused select, or else sends a "cancel" event to the modal document. False without a modal document.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_context_cancel", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ContextCancel(ArContext* context);
+
     /// <summary>A context is a screen of documents with its own size and input. Destroy it before ar_shutdown, or let ar_shutdown do it.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_context_create", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern ArContext* ContextCreate(byte* name, int width, int height);
@@ -37,6 +41,10 @@ public static unsafe partial class Rml
     [DllImport(LibraryName, EntryPoint = "ar_context_load_document_text", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern ulong ContextLoadDocumentText(ArContext* context, byte* rml, byte* sourceUrl);
 
+    /// <summary>The modal document that is shown and on top, or 0.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_context_modal_document", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern ulong ContextModalDocument(ArContext* context);
+
     [DllImport(LibraryName, EntryPoint = "ar_context_mouse_button", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool ContextMouseButton(ArContext* context, int button, CBool down, int modifiers);
 
@@ -49,9 +57,17 @@ public static unsafe partial class Rml
     [DllImport(LibraryName, EntryPoint = "ar_context_mouse_wheel", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool ContextMouseWheel(ArContext* context, float x, float y, int modifiers);
 
+    /// <summary>Sends a "page" event with the parameter "direction" (-1 or 1) to the modal document. False without one.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_context_page", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ContextPage(ArContext* context, int direction);
+
     /// <summary>Hands the host the geometry of every visible document, in order, through the ArHost drawing functions.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_context_render", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool ContextRender(ArContext* context);
+
+    /// <summary>Scrolls what the focused element of the modal document is in: the nearest box that can scroll that way, by so many pixels. False when nothing moved.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_context_scroll_focused", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ContextScrollFocused(ArContext* context, float x, float y);
 
     [DllImport(LibraryName, EntryPoint = "ar_context_set_density", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void ContextSetDensity(ArContext* context, float pixelsPerDp);
@@ -120,6 +136,10 @@ public static unsafe partial class Rml
 
     [DllImport(LibraryName, EntryPoint = "ar_document_show", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void DocumentShow(ulong document);
+
+    /// <summary>Shows a document as a modal one: it takes the focus and keeps it, no other document reacts to the pointer or the keys, and its body has the :modal pseudo-class (the base style lets the arrows and Tab move the focus there). The focus goes to the element with an autofocus attribute, or else to the first control. focus_visible: whether the focused element shows it (:focus-visible). Hiding the document, or showing it with ar_document_show, ends it.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_document_show_modal", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void DocumentShowModal(ulong document, CBool focus_visible);
 
     /// <summary>Listens for events of the type (`click`, `change`, `keydown`...) on the element, in the capture phase or on the way back up. Returns a token for ar_element_remove_listener and the one ArHost.on_event is called with, or 0. The listener goes when the element is destroyed.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_element_add_listener", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]

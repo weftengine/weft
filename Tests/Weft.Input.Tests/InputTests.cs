@@ -689,6 +689,176 @@ public unsafe class DeviceTests : IDisposable
     }
 
     [Fact]
+    public void ACapturedGamepadBlocksNewPressesLetsReleasesInAndFiltersAxes()
+    {
+        uint id = AttachVirtual(JoystickType.Gamepad, "Captured Pad", naxes: 6, nbuttons: 15);
+        uint wheelId = AttachVirtual(JoystickType.Wheel, "Captured Wheel", naxes: 2, nbuttons: 4, nhats: 1);
+        try
+        {
+            PlatformHost.PumpEvents();
+            Joystick* joy = SDL.GetJoystickFromID(id);
+            Joystick* wheel = SDL.GetJoystickFromID(wheelId);
+            InputActionMap map = _router.Map!;
+            map.AddAction("pad_x", ["vehicle"], ["Joy X"]);
+            map.AddAction("steer_right", ["vehicle"], ["Stick Axis 1+ (Captured Wheel)"], analog: true);
+            map.AddAction("hat_up", ["vehicle"], ["Stick Hat 1 Up (Captured Wheel)"]);
+            map.AddAction("wheel_horn", ["vehicle"], ["Stick Button 1 (Captured Wheel)"]);
+
+            bool captured = false;
+            _devices.GamepadCaptured = () => captured;
+
+            Assert.True(SDL.SetJoystickVirtualButton(joy, (int)GamepadButton.South, true));
+            Assert.True(SDL.SetJoystickVirtualAxis(joy, (int)GamepadAxis.Lefty, (short)(32767 * -0.8f)));
+            Assert.True(SDL.SetJoystickVirtualButton(wheel, 0, true));
+            Assert.True(SDL.SetJoystickVirtualHat(wheel, 0, (byte)SDL.HatUp));
+            Assert.True(SDL.SetJoystickVirtualAxis(wheel, 0, 0));
+            Assert.True(SDL.SetJoystickVirtualAxis(wheel, 0, (short)(32767 * 0.8f)));
+            PlatformHost.PumpEvents();
+            Assert.True(_router.IsHeld("lower"));
+            Assert.True(_router.IsHeld("wheel_horn"));
+            Assert.True(_router.IsHeld("hat_up"));
+            float padBefore = _router.GetStrength("move_forward");
+            float wheelBefore = _router.GetStrength("steer_right");
+            Assert.True(padBefore > 0.7f);
+            Assert.True(wheelBefore > 0.7f);
+
+            captured = true;
+
+            // New button and hat presses are blocked; existing ones release cleanly.
+            Assert.True(SDL.SetJoystickVirtualButton(joy, (int)GamepadButton.West, true));
+            Assert.True(SDL.SetJoystickVirtualButton(joy, (int)GamepadButton.South, false));
+            Assert.True(SDL.SetJoystickVirtualButton(wheel, 1, true));
+            Assert.True(SDL.SetJoystickVirtualButton(wheel, 0, false));
+            Assert.True(SDL.SetJoystickVirtualHat(wheel, 0, (byte)SDL.HatRight));
+            PlatformHost.PumpEvents();
+            Assert.False(_router.IsHeld("lower"));
+            Assert.False(_router.IsHeld("pad_x"));
+            Assert.False(_router.IsHeld("wheel_horn"));
+            Assert.False(_router.IsHeld("hat_up"));
+            Assert.DoesNotContain("Joy X", _router.GetDown());
+            Assert.DoesNotContain("Stick Button 2", _router.GetDown());
+            Assert.DoesNotContain("Stick Hat 1 Right", _router.GetDown());
+
+            // Gamepad axis: further from rest is ignored; nearer to rest is routed; crossing rest routes 0.
+            Assert.True(SDL.SetJoystickVirtualAxis(joy, (int)GamepadAxis.Lefty, short.MinValue));
+            PlatformHost.PumpEvents();
+            Assert.Equal(padBefore, _router.GetStrength("move_forward"));
+
+            Assert.True(SDL.SetJoystickVirtualAxis(joy, (int)GamepadAxis.Lefty, (short)(32767 * -0.5f)));
+            PlatformHost.PumpEvents();
+            float padHalf = _router.GetStrength("move_forward");
+            Assert.True(padHalf > 0f && padHalf < padBefore);
+
+            Assert.True(SDL.SetJoystickVirtualAxis(joy, (int)GamepadAxis.Lefty, (short)(32767 * 0.7f)));
+            PlatformHost.PumpEvents();
+            Assert.Equal(0f, _router.GetStrength("move_forward"));
+            Assert.DoesNotContain("Joy LY+", _router.GetDown());
+
+            Assert.True(SDL.SetJoystickVirtualAxis(joy, (int)GamepadAxis.Lefty, (short)(32767 * -0.9f)));
+            PlatformHost.PumpEvents();
+            Assert.Equal(0f, _router.GetStrength("move_forward"));
+
+            // Joystick axis: same rules.
+            Assert.True(SDL.SetJoystickVirtualAxis(wheel, 0, short.MaxValue));
+            PlatformHost.PumpEvents();
+            Assert.Equal(wheelBefore, _router.GetStrength("steer_right"));
+
+            Assert.True(SDL.SetJoystickVirtualAxis(wheel, 0, (short)(32767 * 0.5f)));
+            PlatformHost.PumpEvents();
+            float halfway = _router.GetStrength("steer_right");
+            Assert.True(halfway > 0f && halfway < wheelBefore);
+
+            Assert.True(SDL.SetJoystickVirtualAxis(wheel, 0, (short)(32767 * -0.7f)));
+            PlatformHost.PumpEvents();
+            Assert.Equal(0f, _router.GetStrength("steer_right"));
+            Assert.DoesNotContain("Stick Axis 1-", _router.GetDown());
+
+            Assert.True(SDL.SetJoystickVirtualAxis(wheel, 0, (short)(32767 * 0.9f)));
+            PlatformHost.PumpEvents();
+            Assert.Equal(0f, _router.GetStrength("steer_right"));
+        }
+        finally
+        {
+            SDL.DetachVirtualJoystick(id);
+            SDL.DetachVirtualJoystick(wheelId);
+            PlatformHost.PumpEvents();
+        }
+    }
+
+    [Fact]
+    public void ListeningCapturesWhileCapturedButNotTheEventThatStartedIt()
+    {
+        var captured = new List<string>();
+        _router.Captured.Connect(captured.Add);
+
+        bool blockAll = true;
+        _devices.KeyboardCaptured = () => blockAll;
+        _devices.MouseCaptured = () => blockAll;
+        _devices.GamepadCaptured = () => blockAll;
+
+        // Direct Listen() before PumpEvents() captures the very next input even while captured.
+        _router.Listen();
+        Event padDown = default;
+        padDown.Type = (uint)EventType.GamepadButtonDown;
+        padDown.Gbutton.Button = (byte)GamepadButton.West;
+        padDown.Gbutton.Down = true;
+        Push(padDown);
+        PlatformHost.PumpEvents();
+        _router.Update(0);
+        Assert.Equal(["Joy X"], captured);
+
+        // Listen() called from an earlier RawEvent handler (like UiInput handling Accept on a "Rebind" button)
+        // takes effect on the next event, not on the event that opened listening.
+        bool openOnEnter = true;
+        void Earlier(in Event e)
+        {
+            if (openOnEnter && (EventType)e.Type == EventType.KeyDown && e.Key.Scancode == Scancode.Return)
+            {
+                openOnEnter = false;
+                _router.Listen();
+            }
+        }
+
+        _devices.Dispose();
+        PlatformHost.RawEvent += Earlier;
+        using var ordered = new InputDevices(_router)
+        {
+            KeyboardCaptured = () => blockAll,
+            MouseCaptured = () => blockAll,
+            GamepadCaptured = () => blockAll,
+        };
+        try
+        {
+            Key(Scancode.Return, true);
+            Key(Scancode.Return, false);
+            PlatformHost.PumpEvents();
+            _router.Update(1);
+            Assert.Equal(["Joy X"], captured);
+
+            Key(Scancode.Escape, true);
+            Key(Scancode.Escape, false);
+            PlatformHost.PumpEvents();
+            _router.Update(2);
+            Assert.Equal(["Joy X", "Escape"], captured);
+
+            // Mouse button also reaches Listen() while captured.
+            _router.Listen();
+            Event mouse = default;
+            mouse.Type = (uint)EventType.MouseButtonDown;
+            mouse.Button.Button = 3;
+            mouse.Button.Down = true;
+            Push(mouse);
+            PlatformHost.PumpEvents();
+            _router.Update(3);
+            Assert.Equal(["Joy X", "Escape", "Mouse Right"], captured);
+        }
+        finally
+        {
+            PlatformHost.RawEvent -= Earlier;
+        }
+    }
+
+    [Fact]
     public void MouseButtonsMotionAndTheWheel()
     {
         Event e = default;
