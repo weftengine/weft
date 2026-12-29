@@ -183,6 +183,9 @@ public static class AssetFormats
     /// <summary>A Wavefront OBJ model, a source.</summary>
     public static readonly AssetFormat Obj = Register(new(".obj", AssetFormKind.Source, "OBJ model", AssetType: "model"));
 
+    /// <summary>A COLLADA model, a source.</summary>
+    public static readonly AssetFormat Dae = Register(new(".dae", AssetFormKind.Source, "COLLADA model", AssetType: "model"));
+
     /// <summary>A material library an <c>.obj</c> model refers to: not an asset of its own, but a change to it imports the model again.</summary>
     public static readonly AssetFormat ObjMaterial = Register(new(".mtl", AssetFormKind.Source, "OBJ material library"));
 
@@ -331,7 +334,7 @@ public static class AssetFormats
     /// <summary>Whether <paramref name="path"/> names an authored asset (a scene, a prefab) by its extension, not case-sensitive.</summary>
     public static bool IsAuthored(string path) => Find(path) is { Kind: AssetFormKind.Authored };
 
-    /// <summary>Whether <paramref name="format"/> is a model source (<see cref="Glb"/>, <see cref="Gltf"/>, <see cref="Fbx"/> or <see cref="Obj"/>).</summary>
+    /// <summary>Whether <paramref name="format"/> is a model source (<see cref="Glb"/>, <see cref="Gltf"/>, <see cref="Fbx"/>, <see cref="Obj"/> or <see cref="Dae"/>).</summary>
     public static bool IsModelSource(AssetFormat? format) => format is { Kind: AssetFormKind.Source, AssetType: "model" };
 
     /// <summary>The extensions of the formats of <paramref name="kind"/>, in the order they were registered.</summary>

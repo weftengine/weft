@@ -19,7 +19,7 @@ dev overlay, Esc quits.
 
 | Option | |
 | --- | --- |
-| `--scene <courtyard\|file.gltf>` | what to show; a model (`.gltf`, `.glb`, `.fbx`, `.obj`) is lit with the light show |
+| `--scene <courtyard\|file.gltf>` | what to show; a model (`.gltf`, `.glb`, `.fbx`, `.obj`, `.dae`) is lit with the light show |
 | `--assets <dir>` | where the sample models are (default: `Samples/Viewer/Assets`, found by walking up from the program) |
 | `--no-models` | leave the sample models out of the courtyard |
 | `--lights <n>` | animated point lights, 256 by default |

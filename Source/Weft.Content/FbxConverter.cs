@@ -1605,45 +1605,8 @@ internal static unsafe class FbxConverter
             return new TextureBinding(textureIndex, texCoord, uvOffset, uvScale, uvRotation);
         }
 
-        private string? ResolveExternalTexturePath(string raw, string matName)
-        {
-            List<string> candidates = TextureCandidates(raw, _modelStem);
-            if (candidates.Count == 0)
-            {
-                return null;
-            }
-
-            string fileNameOnly = LastSegment(candidates[0]);
-            string ext = Path.GetExtension(fileNameOnly);
-            if (ext.Length == 0 || !s_supportedTextureExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
-            {
-                Log.Warn(LogCategory, $"'{fileName}': material '{Clean(matName)}' uses texture '{Clean(fileNameOnly)}' ({(ext.Length == 0 ? "no extension" : ext)}), which is not a supported image format; ignored.");
-                return null;
-            }
-
-            if (!canReadExternal)
-            {
-                Log.Warn(LogCategory, $"'{fileName}': texture '{Clean(fileNameOnly)}' cannot be resolved without a base directory.");
-                return null;
-            }
-
-            foreach (string candidate in candidates)
-            {
-                string full = Resolve(baseDirectory, candidate);
-                try
-                {
-                    _ = readFile(full);
-                    return candidate;
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or VfsException)
-                {
-                    // Try the next location.
-                }
-            }
-
-            Log.Warn(LogCategory, $"'{fileName}': texture '{Clean(fileNameOnly)}' was not found beside the model.");
-            return null;
-        }
+        private string? ResolveExternalTexturePath(string raw, string matName) =>
+            FindPicture(raw, $"material '{Clean(matName)}'", fileName, baseDirectory, _modelStem, canReadExternal ? readFile : null);
 
         private int ResolveTexCoord(Ufbx.Texture* texture)
         {
@@ -2765,6 +2728,50 @@ internal static unsafe class FbxConverter
         return ReadString(texture->Name) is { Length: > 0 } name ? name : $"texture_{texture->TypedId}";
     }
 
+    /// <summary>
+    /// The picture a model names, as a path relative to the model's folder, from the first of <see cref="TextureCandidates"/> that <paramref name="read"/> can read; null, with a warning, when it is no picture the
+    /// engine reads or is nowhere. <paramref name="who"/> names what uses it, for the warning. Null for <paramref name="read"/> when the model has no folder.
+    /// </summary>
+    internal static string? FindPicture(string raw, string who, string fileName, string baseDirectory, string modelStem, Func<string, byte[]>? read)
+    {
+        List<string> candidates = TextureCandidates(raw, modelStem);
+        if (candidates.Count == 0)
+        {
+            return null;
+        }
+
+        string fileNameOnly = LastSegment(candidates[0]);
+        string ext = Path.GetExtension(fileNameOnly);
+        if (ext.Length == 0 || !s_supportedTextureExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
+        {
+            Log.Warn(LogCategory, $"'{fileName}': {who} uses texture '{Clean(fileNameOnly)}' ({(ext.Length == 0 ? "no extension" : ext)}), which is not a supported image format; ignored.");
+            return null;
+        }
+
+        if (read is null)
+        {
+            Log.Warn(LogCategory, $"'{fileName}': texture '{Clean(fileNameOnly)}' cannot be resolved without a base directory.");
+            return null;
+        }
+
+        foreach (string candidate in candidates)
+        {
+            string full = Resolve(baseDirectory, candidate);
+            try
+            {
+                _ = read(full);
+                return candidate;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or VfsException)
+            {
+                // Try the next location.
+            }
+        }
+
+        Log.Warn(LogCategory, $"'{fileName}': texture '{Clean(fileNameOnly)}' was not found beside the model.");
+        return null;
+    }
+
     private static string Resolve(string baseDirectory, string relative) =>
         VfsPath.IsVirtual(baseDirectory)
             ? VfsPath.Normalize(VfsPath.Combine(baseDirectory, relative))
@@ -2854,7 +2861,7 @@ internal static unsafe class FbxConverter
         return true;
     }
 
-    private static string EscapeRelativeUri(string relative) =>
+    internal static string EscapeRelativeUri(string relative) =>
         string.Join('/', relative.Split('/').Select(Uri.EscapeDataString));
 
     private static string Clean(string name)

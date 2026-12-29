@@ -39,7 +39,7 @@ Weft is a set of small `Weft.*` libraries on top of SDL3, Vulkan, Flecs, Luau, J
 | `Weft.Scripting` | Luau VM, sandboxing, limits, `.d.luau` and API doc generation |
 | `Weft.Platform`, `Weft.Input` | SDL3 windows/events; input actions, rebinding, gamepads |
 | `Weft.Graphics` | Portable GPU API (Vulkan complete, Metal untested), Slang shaders, bindless resources |
-| `Weft.Rendering` | Render graph, Forward+ lighting, glTF, FBX and OBJ models, culling |
+| `Weft.Rendering` | Render graph, Forward+ lighting, glTF, FBX, OBJ and COLLADA models, culling |
 | `Weft.Content` | VFS, XML definitions/schemas, packages/mods, packs, asset import, hot reload |
 | `Weft.Export` | Standalone game export, platform runtimes, encrypted packs |
 | `Weft.Physics` | Jolt double-precision physics, vehicles, hitches, character controller |

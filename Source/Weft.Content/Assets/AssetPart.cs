@@ -6,7 +6,7 @@ namespace Weft.Content.Assets;
 
 /// <summary>
 /// The name of something inside an asset's file, written after a <c>#</c>: <c>res://anims/walk.glb#Walk</c> is the clip <c>Walk</c> of that model file. The file ends at the first <c>#</c> that comes right after the
-/// extension of a format that has parts (the models: <c>.glb</c>, <c>.gltf</c>, <c>.fbx</c>, <c>.obj</c>), so a folder and a clip may have a <c>#</c> in their names; what follows it is the part's name as the file has it, with any character in it
+/// extension of a format that has parts (the models: <c>.glb</c>, <c>.gltf</c>, <c>.fbx</c>, <c>.obj</c>, <c>.dae</c>), so a folder and a clip may have a <c>#</c> in their names; what follows it is the part's name as the file has it, with any character in it
 /// (<c>Armature|mixamo.com|Layer0</c>). The UID of a reference to a part is the file's.
 /// </summary>
 public static class AssetPart

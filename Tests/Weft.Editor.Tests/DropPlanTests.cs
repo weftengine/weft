@@ -12,7 +12,7 @@ namespace Weft.Editor.Tests;
 /// <summary>What a drop will do, decided before anything is copied: where files go, what is refused, what is never overwritten. Real files in a temp folder on the source side, a list of paths on the project's.</summary>
 public sealed class DropPlanTests
 {
-    private static readonly string[] s_importable = [".glb", ".gltf", ".fbx", ".obj", ".png", ".jpg", ".jpeg", ".slang"];
+    private static readonly string[] s_importable = [".glb", ".gltf", ".fbx", ".obj", ".dae", ".png", ".jpg", ".jpeg", ".slang"];
 
     private static DropPlan Plan(DropSource source, FakeTargets targets, string folder, ClashPolicy policy, params string[] relative) =>
         DropPlan.Make([.. relative.Select(source.FullPath)], folder, targets, s_importable, policy);
@@ -573,5 +573,37 @@ public sealed class DropPlanTests
             plan.Files.Select(f => f.Target).Order(StringComparer.Ordinal));
         Assert.Equal(["res://models/hero.fbx"], plan.Importable.Select(f => f.Target));
         Assert.All(plan.Files.Where(f => !f.Target.EndsWith(".fbx", StringComparison.Ordinal)), f => Assert.True(f.IsCompanion));
+    }
+
+    [Fact]
+    public void AColladaModelBringsExistingTexturesBesideIt()
+    {
+        using var source = new DropSource();
+        source.Write("hero/hero.dae", """
+            <?xml version="1.0" encoding="utf-8"?>
+            <COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+              <library_images><image id="img"><init_from>textures/skin%20tone.png</init_from></image></library_images>
+              <library_effects><effect id="fx"><profile_COMMON><technique sid="common"><lambert><diffuse><texture texture="img" texcoord="UV"/></diffuse></lambert></technique></profile_COMMON></effect></library_effects>
+              <library_materials><material id="mat"><instance_effect url="#fx"/></material></library_materials>
+              <library_geometries><geometry id="geo"><mesh>
+                <source id="pos"><float_array id="pos-a" count="9">0 0 0 1 0 0 0 1 0</float_array><technique_common><accessor source="#pos-a" count="3" stride="3">
+                  <param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+                <vertices id="verts"><input semantic="POSITION" source="#pos"/></vertices>
+                <triangles material="m" count="1"><input semantic="VERTEX" source="#verts" offset="0"/><p>0 1 2</p></triangles>
+              </mesh></geometry></library_geometries>
+              <library_visual_scenes><visual_scene id="scene"><node id="n">
+                <instance_geometry url="#geo"><bind_material><technique_common><instance_material symbol="m" target="#mat"/></technique_common></bind_material></instance_geometry>
+              </node></visual_scene></library_visual_scenes>
+              <scene><instance_visual_scene url="#scene"/></scene>
+            </COLLADA>
+            """);
+        source.Write("hero/textures/skin tone.png", TestAssets.Png(1));
+        source.Write("hero/unused.png", TestAssets.Png(2));
+
+        DropPlan plan = Plan(source, new FakeTargets(folders: ["res://models"]), "res://models", ClashPolicy.KeepBoth, "hero/hero.dae");
+
+        Assert.Empty(plan.Refused);
+        Assert.Equal(["res://models/hero.dae", "res://models/textures/skin tone.png"], plan.Files.Select(f => f.Target).Order(StringComparer.Ordinal));
+        Assert.Equal(["res://models/hero.dae"], plan.Importable.Select(f => f.Target));
     }
 }

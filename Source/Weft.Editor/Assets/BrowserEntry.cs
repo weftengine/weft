@@ -47,7 +47,7 @@ public enum BrowserIcon
     /// <summary>A physics material.</summary>
     PhysicsMaterial,
 
-    /// <summary>A model source (glTF, FBX, OBJ).</summary>
+    /// <summary>A model source (glTF, FBX, OBJ, COLLADA).</summary>
     Model,
 
     /// <summary>An image.</summary>

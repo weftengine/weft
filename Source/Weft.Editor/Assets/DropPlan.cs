@@ -62,7 +62,7 @@ public sealed record RefusedFile(string Path, string Reason);
 /// <item>Files go into the target folder, a dropped folder is recreated under it. Only a folder of <c>res://</c> that is writable is accepted (the folder of a package of the game under its <c>res://</c> path): never a pack or a mod of the player's.</item>
 /// <item>Only files the game uses are taken: what an importer takes (models, images, shaders), scenes and prefabs, and a short list of plain files (scripts, definitions, sounds, fonts, UI documents). Anything else is refused by name.</item>
 /// <item>A name the project cannot use (see <see cref="VfsPath.IsValidSegment"/>: a colon, a Windows device name, a trailing dot), a hidden file, a link (symbolic link or junction), an empty file, a file over <see cref="MaxFileBytes"/> or one that pushes the drop over <see cref="MaxTotalBytes"/> is refused. The target path is made only of validated names, so no dropped name can climb out of the folder.</item>
-/// <item>A glTF brings the files its <c>uri</c>s name (beside it or below it, never above); one that names a missing file, an absolute path or a path that climbs is refused whole. An OBJ brings the <c>.mtl</c> files its <c>mtllib</c> lines name and the supported textures they reference when present; an FBX brings the supported textures it names when they exist beside it. A file's <c>.wimp</c> beside it comes along.</item>
+/// <item>A glTF brings the files its <c>uri</c>s name (beside it or below it, never above); one that names a missing file, an absolute path or a path that climbs is refused whole. An OBJ brings the <c>.mtl</c> files its <c>mtllib</c> lines name and the supported textures they reference when present; an FBX or COLLADA model brings the supported textures it names when they exist beside it. A file's <c>.wimp</c> beside it comes along.</item>
 /// <item>A name the project already has is never overwritten unless <see cref="ClashPolicy.Replace"/> was chosen (see there).</item>
 /// <item>A folder drop reads at most <see cref="MaxFiles"/> files and <see cref="MaxDepth"/> levels.</item>
 /// </list>
@@ -222,7 +222,7 @@ public sealed class DropPlan
                 }
             }
 
-            // The files that bring others first (a glTF with its buffers, an OBJ with its .mtl and textures, an FBX with its textures), so that what they carry is not taken a second time on its own.
+            // The files that bring others first (a glTF with its buffers, an OBJ with its .mtl and textures, an FBX or COLLADA model with its textures), so that what they carry is not taken a second time on its own.
             List<Unit> units = [.. candidates.Where(c => IsGroupedModel(c.Source)).Select(c => Group(c.Source, c.Folder)).OfType<Unit>()];
             foreach ((string source, string target) in candidates.Where(c => !IsGroupedModel(c.Source) && !_consumed.Contains(c.Source)))
             {
@@ -405,7 +405,7 @@ public sealed class DropPlan
         }
 
         private static bool IsGroupedModel(string path) =>
-            AssetFormats.Gltf.Matches(path) || AssetFormats.Obj.Matches(path) || AssetFormats.Fbx.Matches(path);
+            AssetFormats.Gltf.Matches(path) || AssetFormats.Obj.Matches(path) || AssetFormats.Fbx.Matches(path) || AssetFormats.Dae.Matches(path);
 
         private static bool IsSupportedTexture(string path) =>
             s_textureExtensions.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase));
@@ -430,7 +430,7 @@ public sealed class DropPlan
             return new Unit(folder, name, members);
         }
 
-        /// <summary>A model file that can bring companion files (<c>.gltf</c>, <c>.obj</c>, or <c>.fbx</c>).</summary>
+        /// <summary>A model file that can bring companion files (<c>.gltf</c>, <c>.obj</c>, <c>.fbx</c> or <c>.dae</c>).</summary>
         private Unit? Group(string source, string folder)
         {
             if (AssetFormats.Obj.Matches(source))
@@ -438,9 +438,9 @@ public sealed class DropPlan
                 return GroupObj(source, folder);
             }
 
-            if (AssetFormats.Fbx.Matches(source))
+            if (AssetFormats.Fbx.Matches(source) || AssetFormats.Dae.Matches(source))
             {
-                return GroupFbx(source, folder);
+                return GroupByTextures(source, folder);
             }
 
             return GroupGltf(source, folder);
@@ -622,8 +622,8 @@ public sealed class DropPlan
             }
         }
 
-        /// <summary>An FBX with the supported texture files it names when they exist beside it, in <c>textures/</c>, or in <c>&lt;name&gt;.fbm/</c>.</summary>
-        private Unit? GroupFbx(string source, string folder)
+        /// <summary>An FBX or COLLADA model with the supported texture files it names when they exist beside it, in <c>textures/</c>, or in <c>&lt;name&gt;.fbm/</c>.</summary>
+        private Unit? GroupByTextures(string source, string folder)
         {
             string name = Path.GetFileName(source);
             if (_consumed.Contains(source) || MakeItem(source, name, companion: false) is not { } primary)
@@ -636,7 +636,7 @@ public sealed class DropPlan
             try
             {
                 byte[] bytes = File.ReadAllBytes(source);
-                textureRefs = FbxConverter.ReferencedTextures(bytes, name);
+                textureRefs = AssetFormats.Dae.Matches(source) ? ColladaConverter.ReferencedTextures(bytes, name) : FbxConverter.ReferencedTextures(bytes, name);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {

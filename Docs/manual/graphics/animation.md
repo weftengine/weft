@@ -1,6 +1,6 @@
 # Animation
 
-Weft imports skeletal skins and keyframed animation clips from glTF (`.gltf` / `.glb`) and [FBX](../assets/import.md#fbx-and-obj), stores them in the imported model, and evaluates GPU compute skinning before shadow, depth, and forward passes (static meshes incur zero skinning cost).
+Weft imports skeletal skins and keyframed animation clips from glTF (`.gltf` / `.glb`) and [FBX and COLLADA](../assets/import.md#fbx-obj-and-collada), stores them in the imported model, and evaluates GPU compute skinning before shadow, depth, and forward passes (static meshes incur zero skinning cost).
 
 ## What is imported
 

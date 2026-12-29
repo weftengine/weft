@@ -70,6 +70,7 @@ public class AssetFormatsTests
             (AssetFormats.Gltf, ".gltf", AssetFormKind.Source, null),
             (AssetFormats.Fbx, ".fbx", AssetFormKind.Source, null),
             (AssetFormats.Obj, ".obj", AssetFormKind.Source, null),
+            (AssetFormats.Dae, ".dae", AssetFormKind.Source, null),
             (AssetFormats.GltfBuffer, ".bin", AssetFormKind.Source, null),
             (AssetFormats.ObjMaterial, ".mtl", AssetFormKind.Source, null),
             (AssetFormats.Png, ".png", AssetFormKind.Source, null),
@@ -214,7 +215,7 @@ public class AssetFormatsTests
         // The importers make the artifacts the rows name, from the sources the rows name.
         Assert.Equal(AssetFormats.ExtensionsOfType("model"), new ModelImporter().Extensions);
         Assert.Equal(AssetFormats.ExtensionsOfType("texture"), new ImageImporter().Extensions);
-        Assert.Equal([".glb", ".gltf", ".fbx", ".obj"], new ModelImporter().Extensions);
+        Assert.Equal([".glb", ".gltf", ".fbx", ".obj", ".dae"], new ModelImporter().Extensions);
         Assert.Equal([".png", ".jpg", ".jpeg", ".ktx2"], new ImageImporter().Extensions);
         Assert.Equal([".hdr", ".exr"], new EnvironmentImporter().Extensions);
         Assert.Equal(AssetFormats.Sidecar.Extension, ImportSidecar.Suffix);
@@ -223,6 +224,7 @@ public class AssetFormatsTests
         Assert.True(AssetFormats.IsModelSource(AssetFormats.Gltf));
         Assert.True(AssetFormats.IsModelSource(AssetFormats.Fbx));
         Assert.True(AssetFormats.IsModelSource(AssetFormats.Obj));
+        Assert.True(AssetFormats.IsModelSource(AssetFormats.Dae));
         Assert.False(AssetFormats.IsModelSource(AssetFormats.GltfBuffer));
         Assert.False(AssetFormats.IsModelSource(AssetFormats.ObjMaterial));
         Assert.False(AssetFormats.IsModelSource(AssetFormats.Model));

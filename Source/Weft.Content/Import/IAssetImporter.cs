@@ -253,7 +253,7 @@ public sealed class ImportContext
 }
 
 /// <summary>
-/// Model sources (glTF, FBX, OBJ) into <see cref="WmdlFile"/>s (<c>imported/&lt;source&gt;.wmdl</c>), each of their textures into a <see cref="WtexFile"/> sub-asset (<c>imported/&lt;source&gt;/&lt;n&gt;.wtex</c>, the portable form: GPU-compressed unless the
+/// Model sources (glTF, FBX, OBJ, COLLADA) into <see cref="WmdlFile"/>s (<c>imported/&lt;source&gt;.wmdl</c>), each of their textures into a <see cref="WtexFile"/> sub-asset (<c>imported/&lt;source&gt;/&lt;n&gt;.wtex</c>, the portable form: GPU-compressed unless the
 /// settings say otherwise), and each of their materials into a <see cref="Weft.Content.Materials.MaterialAsset"/> sub-asset (<c>imported/&lt;source&gt;/m&lt;n&gt;.wmat</c>). A texture is written once however many materials use it, with the UID the sidecar keeps for it. The sidecar's <c>&lt;MaterialRemap/&gt;</c>, <c>&lt;Socket/&gt;</c> and <c>&lt;Clip/&gt;</c> elements go into the model file, and so does the collision shape its <c>&lt;Collision/&gt;</c> asks for (<see cref="ModelCollision"/>) and the ragdoll its <c>&lt;Ragdoll/&gt;</c> asks for (<see cref="ModelRagdoll"/>).
 /// </summary>
 /// <param name="parallelism">How many textures are imported at once and how much memory they may hold together; null for <see cref="ImportParallelism.Default"/>. The files are the same bytes whatever it is.</param>
@@ -272,6 +272,7 @@ public sealed class ModelImporter(ImportParallelism? parallelism = null) : IAsse
     public string FingerprintFor(string source) =>
         AssetFormats.Fbx.Matches(source) || AssetFormats.Obj.Matches(source)
             ? Fingerprint + "; ufbx " + UfbxApi.SourceVersion.ToString(CultureInfo.InvariantCulture)
+            : AssetFormats.Dae.Matches(source) ? Fingerprint + "; " + ColladaConverter.Reader
             : Fingerprint;
 
     /// <summary>
