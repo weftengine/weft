@@ -186,6 +186,47 @@ public sealed class EditingTests : IDisposable
     }
 
     [Fact]
+    public void WhatIsGivenTwiceOrBelowAnotherIsCopiedOnce()
+    {
+        Entity door = Make("door");
+        Entity panel = Make("panel", door);
+        Entity handle = Make("handle", panel);
+        Entity frame = Make("frame");
+        _world.Set(door, new Marks { Target = handle });
+        _world.Set(frame, new Marks { Target = handle });
+
+        Entity[] copies = _world.Clone([handle, frame, door, frame]);
+        Assert.Equal(copies[1], copies[3]);
+        Assert.Equal(copies[2], _world.GetParent(_world.GetParent(copies[0])));
+        Assert.Equal(copies[0], _world.Get<Marks>(copies[1]).Target);
+        Assert.Equal(copies[0], _world.Get<Marks>(copies[2]).Target);
+        Assert.Single(_world.Children(panel));
+        Assert.Equal(4, _world.Roots().Count);
+        Assert.Empty(_world.Clone([]));
+    }
+
+    [Fact]
+    public void ACloneInsideAQueryIsTheSameOnceTheQueryIsDone()
+    {
+        Entity door = Make("door");
+        Entity handle = Make("handle", door);
+        _world.Set(door, new Marks { Target = handle, Mass = 2 });
+        _world.Set(handle, new Marks { Target = door });
+        Entity copy = default;
+        using (Query<Marks> query = _world.Query<Marks>())
+        {
+            query.Each((Entity e, ref Marks _) => copy = e == door ? _world.Clone(e) : copy);
+        }
+
+        Entity copiedHandle = Assert.Single(_world.Children(copy));
+        Assert.Equal("door (copy)", _world.GetName(copy));
+        Assert.Equal(copiedHandle, _world.Get<Marks>(copy).Target);
+        Assert.Equal(2, _world.Get<Marks>(copy).Mass);
+        Assert.Equal(copy, _world.Get<Marks>(copiedHandle).Target);
+        Assert.Equal(handle, _world.Get<Marks>(door).Target);
+    }
+
+    [Fact]
     public void ACloneHasTheBytesOfTheOriginalWhenItJoinsTheTableOfTheOriginalAndTheTableGrows()
     {
         // Setting the last component on the copy moves it into the original's table, which grows and moves its memory: the bytes come from the original's table before that, not through a pointer into it.

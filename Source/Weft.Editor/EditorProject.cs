@@ -1763,8 +1763,8 @@ public sealed class EditorProject : IDisposable
 
     /// <summary>
     /// Duplicates <paramref name="entities"/> as one step ("Duplicate Cube", "Duplicate 3 entities"): each top-level one is cloned with its branch under the same parent, and the copies become the selection.
-    /// An entity under another one of the list is carried by that one. A copy keeps the references its components hold to other entities, the copy's own included (they point at the originals), unlike
-    /// a paste, which connects the copies among themselves and drops what points outside. Nothing happens while playing.
+    /// An entity under another one of the list is carried by that one. What a component of a copy names among the originals it names among the copies, and any other entity it names it keeps, unlike a paste,
+    /// which drops what points outside. Nothing happens while playing.
     /// </summary>
     public IReadOnlyList<Entity> Duplicate(IReadOnlyList<Entity> entities)
     {

@@ -366,78 +366,68 @@ public sealed unsafe partial class World
     /// A copy of the entity with all its components, and of everything below it, under <paramref name="parent"/> (the original's parent by default). Names get " (copy)" added so they stay unique.
     /// A component of the copy that names an entity of the branch names its copy; one that names another entity names the same one. Returns the copy of <paramref name="source"/>.
     /// </summary>
-    public Entity Clone(Entity source, Entity? parent = null)
-    {
-        var copies = new Dictionary<ulong, Entity>();
-        Entity copy = CloneBranch(source, parent ?? GetParent(source), copies);
-        NameCopies(copies);
-        return copy;
-    }
+    public Entity Clone(Entity source, Entity? parent = null) => CloneBranches([(source, parent ?? GetParent(source))])[source.Id];
 
-    /// <summary>Copies of several entities, each with everything below it, next to the originals: like <see cref="Clone(Entity, Entity?)"/>, and what they name of each other, their copies name of each other too.</summary>
+    /// <summary>
+    /// Copies of several entities, each with everything below it, next to the originals: like <see cref="Clone(Entity, Entity?)"/>, and what they name of each other, their copies name of each other too. An entity that is there
+    /// twice, or is below another one of them, is copied once. Returns the copy of each of <paramref name="sources"/>.
+    /// </summary>
     public Entity[] Clone(IReadOnlyList<Entity> sources)
     {
         ArgumentNullException.ThrowIfNull(sources);
-        var copies = new Dictionary<ulong, Entity>();
-        Entity[] result = [.. sources.Select(source => CloneBranch(source, GetParent(source), copies))];
-        NameCopies(copies);
-        return result;
-    }
-
-    private Entity CloneBranch(Entity source, Entity under, Dictionary<ulong, Entity> copies)
-    {
-        RequireDepth(under, Levels(source));
-
-        // A member's id means something only inside the instance it is a member of: a copy keeps it only when that instance is copied too.
-        var branch = new HashSet<ulong>(Subtree(source).Select(entity => entity.Id));
-        return CloneInto(source, under, branch, copies);
-    }
-
-    private Entity CloneInto(Entity source, Entity parent, HashSet<ulong> branch, Dictionary<ulong, Entity> copies)
-    {
-        Entity copy = CloneOne(source, parent, branch);
-        copies[source.Id] = copy;
-        foreach (Entity child in Children(source))
+        var chosen = new HashSet<Entity>(sources);
+        var roots = new List<(Entity Source, Entity Under)>();
+        foreach (Entity source in chosen)
         {
-            _ = CloneInto(child, copy, branch, copies);
-        }
-
-        return copy;
-    }
-
-    // Once every copy is there: what a component of a copy names among the originals is named among the copies.
-    private void NameCopies(Dictionary<ulong, Entity> copies)
-    {
-        foreach (Entity copy in copies.Values)
-        {
-            foreach ((Entity id, ComponentInfo info) in ComponentsOf(copy))
+            Entity above = GetParent(source);
+            while (!above.IsNull && !chosen.Contains(above))
             {
-                bool changed = false;
-                foreach (FieldDef field in info.IsTag ? [] : info.Fields)
-                {
-                    if (field.Kind == FieldKind.Entity)
-                    {
-                        ulong* at = (ulong*)(GetPointer(copy, id) + field.Offset);
-                        if (copies.TryGetValue(*at, out Entity other))
-                        {
-                            *at = other.Id;
-                            changed = true;
-                        }
-                    }
-                }
+                above = GetParent(above);
+            }
 
-                if (changed)
-                {
-                    Modified(copy, id);
-                }
+            if (above.IsNull)
+            {
+                roots.Add((source, GetParent(source)));
             }
         }
+
+        Dictionary<ulong, Entity> copies = CloneBranches(roots);
+        return [.. sources.Select(source => copies[source.Id])];
     }
 
-    private Entity CloneOne(Entity source, Entity parent, HashSet<ulong> branch)
+    // The copy of every entity of the branches, by the original's id. All the copies are there before the first gets its components, so that a component is written once, with the copies it names.
+    private Dictionary<ulong, Entity> CloneBranches(List<(Entity Source, Entity Under)> roots)
+    {
+        var trees = new List<Entity>[roots.Count];
+        for (int i = 0; i < trees.Length; i++)
+        {
+            RequireDepth(roots[i].Under, Levels(roots[i].Source));
+            trees[i] = Subtree(roots[i].Source);
+        }
+
+        var copies = new Dictionary<ulong, Entity>();
+        foreach (Entity entity in trees.SelectMany(static tree => tree))
+        {
+            copies[entity.Id] = CreateEntity(name: null);
+        }
+
+        for (int i = 0; i < trees.Length; i++)
+        {
+            // A member's id means something only inside the instance it is a member of: a copy keeps it only when that instance is copied too.
+            var branch = new HashSet<ulong>(trees[i].Select(static entity => entity.Id));
+            foreach (Entity entity in trees[i])
+            {
+                CloneOne(entity, entity == roots[i].Source ? roots[i].Under : copies[GetParent(entity).Id], branch, copies);
+            }
+        }
+
+        return copies;
+    }
+
+    private void CloneOne(Entity source, Entity parent, HashSet<ulong> branch, Dictionary<ulong, Entity> copies)
     {
         string? name = CopyName(source, parent);
-        Entity copy = CreateEntity(name: null);
+        Entity copy = copies[source.Id];
         if (!parent.IsNull)
         {
             SetParent(copy, parent);
@@ -472,6 +462,14 @@ public sealed unsafe partial class World
                 new ReadOnlySpan<byte>(GetPointer(source, id), info.Size).CopyTo(bytes);
                 fixed (byte* data = bytes)
                 {
+                    foreach (FieldDef field in info.Fields)
+                    {
+                        if (field.Kind == FieldKind.Entity && copies.TryGetValue(*(ulong*)(data + field.Offset), out Entity other))
+                        {
+                            *(ulong*)(data + field.Offset) = other.Id;
+                        }
+                    }
+
                     SetPointer(copy, id, info.Size, data);
                 }
             }
@@ -486,8 +484,6 @@ public sealed unsafe partial class World
         {
             _madeFrom[copy.Id] = new Dictionary<uint, XmlNode?>(madeFrom);
         }
-
-        return copy;
     }
 
     // ---- Snapshots ---------------------------------------------------------------------------------------------------------------------------------
