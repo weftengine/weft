@@ -5,6 +5,11 @@
 #include <string>
 
 // What our patches (patches/) of RmlUi know about the scripts of the host.
+namespace Rml
+{
+    class Element;
+}
+
 namespace weft
 {
     // ---- What a script removes ----
@@ -61,4 +66,7 @@ namespace weft
                 files = writer;
         }
     };
+
+    // For markup that is written out from an element and read again: everybody who wrote in the element or in what is in it.
+    uint32_t WriterOfAll(const Rml::Element& element);
 }

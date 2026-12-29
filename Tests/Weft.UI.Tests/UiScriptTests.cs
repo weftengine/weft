@@ -454,6 +454,73 @@ public sealed class UiScriptTests
         Assert.Contains(rig.Problems, p => p.Contains("attempt to call a nil value", StringComparison.Ordinal));
     }
 
+    /// <summary>A drop-down shows a copy of the chosen option, made while no script is calling.</summary>
+    [Theory]
+    [InlineData("""host.inner_html = "<select><option value='1' selected><div class='box' onclick='try()'>x</div></option></select>" """, "select")]
+    [InlineData("""host.inner_html = "<select value='&lt;div class=box onclick=try()&gt;x&lt;/div&gt;'></select>" """, "select")]
+    [InlineData("""game:by_id("choice"):set_attribute("value", "<div class='box' onclick='try()'>x</div>")""", "choice")]
+    public void WhatIsCopiedIntoADropDownKeepsTheRightsOfWhoWroteIt(string write, string select)
+    {
+        using var rig = new ScriptedRig(canAccessFile: (owner, _, _) => !owner.IsMod);
+        UiElement document = rig.Run("""
+            function try() print("as the game") end
+            local d = ui:load_document_text([[<!DOCTYPE html><head><style>.box { display: block; width: 100px; height: 40px; } select { display: block; width: 120px; height: 50px; }</style>
+                <script type="text/luau">function try() print("in the document of the game") end</script></head>
+                <body><div id="host"></div><select id="choice"></select></body>]])
+            d:show()
+            return d
+            """)[0].ToObject<UiElement>();
+        rig.Vm.SetGlobal("game", document);
+        ScriptOwner mod = rig.Vm.CreateOwner("some_mod", isMod: true);
+        rig.Vm.Execute(mod, "=mod", "local host = game:by_id('host') " + write);
+        rig.Frame();
+        rig.Ui.RenderContext(); // which puts what the drop-down shows in its place
+
+        rig.Click(select == "select" ? document.ById("host")!.Child(0)! : document.ById(select)!);
+        rig.Frame();
+
+        Assert.Empty(rig.Output);
+    }
+
+    /// <summary>The copy that follows the pointer in a drag is made while no script is calling, too.</summary>
+    [Fact]
+    public void ADraggedCopyShowsNoFileThatItsWriterMayNotRead()
+    {
+        var asked = new List<bool>(); // whether a mod asked for the file, each time
+        using var rig = new ScriptedRig(canAccessFile: (owner, path, _) =>
+        {
+            if (path.Contains("secret", StringComparison.Ordinal))
+            {
+                asked.Add(owner.IsMod);
+            }
+
+            return !owner.IsMod;
+        });
+        rig.Rig.Write("ui/secret.png", Png.Encode(23, 11, new byte[23 * 11 * 4]));
+        UiElement document = rig.Run("""
+            local d = ui:load_document_text([[<!DOCTYPE html><body><div id="host" style="drag: clone; width: 60px; height: 40px"></div></body>]])
+            d:show()
+            return d
+            """)[0].ToObject<UiElement>();
+        rig.Vm.SetGlobal("game", document);
+        ScriptOwner mod = rig.Vm.CreateOwner("some_mod", isMod: true);
+        rig.Vm.Execute(mod, "=mod", """game:by_id("host").inner_html = "<img src='res://ui/secret.png'>" """);
+        rig.Frame();
+        int before = asked.Count;
+
+        rig.Ui.MouseMove(10, 10);
+        rig.Frame();
+        rig.Ui.MouseButton(0, true);
+        rig.Ui.MouseMove(30, 20);
+        rig.Frame();
+        rig.Ui.MouseMove(50, 30);
+        rig.Frame();
+        rig.Ui.RenderContext();
+
+        Assert.True(asked.Count > before, "nothing was copied");
+        Assert.DoesNotContain(false, asked);
+    }
+
     [Fact]
     public void AModsOwnDocumentIsTheModsWhenItsFirstHandlerRuns()
     {

@@ -1,8 +1,9 @@
 RmlUi: an element knows who wrote it
 
-Scripts of several packages, with different rights, write into one document. What RmlUi makes later from what they wrote (the rows of data-for, the markup of data-rml, the images of a style) was made
+Scripts of several packages, with different rights, write into one document. What RmlUi makes later from what they wrote (the rows of data-for, the markup of data-html, the images of a style) was made
 while no script was running, so the host could not tell whose code and files it is. Elements and data models now remember their writer, which the host knows by a number (weft_scripts.h), and RmlUi says for whom
-it makes markup and asks before it uses a file, also one that it has in a cache.
+it makes markup and asks before it uses a file, also one that it has in a cache. The chosen option that a drop-down shows and the copy that follows the pointer in a drag are made again from
+markup: they have the rights of everybody who wrote in what is copied. The value of a drop-down without such an option is shown as text; it was read as markup.
 
 diff --git a/Include/RmlUi/Core/Element.h b/Include/RmlUi/Core/Element.h
 index 8ad5316..2f774b6 100644
@@ -70,6 +71,19 @@ index c4b9ff0..e423fa8 100644
  		}
  
  		// Destroy views marked for destruction
+diff --git a/Source/Core/Element.cpp b/Source/Core/Element.cpp
+index 8053d65..9439a4f 100644
+--- a/Source/Core/Element.cpp
++++ b/Source/Core/Element.cpp
+@@ -216,6 +216,8 @@ void Element::Render()
+ 
+ ElementPtr Element::Clone() const
+ {
++	// The copy is made again from markup, its on* attributes included.
++	weft::WriterScope scope(weft::WriterOfAll(*this));
+ 	ElementPtr clone;
+ 
+ 	if (instancer)
 diff --git a/Source/Core/ElementDocument.cpp b/Source/Core/ElementDocument.cpp
 index 40e2c03..28eeded 100644
 --- a/Source/Core/ElementDocument.cpp
@@ -161,6 +175,45 @@ index fe3b2b6..dae9dee 100644
  
  	RenderManager* render_manager = GetRenderManager();
  	if (!render_manager)
+diff --git a/Source/Core/Elements/WidgetDropDown.cpp b/Source/Core/Elements/WidgetDropDown.cpp
+index fc90313..cc12a19 100644
+--- a/Source/Core/Elements/WidgetDropDown.cpp
++++ b/Source/Core/Elements/WidgetDropDown.cpp
+@@ -11,6 +11,7 @@
+ #include "../../../Include/RmlUi/Core/Profiling.h"
+ #include "../../../Include/RmlUi/Core/Property.h"
+ #include "../DataModel.h"
++#include "weft_scripts.h"
+ 
+ namespace Rml {
+ 
+@@ -92,11 +93,13 @@ void WidgetDropDown::OnUpdate()
+ 	if (value_rml_dirty)
+ 	{
+ 		String value_rml;
++		uint32_t writer = weft::WriterOfAll(*parent_element);
+ 		const int selection = GetSelection();
+ 
+ 		if (Element* option = selection_element->GetChild(selection))
+ 		{
+ 			option->GetInnerRML(value_rml);
++			writer = weft::WriterOfAll(*option);
+ 			if (auto model = value_element->GetDataModel())
+ 				model->CopyAliases(option, value_element);
+ 		}
+@@ -104,9 +107,11 @@ void WidgetDropDown::OnUpdate()
+ 		{
+ 			if (auto model = value_element->GetDataModel())
+ 				model->EraseAliases(value_element);
+-			value_rml = parent_element->GetValue();
++			// A value is text, not markup.
++			value_rml = StringUtilities::EncodeRml(parent_element->GetValue());
+ 		}
+ 
++		weft::WriterScope scope(writer);
+ 		value_element->SetInnerRML(value_rml);
+ 
+ 		value_rml_dirty = false;
 diff --git a/Source/Core/RenderManager.cpp b/Source/Core/RenderManager.cpp
 index 4beea1e..4cd6c69 100644
 --- a/Source/Core/RenderManager.cpp

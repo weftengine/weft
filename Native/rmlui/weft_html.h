@@ -19,6 +19,9 @@ namespace weft
     // Puts what `html` says into an element.
     void ReadHtmlInside(Rml::Element& parent, const std::string& html);
 
+    // True while elements are made from a page. What changes then (the option a <select> begins with) is no event for the page's scripts, as in a browser.
+    bool IsReadingHtml();
+
     // How many of the scripts that the document is about to be given run at once (those of the <head>); the rest run when the page is built (weft_rmlui.cpp).
     void SetEarlyScripts(Rml::ElementDocument& document, size_t count);
 }

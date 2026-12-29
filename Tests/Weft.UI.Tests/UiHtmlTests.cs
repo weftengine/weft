@@ -271,6 +271,140 @@ public sealed class UiHtmlTests
     }
 
     [Fact]
+    public void APageThatIsSmallButMakesGigabytesOrMinutesOfWorkIsRefused()
+    {
+        using var rig = new ScriptedRig();
+
+        // The open <b> is made again in every paragraph, its long attribute with it.
+        Assert.Null(rig.Ui.LoadDocumentText("<!DOCTYPE html><p><b a='" + new string('x', 1_000_000) + "'>" + string.Concat(Enumerable.Repeat("<p>a", 1300))));
+        Assert.Contains(rig.Problems, p => p.Contains("far more elements", StringComparison.Ordinal));
+
+        // Every <body> tag adds its attributes to the one element there is.
+        var bodies = new StringBuilder("<!DOCTYPE html>");
+        for (int i = 0; i < 400; i++)
+        {
+            bodies.Append("<body ").AppendJoin(' ', Enumerable.Range(0, 300).Select(a => $"a{(i * 300) + a}")).Append('>');
+        }
+
+        Assert.Null(rig.Ui.LoadDocumentText(bodies.ToString()));
+        Assert.Contains(rig.Problems, p => p.Contains("too many attributes", StringComparison.Ordinal));
+
+        // More than the limit only before its line ends are made shorter.
+        Assert.Null(rig.Ui.LoadDocumentText("<!DOCTYPE html>" + string.Concat(Enumerable.Repeat("x\r\n", 400_000))));
+        Assert.Contains(rig.Problems, p => p.Contains("larger than 1 MiB", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TheHtmlOfAnElementIsRefusedByTheSameLimits()
+    {
+        using var rig = new ScriptedRig();
+        UiElement host = Load(rig, "<!DOCTYPE html><div id='host'></div>").ById("host")!;
+
+        // The limit is passed only when the text at the very end is read.
+        host.InnerHtml = string.Concat(Enumerable.Repeat("<div>", 150)) + "<p>" + string.Concat(Enumerable.Range(0, 106).Select(i => $"<b id={i}>")) + "</p>"
+            + string.Concat(Enumerable.Repeat("<div>", 104)) + "x";
+
+        Assert.Equal(0, host.ChildCount);
+        Assert.Contains(rig.Problems, p => p.Contains("nest too deep", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TheLineOfAScriptIsRightAfterDamagedStylesAndInATable()
+    {
+        using var rig = new ScriptedRig();
+
+        Load(rig, "<!DOCTYPE html>\n<style>a\0{}</style>\n<table>\n<script type='text/luau'>error('one')</script>\n<tr><td><script type='text/luau'>error('two')</script></table>\n<div>x</div>");
+
+        Assert.Contains(rig.Problems, p => p.Contains(":4:", StringComparison.Ordinal) && p.Contains("one", StringComparison.Ordinal));
+        Assert.Contains(rig.Problems, p => p.Contains(":5:", StringComparison.Ordinal) && p.Contains("two", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AScriptInsideAnSvgIsNotRun()
+    {
+        using var rig = new ScriptedRig();
+
+        Load(rig, "<!DOCTYPE html><svg><foreignObject><script type='text/luau'>print('ran')</script></foreignObject></svg><div>x</div>");
+
+        Assert.Empty(rig.Output);
+    }
+
+    [Fact]
+    public void WhatAPageBeginsWithIsNoChange()
+    {
+        using var rig = new ScriptedRig();
+
+        UiElement document = Load(rig, """
+            <!DOCTYPE html>
+            <head><script type="text/luau">function changed(e) print('changed') e.target.parent.inner_html = '<p>new</p>' end</script></head>
+            <body><div id="host">
+              <select onchange="changed(event)"><option value="1" selected>one</option><option value="2" selected>two</option></select>
+              <textarea maxlength="1" onchange="changed(event)">too long</textarea>
+              <div id="last">last</div>
+            </div></body>
+            """);
+
+        Assert.Empty(rig.Output);
+        Assert.Equal(3, document.ById("host")!.ChildCount);
+        Assert.NotNull(document.ById("last"));
+    }
+
+    [Fact]
+    public void AScriptThatClosesThePageIsItsLast()
+    {
+        using var rig = new ScriptedRig();
+        rig.Rig.Write("ui/page.html", "<!DOCTYPE html><body><script type='text/luau'>print('first') document:close()</script><script type='text/luau'>print('second')</script></body>");
+
+        rig.Ui.LoadDocument("res://ui/page.html");
+        rig.Frame();
+
+        Assert.Equal(["first"], rig.Output);
+    }
+
+    [Fact]
+    public void ATextAreaKeepsItsText()
+    {
+        using var rig = new ScriptedRig();
+        rig.Run("ui:open_data_model('m', { items = { 'a', 'b' } })");
+
+        UiElement document = Load(rig, """
+            <!DOCTYPE html>
+            <body data-model="m">
+              <div id="host"><textarea>hello</textarea></div><div id="copy"></div>
+              <textarea id="value" value="from the attribute"></textarea>
+              <textarea id="inner">before</textarea>
+            </body>
+            """);
+        document.ById("copy")!.InnerHtml = document.ById("host")!.InnerHtml;
+        document.ById("inner")!.InnerHtml = "a &lt; b";
+
+        Assert.Equal("hello", document.ById("copy")!.Child(0)!.GetAttribute("value"));
+        Assert.Equal("from the attribute", document.ById("value")!.GetAttribute("value"));
+        Assert.Equal("a < b", document.ById("inner")!.GetAttribute("value"));
+        Assert.Empty(rig.Problems);
+    }
+
+    [Fact]
+    public void TabsCanBeMadeFromData()
+    {
+        using var rig = new ScriptedRig();
+        rig.Run("ui:open_data_model('m', { items = { 'a', 'b' } })");
+
+        UiElement document = Load(rig, """
+            <!DOCTYPE html>
+            <body data-model="m">
+              <tabset id="set"><tab data-for="t : items">tab {{t}}</tab><panel data-for="p : items">panel {{p}}</panel></tabset>
+            </body>
+            """);
+        rig.Frame();
+
+        string html = document.InnerHtml;
+        Assert.Contains("tab a", html, StringComparison.Ordinal);
+        Assert.Contains("panel b", html, StringComparison.Ordinal);
+        Assert.Empty(rig.Problems);
+    }
+
+    [Fact]
     public void DamagedPagesDoNoHarm()
     {
         using var rig = new ScriptedRig();

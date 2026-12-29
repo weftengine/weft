@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <string_view>
+#include <unordered_map>
 
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/Elements/ElementFormControlSelect.h>
@@ -21,7 +22,7 @@ namespace
     constexpr size_t kMaxBytes = 1024 * 1024;
     constexpr size_t kMaxOpenElements = 256;   // how deep elements nest
     constexpr size_t kMaxOpenFormatting = 128; // <b>, <a>...: those left open are made again inside every block that follows
-    constexpr size_t kMaxAttributes = 512;     // of one tag: each is compared with all the others
+    constexpr size_t kMaxAttributes = 512;     // of one element: each is compared with all the others
     constexpr size_t kMaxTreeBytes = 64 * 1024 * 1024;
     constexpr int kMaxDepth = 512;
     constexpr int kMaxWarnings = 16;
@@ -36,6 +37,8 @@ namespace
     bool EqualsNoCase(std::string_view a, std::string_view b) { return a.size() == b.size() && StartsWithNoCase(a, b); }
 
     bool IsSpace(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f'; }
+
+    bool IsBlank(std::string_view text) { return std::all_of(text.begin(), text.end(), IsSpace); }
 
     // ---- lexbor ----
 
@@ -77,21 +80,56 @@ namespace
 
     // ---- Parsing, watched ----
 
+    // How much an arena has taken. Its chunks are of any size (a long text has one of its own), are only ever added, and only the last one can still grow.
+    class Arena
+    {
+    public:
+        size_t Bytes(const lexbor_mraw_t* memory)
+        {
+            if (last == nullptr)
+                last = memory->mem->chunk_first;
+            for (; last->next != nullptr; last = last->next)
+                before += last->size;
+            return before + last->size;
+        }
+
+    private:
+        const lexbor_mem_chunk_t* last = nullptr;
+        size_t before = 0; // of the chunks before `last`
+    };
+
     struct Watch
     {
         lxb_html_tokenizer_token_f next = nullptr;
         void* nextContext = nullptr;
         lxb_html_tree_t* tree = nullptr;
         const char* why = nullptr;
+        Arena nodes, text;
+        size_t pageAttributes = 0; // of all <html> and <body> tags: each adds its own to the one element there is
+        const lxb_char_t* counted = nullptr; // the page is read up to here, which is on `line`
+        int line = 1;
+        std::unordered_map<const lxb_dom_node_t*, int> lines; // where the content of each <style> and <script> begins
     };
 
-    size_t BytesOf(const lexbor_mraw_t* memory) { return memory->mem->chunk_length * memory->mem->chunk_min_size; }
+    void RememberLine(Watch& watch, const lxb_html_token_t& token)
+    {
+        if ((token.type & LXB_HTML_TOKEN_TYPE_CLOSE) != 0 || (token.tag_id != LXB_TAG_STYLE && token.tag_id != LXB_TAG_SCRIPT))
+            return;
+        const lexbor_array_t* open = watch.tree->open_elements;
+        auto* node = open->length > 0 ? static_cast<const lxb_dom_node_t*>(open->list[open->length - 1]) : nullptr;
+        if (node == nullptr || node->local_name != token.tag_id || token.end < watch.counted)
+            return;
+        watch.line += (int)std::count(watch.counted, token.end, (lxb_char_t)'\n');
+        watch.counted = token.end;
+        watch.lines[node] = watch.line;
+    }
 
     // Between the tokenizer and the tree: what a token may cost is bounded before it is paid, what it has left behind after.
     lxb_html_token_t* Watched(lxb_html_tokenizer_t* tokenizer, lxb_html_token_t* token, void* context)
     {
         auto* watch = static_cast<Watch*>(context);
-        size_t attributes = 0;
+        size_t own = 0;
+        size_t& attributes = token->tag_id == LXB_TAG_HTML || token->tag_id == LXB_TAG_BODY ? watch->pageAttributes : own;
         for (lxb_html_token_attr_t* attribute = token->attr_first; attribute != nullptr && watch->why == nullptr; attribute = attribute->next)
             if (++attributes > kMaxAttributes)
                 watch->why = "a tag has too many attributes";
@@ -99,14 +137,18 @@ namespace
         lxb_html_token_t* result = nullptr;
         if (watch->why == nullptr)
         {
+            // The tree changes the token.
+            const lxb_html_token_t read = *token;
             result = watch->next(tokenizer, token, watch->nextContext);
             lxb_dom_document_t* document = &watch->tree->document->dom_document;
             if (watch->tree->open_elements->length > kMaxOpenElements)
                 watch->why = "its elements nest too deep";
             else if (watch->tree->active_formatting->length > kMaxOpenFormatting)
                 watch->why = "it leaves too many formatting tags open";
-            else if (BytesOf(document->mraw) + BytesOf(document->text) > kMaxTreeBytes)
+            else if (watch->nodes.Bytes(document->mraw) + watch->text.Bytes(document->text) > kMaxTreeBytes)
                 watch->why = "its tags make far more elements than it has";
+            else
+                RememberLine(*watch, read);
         }
 
         if (watch->why != nullptr)
@@ -144,6 +186,7 @@ namespace
             watch.next = parser->tkz->callback_token_done;
             watch.nextContext = parser->tkz->callback_token_ctx;
             watch.tree = parser->tree;
+            watch.counted = Bytes(html);
             lxb_html_tokenizer_callback_token_done_set(parser->tkz, Watched, &watch);
 
             if (inside == nullptr)
@@ -154,6 +197,13 @@ namespace
                 error = watch.why;
             else if (error == nullptr && root == nullptr)
                 error = "out of memory";
+        }
+
+        // The line of the page that the content of a style or a script begins on, so that an error in it says where it is.
+        int LineOf(const lxb_dom_node_t* node) const
+        {
+            auto line = watch.lines.find(node);
+            return line != watch.lines.end() ? line->second : 1;
         }
 
         ~Parsed()
@@ -194,22 +244,26 @@ namespace
                 }
             }
 
-            if (lxb_html_parse_fragment_chunk_begin(parser, nullptr, tag, LXB_NS_HTML) != LXB_STATUS_OK)
+            // The document that lexbor makes for the nodes is ours to destroy, however this ends.
+            lxb_status_t status = lxb_html_parse_fragment_chunk_begin(parser, nullptr, tag, LXB_NS_HTML);
+            document = parser->tree->document;
+            if (status != LXB_STATUS_OK || lxb_html_parse_fragment_chunk_process(parser, Bytes(html), html.size()) != LXB_STATUS_OK)
                 return;
-            if (lxb_html_parse_fragment_chunk_process(parser, Bytes(html), html.size()) != LXB_STATUS_OK)
-            {
-                if (parser->tree->document != nullptr)
-                    document = parser->tree->document;
-                return;
-            }
-
             root = lxb_html_parse_fragment_chunk_end(parser);
-            if (root != nullptr)
-                document = lxb_html_interface_document(root->owner_document);
         }
     };
 
     // ---- Elements ----
+
+    int g_reading = 0;
+
+    struct Reading
+    {
+        Reading() { g_reading++; }
+        ~Reading() { g_reading--; }
+        Reading(const Reading&) = delete;
+        Reading& operator=(const Reading&) = delete;
+    };
 
     class Builder
     {
@@ -241,10 +295,14 @@ namespace
             return attributes;
         }
 
-        void Children(lxb_dom_node_t* node, Rml::Element& parent, int depth)
+        // What is in `node` goes into `parent`.
+        void Fill(lxb_dom_node_t* node, Rml::Element& parent)
         {
-            for (lxb_dom_node_t* child = node->first_child; child != nullptr; child = child->next)
-                Node(child, parent, depth);
+            Reading reading;
+            if (auto* area = rmlui_dynamic_cast<Rml::ElementFormControlTextArea*>(&parent))
+                area->SetValue(Translated(TextOf(node)));
+            else
+                Children(node, parent, 1);
         }
 
     private:
@@ -252,6 +310,12 @@ namespace
         bool inside;
         std::string lastWarning;
         int warnings = 0;
+
+        void Children(lxb_dom_node_t* node, Rml::Element& parent, int depth)
+        {
+            for (lxb_dom_node_t* child = node->first_child; child != nullptr; child = child->next)
+                Node(child, parent, depth);
+        }
 
         static std::string Translated(const std::string& text)
         {
@@ -263,7 +327,7 @@ namespace
         // Not Factory::InstanceElementText: what it is given is RML, and this is the text itself, a '<' in it included.
         void Text(std::string_view raw, Rml::Element& parent)
         {
-            if (std::all_of(raw.begin(), raw.end(), IsSpace))
+            if (IsBlank(raw))
                 return;
             std::string text = Translated(std::string(raw));
 
@@ -365,7 +429,10 @@ namespace
                         tabs->SetTab(-1, std::move(made));
                     else
                         tabs->SetPanel(-1, std::move(made));
-                    Children(node, *element, depth + 1);
+                    if (keeps)
+                        element->SetAttribute("rmlui-inner-rml", content);
+                    else
+                        Children(node, *element, depth + 1);
                 }
 
                 return;
@@ -393,12 +460,18 @@ namespace
             if (keeps)
                 element->SetAttribute("rmlui-inner-rml", content);
             else if (auto* area = rmlui_dynamic_cast<Rml::ElementFormControlTextArea*>(element))
-                area->SetValue(Translated(TextOf(node)));
+            {
+                // Without a text the attribute `value` stays: the HTML of an element that is written out has it there.
+                if (std::string text = TextOf(node); !text.empty())
+                    area->SetValue(Translated(text));
+            }
             else if (rmlui_dynamic_cast<Rml::ElementTabSet*>(element) != nullptr)
             {
                 // <tabs> and <panels> are for style: what is in them belongs to the tab set.
                 for (lxb_dom_node_t* child = node->first_child; child != nullptr; child = child->next)
                 {
+                    if (child->type == LXB_DOM_NODE_TYPE_TEXT && !IsBlank(DataOf(child)))
+                        Warn("a text in a <tabset> that is in no <tab> or <panel> is left out");
                     if (child->type != LXB_DOM_NODE_TYPE_ELEMENT)
                         continue;
                     lxb_dom_element_t* group = lxb_dom_interface_element(child);
@@ -423,7 +496,7 @@ namespace
     class Header
     {
     public:
-        Header(std::string_view source, Rml::DocumentHeader& header, Builder& builder) : source(source), header(header), builder(builder) {}
+        Header(const Parsed& page, Rml::DocumentHeader& header, Builder& builder) : page(page), header(header), builder(builder) {}
 
         // The scripts that run before the body is built: those of the <head> without `defer`. The others are put after them, the deferred ones last. To be called once, after Read.
         size_t Finish()
@@ -438,8 +511,8 @@ namespace
         {
             for (lxb_dom_node_t* node = root->first_child; node != nullptr;)
             {
-                bool into = true;
-                if (node->type == LXB_DOM_NODE_TYPE_ELEMENT && node->ns == LXB_NS_HTML)
+                bool into = node->type != LXB_DOM_NODE_TYPE_ELEMENT || node->ns == LXB_NS_HTML; // not into <svg> and <math>, which can hold HTML again
+                if (into && node->type == LXB_DOM_NODE_TYPE_ELEMENT)
                 {
                     lxb_dom_element_t* element = lxb_dom_interface_element(node);
                     std::string_view name = NameOf(element);
@@ -472,34 +545,20 @@ namespace
         }
 
     private:
-        std::string_view source;
+        const Parsed& page;
         Rml::DocumentHeader& header;
         Builder& builder;
         Rml::DocumentHeader::ResourceList deferred; // <script defer src>
-        size_t late = 0;                             // the scripts of the body
-        size_t found = 0; // where in `source` the last style or script was
-        int line = 1;     // its line
+        size_t late = 0;                           // the scripts of the body
 
-        // The line of the file that a style or a script begins on, so that an error in it says where it is.
-        int LineOf(const std::string& content)
+        void Inline(Rml::DocumentHeader::ResourceList& list, lxb_dom_node_t* node)
         {
-            size_t at = source.find(content, found);
-            if (at != std::string_view::npos)
-            {
-                line += (int)std::count(source.begin() + (std::ptrdiff_t)found, source.begin() + (std::ptrdiff_t)at, '\n');
-                found = at;
-            }
-
-            return line;
-        }
-
-        void Inline(Rml::DocumentHeader::ResourceList& list, std::string content)
-        {
+            std::string content = TextOf(node);
             if (content.empty())
                 return;
             Rml::DocumentHeader::Resource resource;
             resource.is_inline = true;
-            resource.line = LineOf(content);
+            resource.line = page.LineOf(node);
             resource.path = header.source;
             resource.content = std::move(content);
             list.push_back(std::move(resource));
@@ -517,7 +576,7 @@ namespace
             list.push_back(std::move(resource));
         }
 
-        void Style(lxb_dom_node_t* node) { Inline(header.rcss, TextOf(node)); }
+        void Style(lxb_dom_node_t* node) { Inline(header.rcss, node); }
 
         void Script(lxb_dom_element_t* element, bool isHead)
         {
@@ -530,7 +589,7 @@ namespace
             std::string_view path = AttributeOf(element, "src");
             const size_t before = header.scripts.size();
             if (path.empty())
-                Inline(header.scripts, TextOf(lxb_dom_interface_node(element)));
+                Inline(header.scripts, lxb_dom_interface_node(element));
             else if (lxb_dom_element_has_attribute(element, Bytes("defer"), 5))
                 External(deferred, path);
             else
@@ -548,9 +607,11 @@ namespace
         }
     };
 
-    // Line ends as HTML has them after reading: what is found in the tree is found in this.
+    // Line ends as HTML has them after reading. Of a page that is too large only enough to be refused.
     std::string WithLineFeeds(std::string_view html)
     {
+        if (html.size() > kMaxBytes)
+            return std::string(html.substr(0, kMaxBytes + 1));
         if (StartsWithNoCase(html, "\xEF\xBB\xBF"))
             html.remove_prefix(3);
         std::string text;
@@ -569,12 +630,13 @@ namespace
 
 namespace weft
 {
+    bool IsReadingHtml() { return g_reading > 0; }
+
     bool ReadHtmlDocument(Rml::ElementDocument& document, Rml::Stream& stream)
     {
-        Rml::String content;
-        stream.Read(content, stream.Length());
-
         std::string url = stream.GetSourceURL().GetURL();
+        Rml::String content;
+        stream.Read(content, std::min(stream.Length(), kMaxBytes + 1));
         std::string source = WithLineFeeds(content);
         Parsed parsed(source, nullptr);
         if (parsed.error != nullptr)
@@ -590,7 +652,7 @@ namespace weft
         // The header first: the styles are there before the elements are.
         Rml::DocumentHeader header;
         header.source = url;
-        Header reader(source, header, builder);
+        Header reader(parsed, header, builder);
         if (head != nullptr)
             reader.Read(lxb_dom_interface_node(head), true);
         if (body != nullptr)
@@ -600,8 +662,11 @@ namespace weft
 
         if (body != nullptr)
         {
-            document.SetAttributes(Builder::AttributesOf(lxb_dom_interface_element(body)));
-            builder.Children(lxb_dom_interface_node(body), document, 1);
+            Rml::XMLAttributes attributes = Builder::AttributesOf(lxb_dom_interface_element(body));
+            if (attributes.count("template") != 0)
+                builder.Warn("the attribute template of <body> does nothing");
+            document.SetAttributes(attributes);
+            builder.Fill(lxb_dom_interface_node(body), document);
         }
 
         return true;
@@ -619,6 +684,6 @@ namespace weft
         }
 
         Rml::ElementDocument* document = parent.GetOwnerDocument(); // none for an element that is in no tree
-        Builder(document != nullptr ? document->GetSourceURL() : Rml::String("[element]"), true).Children(parsed.root, parent, 1);
+        Builder(document != nullptr ? document->GetSourceURL() : Rml::String("[element]"), true).Fill(parsed.root, parent);
     }
 }

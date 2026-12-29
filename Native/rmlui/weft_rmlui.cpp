@@ -265,6 +265,14 @@ weft::WriterScope::WriterScope(uint32_t writer) : previous(SetWriter(writer)) {}
 
 weft::WriterScope::~WriterScope() { SetWriter(previous); }
 
+uint32_t weft::WriterOfAll(const Rml::Element& element)
+{
+    uint32_t writer = BothWriters(element.writers.code, element.writers.files);
+    for (int i = 0; i < element.GetNumChildren(true); i++)
+        writer = BothWriters(writer, WriterOfAll(*element.GetChild(i)));
+    return writer;
+}
+
 namespace
 {
 
@@ -772,6 +780,8 @@ namespace
 
     void Listener::ProcessEvent(Rml::Event& event)
     {
+        if (weft::IsReadingHtml())
+            return;
         ScriptCall call;
         if (pending)
         {
@@ -850,6 +860,8 @@ namespace
             built = true;
             for (const Script& script : scripts)
             {
+                if (GetParentNode() == nullptr) // a script before this one closed the document
+                    break;
                 if (script.external)
                     LoadExternalScript(script.source);
                 else
@@ -1574,7 +1586,7 @@ extern "C"
             return false;
         // What RmlUi makes later from these is by this script too.
         Rml::String attribute = name;
-        bool made = attribute.compare(0, 5, "data-") == 0 || attribute.compare(0, 6, "rmlui-") == 0;
+        bool made = attribute.compare(0, 5, "data-") == 0 || attribute.compare(0, 6, "rmlui-") == 0 || attribute.compare(0, 2, "on") == 0;
         if (made)
             e->writers.TouchCode();
         if (made || attribute == "src" || attribute == "sprite" || attribute == "style")
