@@ -16,6 +16,7 @@ using AudioDecodeApi = Weft.Native.AudioDecode.AudioDecode;
 using NetApi = Weft.Native.Net.Net;
 using OpenALApi = Weft.Native.OpenAL.OpenAL;
 using CgltfApi = Weft.Native.Cgltf.Cgltf;
+using UfbxApi = Weft.Native.Ufbx.Ufbx;
 using FtApi = Weft.Native.FreeType.FT;
 using GizmoApi = Weft.Native.ImGuizmo.Gizmo;
 using JoltApi = Weft.Native.Jolt.Jolt;
@@ -51,6 +52,7 @@ public class NativeBindingTests
         ["Vma"] = typeof(VmaApi).Assembly,
         ["Meshopt"] = typeof(MeshoptApi).Assembly,
         ["Cgltf"] = typeof(CgltfApi).Assembly,
+        ["Ufbx"] = typeof(UfbxApi).Assembly,
         ["Stb"] = typeof(Stbi).Assembly,
         ["AudioDecode"] = typeof(AudioDecodeApi).Assembly,
         ["OpenAL"] = typeof(OpenALApi).Assembly,

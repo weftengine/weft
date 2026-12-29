@@ -265,6 +265,15 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
   header has no export macro, so the target exports every symbol (default visibility; `WINDOWS_EXPORT_ALL_SYMBOLS`).
 - Bound by: `Tools/Weft.Build/Bindings/Configs/cgltf.json` into `Source/Weft.Native.Cgltf`.
 
+## ufbx
+
+- Upstream: https://github.com/ufbx/ufbx
+- Version: 0.25.0 (`v0.25.0`, 29903ab594e6c569e41ec1bf683aff23a5356116, 2026-12-13)
+- License: MIT or public domain, as you choose (`ufbx/LICENSE.txt`)
+- Vendored: `ufbx.c` and `ufbx.h`, unchanged.
+- Built: `./build.sh native` (`Native/ufbx/`) as a shared library. The header has no export macro, so the target exports every symbol (default visibility; `WINDOWS_EXPORT_ALL_SYMBOLS`).
+- Bound by: `Tools/Weft.Build/Bindings/Configs/ufbx.json` into `Source/Weft.Native.Ufbx`.
+
 ## stb_image
 
 - Upstream: https://github.com/nothings/stb (`stb_image.h` v2.30; the repository's master at the time was 003501f6d7a8668ce8b6d875e34dd97ad0d5d5b5, 2026-10-23)

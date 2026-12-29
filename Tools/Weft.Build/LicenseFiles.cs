@@ -37,6 +37,7 @@ public static class LicenseFiles
         Library("slang", "LICENSE", "LICENSES", "third-party-notices"),
         Library("stb", "LICENSE.txt"),
         Library("tracy", "LICENSE"),
+        Library("ufbx", "LICENSE.txt"),
         Library("vhacd", "LICENSE"),
         Library("vma", "LICENSE.txt"),
         Library("vulkan", "LICENSE.md", "LICENSES"),

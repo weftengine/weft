@@ -100,6 +100,20 @@ Cgltf.Free(data);
 - **Memory lifetime (critical under NativeAOT):** Parsed `.glb` buffers and all strings point directly into the input buffer passed to `Parse`. Keep that buffer in unmanaged memory until `Cgltf.Free`; short-lived `fixed` pins fail under NativeAOT (`GltfLoader` copies into native memory).
 - **Conventions:** Booleans are `int`; release every parsed `Data*` via `Cgltf.Free`.
 
+## ufbx (`Weft.Native.Ufbx`)
+
+Reads FBX (binary and ASCII, versions 3000 to 7700) and OBJ (class `Ufbx`, `ufbx_` prefix stripped).
+
+```csharp
+var opts = new LoadOpts { TargetUnitMeters = 1 }; Error error;
+Scene* scene = Ufbx.LoadMemory(bytes, size, &opts, &error); // null when it is not readable: error.Description
+nuint meshes = scene->Meshes.Count;
+Ufbx.FreeScene(scene);
+```
+
+- **Memory lifetime:** The scene copies what it needs; the input can be freed after `LoadMemory`. Everything in the scene lives until `Ufbx.FreeScene`, a baked animation until `Ufbx.FreeBakedAnim`.
+- **Options:** Structs start at zero, and zero is the default of every field.
+
 ## stb_image (`Weft.Native.Stb`)
 
 Decodes PNG, JPEG, BMP, TGA, GIF, PSD, HDR, PIC, and PNM images from memory (class `Stbi`).

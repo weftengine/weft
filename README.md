@@ -55,7 +55,7 @@ Weft is a set of small `Weft.*` libraries on top of SDL3, Vulkan, Flecs, Luau, J
 | [Flecs](https://github.com/SanderMertens/flecs) 4.1 | [Luau](https://luau.org) 0.745 | [Jolt Physics](https://github.com/jrouwe/JoltPhysics) 5.6 |
 | [OpenAL Soft](https://github.com/kcat/openal-soft) 1.25 (LGPL) | [GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets) 1.6 | [Steamworks](https://partner.steamgames.com) 1.65 |
 | [Dear ImGui](https://github.com/ocornut/imgui), ImGuizmo, ImPlot, imnodes | [RmlUi](https://github.com/mikke89/RmlUi) 6.3 | [FreeType](https://freetype.org) 2.15 |
-| [meshoptimizer](https://github.com/zeux/meshoptimizer) 1.3, [cgltf](https://github.com/jkuhlmann/cgltf) 1.15 | [KTX](https://github.com/KhronosGroup/KTX-Software) 4.4, [zstd](https://github.com/facebook/zstd) 1.5 | stb, dr_libs |
+| [meshoptimizer](https://github.com/zeux/meshoptimizer) 1.3, [cgltf](https://github.com/jkuhlmann/cgltf) 1.15, [ufbx](https://github.com/ufbx/ufbx) 0.25 | [KTX](https://github.com/KhronosGroup/KTX-Software) 4.4, [zstd](https://github.com/facebook/zstd) 1.5 | stb, dr_libs |
 
 See `ThirdParty/README.md` for build details and [`Legal/THIRD_PARTY_NOTICES.md`](Legal/THIRD_PARTY_NOTICES.md) for attribution requirements.
 

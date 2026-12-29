@@ -1,0 +1,17 @@
+{
+  "name": "ufbx",
+  "project": "Source/Weft.Native.Ufbx",
+  "namespace": "Weft.Native.Ufbx",
+  "className": "Ufbx",
+  "library": {
+    "name": "ufbx",
+    "linux": ["libufbx.so"],
+    "windows": ["ufbx.dll"],
+    "macos": ["libufbx.dylib"]
+  },
+  "includeDirs": ["ThirdParty/ufbx"],
+  "includes": ["ufbx.h"],
+  "ownDirs": ["ThirdParty/ufbx"],
+  "stripPrefixes": ["ufbx_"],
+  "excludeConstants": ["^UFBX_"]
+}

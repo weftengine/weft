@@ -238,6 +238,10 @@ Micro Devices, Inc."), compiled into the `vma` library. A game that ships it inc
 glTF files are read by cgltf (`ThirdParty/cgltf/LICENSE.txt`: MIT, "Copyright (c) 2018-2021 Johannes Kuhlmann") and meshes are optimized and simplified by meshoptimizer (`ThirdParty/meshoptimizer/LICENSE.md`: MIT, "Copyright (c)
 2016-2026 Arseny Kapoulkine"). A game that ships them includes the notices.
 
+## ufbx
+
+FBX and OBJ files are read by ufbx (`ThirdParty/ufbx/LICENSE.txt`: MIT, "Copyright (c) 2020 Samuli Raivio", or public domain). A game that ships it includes the notice.
+
 ## libktx and Basis Universal
 
 KTX2 textures are read, written and transcoded by libktx (`ThirdParty/ktx/LICENSE.md`: Apache-2.0, with parts under the licenses in `ThirdParty/ktx/LICENSES`), which carries Basis Universal (Apache-2.0,
