@@ -1,6 +1,6 @@
 # Asset import
 
-Weft imports source assets (`.glb`, `.gltf`, `.fbx`, `.obj`, `.png`, `.jpg`, `.ktx2`, `.wav`, `.ogg`, `.flac`, `.mp3`, `.slang`, `.vshd`) into `imported/` as fast-loading binary artifacts (`.wmdl`, `.wtex`, `.wsnd`, `.wshd`).
+Weft imports source assets (`.glb`, `.gltf`, `.fbx`, `.obj`, `.png`, `.jpg`, `.ktx2`, `.hdr`, `.exr`, `.wav`, `.ogg`, `.flac`, `.mp3`, `.slang`, `.vshd`) into `imported/` as fast-loading binary artifacts (`.wmdl`, `.wtex`, `.wsnd`, `.wshd`).
 
 ## Importing
 

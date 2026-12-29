@@ -1,0 +1,35 @@
+tinyexr: _Take is a function where the compiler is not Clang
+
+It was a GNU statement expression, which Microsoft's compiler does not have. GCC takes the function too, so the tests on Linux run what Windows runs.
+
+diff --git a/src/safec.h b/src/safec.h
+index 6db5e63..bba9ea7 100644
+--- a/src/safec.h
++++ b/src/safec.h
+@@ -17,6 +17,8 @@
+ #ifndef __SAFEC_H
+ #define __SAFEC_H
+ 
++#include <string.h>
++
+ /* VS Code's IntelliSense parses with its own front end, which says it is clang
+    but rejects many of the annotations. It gets plain C: every annotation empty, as for gcc.
+    The compiler, not the editor, checks Safe C. */
+@@ -329,8 +331,15 @@ __safec_size_t wcstombs(char *__sized_by_or_null(__n) __dst,
+ #define _Private
+ #define _Until_next_call
+ #define _Send
+-/* Evaluates lv twice; fine for the plain lvalues take is used on. */
+-#define _Take(lv) ({ __typeof__(lv) __safec_t = (lv); (lv) = 0; __safec_t; })
++/* A function and not a GNU statement expression, so that Microsoft's compiler
++   takes it too: every _Take of this library is of a pointer to data. */
++static inline void *safec_take_pointer(void *lv) {
++  void *taken, *none = 0;
++  memcpy(&taken, lv, sizeof(taken));
++  memcpy(lv, &none, sizeof(none));
++  return taken;
++}
++#define _Take(lv) safec_take_pointer((void *)&(lv))
+ #endif
+ 
+ #if !(defined(__clang__) && !defined(__SAFEC_EDITOR))

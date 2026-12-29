@@ -428,7 +428,7 @@ public enum SkySource : byte
     /// <summary>The Earth's atmosphere around the sun: its colour follows the sun's direction and illuminance (Hillaire 2020).</summary>
     Atmosphere = 0,
 
-    /// <summary>An environment map (an <c>.hdr</c> picture of everything around).</summary>
+    /// <summary>An environment map (an <c>.hdr</c> or <c>.exr</c> picture of everything around).</summary>
     EnvironmentMap = 1,
 }
 

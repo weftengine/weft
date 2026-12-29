@@ -114,6 +114,23 @@ Ufbx.FreeScene(scene);
 - **Memory lifetime:** The scene copies what it needs; the input can be freed after `LoadMemory`. Everything in the scene lives until `Ufbx.FreeScene`, a baked animation until `Ufbx.FreeBakedAnim`.
 - **Options:** Structs start at zero, and zero is the default of every field.
 
+## TinyEXR (`Weft.Native.Exr`)
+
+Reads OpenEXR files through our C API, `Native/exr/weft_exr.h` (class `Exr`, `ex_` prefix stripped). `Weft.Content.Environments.OpenExr` is the C# reader over it.
+
+```csharp
+int error;
+ExFile* file = Exr.Open(bytes, size, &error); // null when it is not readable: Exr.ErrorText(error)
+ExPart part;
+Exr.Part(file, 0, &part);                     // its windows, compression and channel count
+int result = Exr.Read(file, 0, red, green, blue, rgb, floats); // channel numbers; three floats a pixel
+Exr.Close(file);
+```
+
+- **Memory lifetime:** The file reads from the caller's bytes until `Exr.Close`.
+- **Limits:** `Exr.Open` reads headers only. Look at `ExPart.Data` before `Exr.Read`, which allocates room for every channel of the part, 1 GiB at most.
+- **Damaged files:** TinyEXR's fast inflate loop could write past its output; the check is a patch in `Native/exr/patches/`. Two more patches are for Microsoft's compiler.
+
 ## stb_image (`Weft.Native.Stb`)
 
 Decodes PNG, JPEG, BMP, TGA, GIF, PSD, HDR, PIC, and PNM images from memory (class `Stbi`).

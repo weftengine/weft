@@ -275,6 +275,16 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
   exports the constants on Windows, which CMake leaves out.
 - Bound by: `Tools/Weft.Build/Bindings/Configs/ufbx.json` into `Source/Weft.Native.Ufbx`.
 
+## tinyexr
+
+- Upstream: https://github.com/syoyo/tinyexr
+- Version: 3.5.0 (`v3.5.0`, b9502408878645e830583a87380bd2a3851438f6, 2026-12-09)
+- License: BSD-3-Clause (`tinyexr/LICENSE`); `tinyexr/NOTICE` names the parts under Apache-2.0 and in the public domain
+- Vendored: what the reader needs of `include/`, `src/` and `deps/math/`, unchanged. Not the writer's API, HTJ2K, GPU decoding, or Zstandard, whose blocks are not those of OpenEXR 3.5.
+- Built: `./build.sh native` (`Native/exr/`) as the shared library `exr`, behind our C API (`weft_exr.h`). Compiled from a copy in the build directory with `Native/exr/patches/` applied: two for Microsoft's compiler, one for a write
+  past the end of a buffer on damaged ZIP data. See `Native/README.md`.
+- Bound by: `Tools/Weft.Build/Bindings/Configs/exr.json` into `Source/Weft.Native.Exr`.
+
 ## stb_image
 
 - Upstream: https://github.com/nothings/stb (`stb_image.h` v2.30; the repository's master at the time was 003501f6d7a8668ce8b6d875e34dd97ad0d5d5b5, 2026-10-23)

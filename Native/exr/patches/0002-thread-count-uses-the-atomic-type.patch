@@ -1,0 +1,23 @@
+tinyexr: the thread count uses the library's own atomic type
+
+It was _Atomic int. Microsoft's compiler has no _Atomic without an experimental switch; the library has a type for that already, exr_atomic_long.
+
+diff --git a/src/exr_thread.c b/src/exr_thread.c
+index 5045f8b..d09cf6a 100644
+--- a/src/exr_thread.c
++++ b/src/exr_thread.c
+@@ -19,11 +19,11 @@
+ #include "exr_internal.h"
+ 
+ /* Process-global worker count (always present; >1 only matters with threads). */
+-/* Safe C rejects mutable globals; _Atomic makes the setter/getter race-free. */
+-static _Atomic int g_num_threads = 1;
++/* Safe C rejects mutable globals; an atomic makes the setter/getter race-free. */
++static exr_atomic_long g_num_threads = 1;
+ 
+ void exr_set_num_threads(int n) { g_num_threads = (n < 1) ? 1 : n; }
+-int exr_get_num_threads(void) { return g_num_threads; }
++int exr_get_num_threads(void) { return (int)g_num_threads; }
+ 
+ #if defined(EXR_USE_THREADS) && defined(__APPLE__)
+ 

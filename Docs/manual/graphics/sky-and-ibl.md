@@ -18,7 +18,7 @@ world:set(sun, Light, { Color = Vector3(1, 1, 1), Intensity = 130000, Kind = 0 }
 local sky = world:create_entity("sky")
 world:set(sky, SkyEnvironment, { Source = 0, GroundAlbedo = Vector3(0.3, 0.3, 0.3) })
 
--- Or an .hdr environment map
+-- Or an .hdr or .exr environment map
 local map = environments:load("res://skies/studio.hdr")
 world:set(sky, SkyEnvironment, { Source = 1, Map = map, BrightnessStops = 13, Rotation = 0 })
 ```
@@ -59,11 +59,18 @@ tween.value(40, -2, 2, set_sun_height, { ease = "sine_in_out" })
 ![Four views of the same scene with the sun 60, 25, 6 degrees above the horizon and 2 degrees below it: a blue sky and short shadows, long shadows and a bright sun, an orange horizon, and a purple dusk](../../assets/screenshots/graphics/sky-times-of-day.jpg){ width="720" }
 *Atmosphere at 60°, 25°, 6°, and -2° sun elevation (120,000 down to 3,000 lux).*
 
-## Environment maps (`.hdr`)
+## Environment maps (`.hdr`, `.exr`)
 
-Provide an equirectangular **Radiance `.hdr`** image (`32-bit_rle_rgbe`, 2:1 aspect, `+Y` up, center column `-Z`, `+X` right). `EXPOSURE`/`COLORCORR` headers, XYZE format, and images exceeding `16384 × 8192` (32 MP) are rejected.
+Provide an equirectangular image (2:1 aspect, `+Y` up, center column `-Z`, `+X` right), at most 16384 wide, 8192 tall and 32 megapixels (8192 × 4096), in one of two formats:
 
-- **Importing & memory:** `--import` converts `.hdr` files into half-float `.wtex` cube maps (face size ≈ width/4, power of two from 16 to 1024). A 512-face cube map uses ~17 MB VRAM and ~17 MB RAM (~67 MB each at 1024).
+| Format | Read | Refused |
+| --- | --- | --- |
+| Radiance **`.hdr`** | `32-bit_rle_rgbe`; `EXPOSURE` and `COLORCORR` lines are ignored | XYZE colors, the old run-length encoding |
+| OpenEXR **`.exr`** | 16 and 32-bit floats, scanlines or tiles; no compression, RLE, ZIP, PIZ, PXR24, B44 | DWAA, DWAB, HTJ2K and Zstandard compression, deep pixels, luminance/chroma, over 1 GiB with all channels |
+
+An `.exr` can hold several pictures. The engine reads the channels `R`, `G` and `B`, else those of the first layer that has all three (`sky.R`, `sky.G`, `sky.B`), else `Y` as gray. Colors of other primaries (ACES, for example) are converted when the file names them (`chromaticities`). `.exr` files are environment maps only, not textures of materials.
+
+- **Importing & memory:** `--import` converts them into half-float `.wtex` cube maps (face size ≈ width/4, power of two from 16 to 1024). A 512-face cube map uses ~17 MB VRAM and ~17 MB RAM (~67 MB each at 1024).
 - **Matching exposure:** Normalized HDRIs where pixel values sit near `1.0` look dim beside a 100,000 lux sun; raise `BrightnessStops` (`13` multiplies by 8,192 cd/m²).
 
 ![The same scene lit by an environment map at BrightnessStops 11 and 13, and at 13 turned half a revolution](../../assets/screenshots/graphics/sky-environment-map.jpg){ width="720" }
@@ -86,4 +93,4 @@ Surfaces evaluate multi-scattering split-sum IBL (prefiltered GGX specular cube 
 - **Far hills are not hazy by themselves:** add a [`Fog`](fog.md) with a `Haze`.
 - **Dark below-horizon ground:** The atmosphere's synthetic ground is lit only by direct sunlight, not sky light; cover it with scene geometry.
 - **Single active sky:** No blending between multiple `SkyEnvironment` components.
-- **Avoid double suns:** Do not pair an `.hdr` containing a bright solar disk with a separate directional sun `Light` (very small bright spots in maps can also produce grainy rough reflections).
+- **Avoid double suns:** Do not pair an environment map containing a bright solar disk with a separate directional sun `Light` (very small bright spots in maps can also produce grainy rough reflections).

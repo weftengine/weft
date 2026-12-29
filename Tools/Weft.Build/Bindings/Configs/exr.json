@@ -1,0 +1,18 @@
+{
+  "name": "exr",
+  "project": "Source/Weft.Native.Exr",
+  "namespace": "Weft.Native.Exr",
+  "className": "Exr",
+  "library": {
+    "name": "exr",
+    "linux": ["libexr.so"],
+    "windows": ["exr.dll"],
+    "macos": ["libexr.dylib"]
+  },
+  // Our own C API over TinyEXR (Native/exr/weft_exr.h): the pixels of an OpenEXR file.
+  "includeDirs": ["Native/exr"],
+  "includes": ["weft_exr.h"],
+  "ownDirs": ["Native/exr"],
+  "stripPrefixes": ["ex_", "EX_"],
+  "excludeConstants": ["^WEFT_EXR_H$"]
+}

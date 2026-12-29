@@ -77,6 +77,7 @@ public class AssetFormatsTests
             (AssetFormats.Jpeg, ".jpeg", AssetFormKind.Source, null),
             (AssetFormats.Ktx2, ".ktx2", AssetFormKind.Source, null),
             (AssetFormats.Hdr, ".hdr", AssetFormKind.Source, null),
+            (AssetFormats.Exr, ".exr", AssetFormKind.Source, null),
             (AssetFormats.Slang, ".slang", AssetFormKind.Source, null),
         ];
         foreach ((AssetFormat format, string extension, AssetFormKind kind, string? magic) in expected)
@@ -89,7 +90,7 @@ public class AssetFormatsTests
             {
                 Assert.Equal(magic, Ascii(format.Magic));
             }
-            else if (extension != ".ktx2")
+            else if (extension is not (".ktx2" or ".exr"))
             {
                 Assert.Equal(0u, format.Magic);
             }
@@ -208,13 +209,14 @@ public class AssetFormatsTests
 
         // KTX 2 keeps its 12-byte identifier; the row has the first four bytes of it.
         Assert.Equal(BinaryPrimitives.ReadUInt32LittleEndian(Ktx2Loader.Magic), AssetFormats.Ktx2.Magic);
+        Assert.Equal((ReadOnlySpan<byte>)[0x76, 0x2f, 0x31, 0x01], BitConverter.GetBytes(AssetFormats.Exr.Magic));
 
         // The importers make the artifacts the rows name, from the sources the rows name.
         Assert.Equal(AssetFormats.ExtensionsOfType("model"), new ModelImporter().Extensions);
         Assert.Equal(AssetFormats.ExtensionsOfType("texture"), new ImageImporter().Extensions);
         Assert.Equal([".glb", ".gltf", ".fbx", ".obj"], new ModelImporter().Extensions);
         Assert.Equal([".png", ".jpg", ".jpeg", ".ktx2"], new ImageImporter().Extensions);
-        Assert.Equal([".hdr"], new EnvironmentImporter().Extensions);
+        Assert.Equal([".hdr", ".exr"], new EnvironmentImporter().Extensions);
         Assert.Equal(AssetFormats.Sidecar.Extension, ImportSidecar.Suffix);
 
         Assert.True(AssetFormats.IsModelSource(AssetFormats.Glb));

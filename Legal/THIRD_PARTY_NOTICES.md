@@ -242,6 +242,11 @@ glTF files are read by cgltf (`ThirdParty/cgltf/LICENSE.txt`: MIT, "Copyright (c
 
 FBX and OBJ files are read by ufbx (`ThirdParty/ufbx/LICENSE.txt`: MIT, "Copyright (c) 2020 Samuli Raivio", or public domain). A game that ships it includes the notice.
 
+## TinyEXR
+
+OpenEXR files are read by TinyEXR (`ThirdParty/tinyexr/LICENSE`: BSD-3-Clause, "Copyright (C) 2014 - Present, Syoyo Fujita and many contributors"). Parts of it come from fpnge (Apache-2.0, "Copyright 2021 Google LLC"), fpng
+(public domain) and the LLVM project (Apache-2.0 with LLVM exceptions): `ThirdParty/tinyexr/NOTICE`. A game that ships the `exr` library includes both files.
+
 ## libktx and Basis Universal
 
 KTX2 textures are read, written and transcoded by libktx (`ThirdParty/ktx/LICENSE.md`: Apache-2.0, with parts under the licenses in `ThirdParty/ktx/LICENSES`), which carries Basis Universal (Apache-2.0,

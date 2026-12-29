@@ -4,6 +4,7 @@
     <ProjectReference Include="../Weft.Interop/Weft.Interop.csproj" />
     <ProjectReference Include="../Weft.Native.Cgltf/Weft.Native.Cgltf.csproj" />
     <ProjectReference Include="../Weft.Native.Ufbx/Weft.Native.Ufbx.csproj" />
+    <ProjectReference Include="../Weft.Native.Exr/Weft.Native.Exr.csproj" />
     <ProjectReference Include="../Weft.Native.Stb/Weft.Native.Stb.csproj" />
     <ProjectReference Include="../Weft.Native.Ktx/Weft.Native.Ktx.csproj" />
     <ProjectReference Include="../Weft.Native.Meshopt/Weft.Native.Meshopt.csproj" />

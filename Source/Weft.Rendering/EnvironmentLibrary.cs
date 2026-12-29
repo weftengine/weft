@@ -46,7 +46,7 @@ public sealed partial class EnvironmentLibrary : EngineObject, IDisposable
     public int Count => _maps.Count;
 
     /// <summary>
-    /// The id of the environment map at <paramref name="path"/> (an <c>.hdr</c> picture, or its <c>uid://…</c>), which is the same for every call with that path. The file has to exist (or, in a game that shipped
+    /// The id of the environment map at <paramref name="path"/> (an <c>.hdr</c> or <c>.exr</c> picture, or its <c>uid://…</c>), which is the same for every call with that path. The file has to exist (or, in a game that shipped
     /// only its imported artifacts, be an imported one); whether it is an environment map shows when it is first drawn.
     /// </summary>
     [Method]

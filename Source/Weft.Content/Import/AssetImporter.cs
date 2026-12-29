@@ -1178,7 +1178,7 @@ public sealed class ContentLoader(VirtualFileSystem files)
     }
 
     /// <summary>
-    /// The environment map at <paramref name="path"/>: the imported cube map when there is one, a <c>.wtex</c> cube map as it is, and an <c>.hdr</c> picture that was not imported converted now (only a game in development has the source).
+    /// The environment map at <paramref name="path"/>: the imported cube map when there is one, a <c>.wtex</c> cube map as it is, and an <c>.hdr</c> or <c>.exr</c> picture that was not imported converted now (only a game in development has the source).
     /// </summary>
     /// <exception cref="ContentException">The file is damaged, is not an environment map, or is over a limit.</exception>
     public EnvironmentData LoadEnvironment(string path)
@@ -1190,7 +1190,7 @@ public sealed class ContentLoader(VirtualFileSystem files)
         }
 
         byte[] bytes = files.ReadAllBytes(canonical);
-        return AssetFormats.Texture.Matches(canonical) ? EnvironmentData.FromWtex(canonical, bytes) : EnvironmentData.FromEquirectangular(RadianceHdr.Read(canonical, bytes));
+        return AssetFormats.Texture.Matches(canonical) ? EnvironmentData.FromWtex(canonical, bytes) : EnvironmentData.FromEquirectangular(HdrImage.Read(canonical, bytes));
     }
 
     /// <summary>

@@ -113,7 +113,7 @@ public sealed class EnvironmentData
         WtexInfo info = file.Info;
         if (info.Faces != CubeMap.Faces || info.Layers != 1 || info.Payload != WtexPayload.Rgba16f)
         {
-            throw new ContentException($"'{name}' is not an environment map: it is not a cube map of half floats. Import an .hdr picture.");
+            throw new ContentException($"'{name}' is not an environment map: it is not a cube map of half floats. Import an .hdr or .exr picture.");
         }
 
         if (info.Width > MaxSize || !BitOperations.IsPow2(info.Width) || info.MipCount != WtexInfo.FullChain(info.Width))

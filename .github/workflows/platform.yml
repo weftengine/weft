@@ -38,7 +38,7 @@ jobs:
         include: ${{ fromJSON(startsWith(inputs.rid, 'osx-') && '[{"name":"Tests and NativeAOT","tests":true,"aot":true}]' || '[{"name":"Tests","tests":true},{"name":"NativeAOT","aot":true}]') }}
     env:
       # What must be there: a test that lacks one of these fails instead of skipping. The GPU tests run on Linux (lavapipe with the validation layer), the bindings generator's need libclang, which is also set up there only.
-      WEFT_REQUIRE_NATIVE: SDL3,flecs,luau,cimgui,vma,meshoptimizer,cgltf,ufbx,stb_image,audio_decode,openal,weft_net,zstd,freetype,ktx,slang_c,jolt,vhacd,recast,weft_tracy${{ inputs.rid == 'linux-x64' && ',vulkan' || '' }}${{ startsWith(inputs.rid, 'osx-') && ',metal_c' || '' }}
+      WEFT_REQUIRE_NATIVE: SDL3,flecs,luau,cimgui,vma,meshoptimizer,cgltf,ufbx,exr,stb_image,audio_decode,openal,weft_net,zstd,freetype,ktx,slang_c,jolt,vhacd,recast,weft_tracy${{ inputs.rid == 'linux-x64' && ',vulkan' || '' }}${{ startsWith(inputs.rid, 'osx-') && ',metal_c' || '' }}
       WEFT_REQUIRE_VULKAN: ${{ inputs.rid == 'linux-x64' && '1' || '' }}
       WEFT_REQUIRE_CLANG: ${{ inputs.rid == 'linux-x64' && '1' || '' }}
       WEFT_REQUIRE_METAL_COMPILER: ${{ startsWith(inputs.rid, 'osx-') && '1' || '' }}

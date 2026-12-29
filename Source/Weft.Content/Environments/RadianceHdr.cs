@@ -1,43 +1,8 @@
 using System;
 using System.Globalization;
-using System.Numerics;
 using System.Text;
 
 namespace Weft.Content.Environments;
-
-/// <summary>A high dynamic range image as its file holds it: four bytes a pixel (three mantissas and a shared exponent), the top row first.</summary>
-public sealed class HdrImage
-{
-    private readonly byte[] _rgbe;
-
-    internal HdrImage(int width, int height, byte[] rgbe)
-    {
-        Width = width;
-        Height = height;
-        _rgbe = rgbe;
-    }
-
-    /// <summary>The width in pixels.</summary>
-    public int Width { get; }
-
-    /// <summary>The height in pixels.</summary>
-    public int Height { get; }
-
-    /// <summary>The linear colour of a pixel.</summary>
-    public Vector3 Pixel(int x, int y)
-    {
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)x, (uint)Width, nameof(x));
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)y, (uint)Height, nameof(y));
-        ReadOnlySpan<byte> p = _rgbe.AsSpan((y * Width + x) * 4, 4);
-        if (p[3] == 0)
-        {
-            return Vector3.Zero;
-        }
-
-        float scale = MathF.ScaleB(1f, p[3] - (128 + 8));
-        return new Vector3(p[0] * scale, p[1] * scale, p[2] * scale);
-    }
-}
 
 /// <summary>
 /// Reads Radiance pictures (<c>.hdr</c>): the header, then the pixels as <c>32-bit_rle_rgbe</c>, run-length encoded by row (the form every tool writes) or flat. Not read: the XYZE colour space, the old run-length

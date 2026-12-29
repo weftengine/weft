@@ -622,7 +622,7 @@ public sealed class ImageImporter : IAssetImporter
 }
 
 /// <summary>
-/// Radiance <c>.hdr</c> pictures, which are equirectangular environment maps, into <see cref="WtexFile"/> cube maps of half floats with their mip chain (<c>imported/&lt;source&gt;.wtex</c>, <see cref="EnvironmentData"/>).
+/// Radiance <c>.hdr</c> and OpenEXR <c>.exr</c> pictures, which are equirectangular environment maps, into <see cref="WtexFile"/> cube maps of half floats with their mip chain (<c>imported/&lt;source&gt;.wtex</c>, <see cref="EnvironmentData"/>).
 /// The sidecar has no settings for them. A cooked game keeps the file as it is.
 /// </summary>
 public sealed class EnvironmentImporter : IAssetImporter
@@ -635,7 +635,7 @@ public sealed class EnvironmentImporter : IAssetImporter
 
     public ImportResult? Import(ImportContext context)
     {
-        HdrImage image = RadianceHdr.Read(context.Source, context.Bytes);
+        HdrImage image = HdrImage.Read(context.Source, context.Bytes);
         if (image.Width != image.Height * 2)
         {
             Log.Warn("Content", $"{context.SourcePath}: an environment map is an equirectangular picture, twice as wide as it is tall; this one is {image.Width}x{image.Height} and is read as one anyway.");

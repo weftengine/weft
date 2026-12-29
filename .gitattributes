@@ -25,6 +25,7 @@ Samples/**/Assets/**/*.md !filter !diff !merge text
 *.wmdl binary
 *.wshd binary
 *.wpak binary
+*.exr binary
 
 # The patches of vendored libraries (Native/<lib>/patches): their lines have to match the source exactly.
 *.patch text eol=lf -whitespace

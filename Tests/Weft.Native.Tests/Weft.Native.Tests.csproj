@@ -17,6 +17,7 @@
     <ProjectReference Include="../../Source/Weft.Native.Meshopt/Weft.Native.Meshopt.csproj" />
     <ProjectReference Include="../../Source/Weft.Native.Cgltf/Weft.Native.Cgltf.csproj" />
     <ProjectReference Include="../../Source/Weft.Native.Ufbx/Weft.Native.Ufbx.csproj" />
+    <ProjectReference Include="../../Source/Weft.Native.Exr/Weft.Native.Exr.csproj" />
     <ProjectReference Include="../../Source/Weft.Native.Stb/Weft.Native.Stb.csproj" />
     <ProjectReference Include="../../Source/Weft.Native.AudioDecode/Weft.Native.AudioDecode.csproj" />
     <ProjectReference Include="../../Source/Weft.Native.OpenAL/Weft.Native.OpenAL.csproj" />
