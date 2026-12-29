@@ -598,6 +598,49 @@ public sealed class UiScriptTests
         Assert.Equal(1, rig.Problems.Count(p => p.Contains("ui/secret.ttf is not a file", StringComparison.Ordinal)));
     }
 
+    // The text of a button or submit input is a child that a script reaches: the input must not go on writing into it once it is gone.
+    [Theory]
+    [InlineData("button")]
+    [InlineData("submit")]
+    public void AnInputWhoseTextAScriptTookAwayMakesItAgain(string type)
+    {
+        using var rig = new ScriptedRig();
+        rig.Run($$"""
+            local d = ui:load_document_text("<!DOCTYPE html><body><input id='i' type='{{type}}' value='a'></body>")
+            d:show() ui:update(0.01)
+            local i = d:by_id("i")
+            i.inner_html = ""
+            ui:update(0.01)
+            i:set_attribute("value", "b")
+            print(i.child_count, i.inner_html)
+            """);
+        Assert.Equal(["1\tb"], rig.Output);
+    }
+
+    // An option that leaves a select sends "change" while RmlUi is still taking it out: the handler may add others.
+    [Fact]
+    public void AChangeHandlerAddsOptionsWhileOneIsTakenOut()
+    {
+        using var rig = new ScriptedRig();
+        rig.Run("""
+            local d = ui:load_document_text("<!DOCTYPE html><body><select id='s'><option value='1'>one</option><option value='2'>two</option></select></body>")
+            d:show() ui:update(0.01)
+            local s = d:by_id("s")
+            local added = d:create_element("option") added:set_attribute("value", "x") s:append(added) added:set_attribute("selected", "")
+            ui:update(0.01)
+            local box, handled = added.parent, false
+            s:listen("change", function()
+                if handled then return end
+                handled = true
+                for i = 1, 20 do local o = d:create_element("option") o:set_attribute("value", "n" .. i) box:append(o) end
+            end)
+            added:destroy_element()
+            ui:update(0.01)
+            print(handled)
+            """);
+        Assert.Equal(["true"], rig.Output);
+    }
+
     [Fact]
     public void AScriptFileTheOwnerMayNotReadIsRefused()
     {

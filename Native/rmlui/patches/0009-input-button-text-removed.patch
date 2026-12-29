@@ -1,0 +1,63 @@
+rmlui: a button or submit input does not keep a plain pointer to its text
+
+The text that shows the value of <input type="button"> and type="submit" is a child that scripts can reach and remove (inner_html = "", destroy). The input kept a pointer to it and wrote the next value through it: a use
+after free that any document, so any mod, could make.
+
+--- a/Source/Core/Elements/InputTypeButton.cpp
++++ b/Source/Core/Elements/InputTypeButton.cpp
+@@ -20,12 +20,12 @@
+ 	if (changed_attributes.find("value") != changed_attributes.end())
+ 	{
+ 		auto value = element->GetAttribute<String>("value", "");
+-		if (!value.empty() && !value_element)
++		if (!value.empty() && (!value_element || value_element->GetParentNode() != element))
+ 			value_element =
+-				rmlui_static_cast<ElementText*>(element->AppendChild(Factory::InstanceElement(element, "#text", "", XMLAttributes()), true));
++				element->AppendChild(Factory::InstanceElement(element, "#text", "", XMLAttributes()), true)->GetObserverPtr();
+ 
+ 		if (value_element)
+-			value_element->SetText(value);
++			rmlui_static_cast<ElementText*>(value_element.get())->SetText(value);
+ 
+ 		return false;
+ 	}
+--- a/Source/Core/Elements/InputTypeButton.h
++++ b/Source/Core/Elements/InputTypeButton.h
+@@ -35,7 +35,7 @@
+ 	bool GetIntrinsicDimensions(Vector2f& dimensions, float& ratio) override;
+ 
+ private:
+-	ElementText* value_element = nullptr;
++	ObserverPtr<Element> value_element; // a script may remove it
+ };
+ 
+ } // namespace Rml
+--- a/Source/Core/Elements/InputTypeSubmit.cpp
++++ b/Source/Core/Elements/InputTypeSubmit.cpp
+@@ -19,12 +19,12 @@
+ 	if (changed_attributes.find("value") != changed_attributes.end())
+ 	{
+ 		auto value = element->GetAttribute<String>("value", "");
+-		if (!value.empty() && !value_element)
++		if (!value.empty() && (!value_element || value_element->GetParentNode() != element))
+ 			value_element =
+-				rmlui_static_cast<ElementText*>(element->AppendChild(Factory::InstanceElement(element, "#text", "", XMLAttributes()), true));
++				element->AppendChild(Factory::InstanceElement(element, "#text", "", XMLAttributes()), true)->GetObserverPtr();
+ 
+ 		if (value_element)
+-			value_element->SetText(value);
++			rmlui_static_cast<ElementText*>(value_element.get())->SetText(value);
+ 
+ 		return false;
+ 	}
+--- a/Source/Core/Elements/InputTypeSubmit.h
++++ b/Source/Core/Elements/InputTypeSubmit.h
+@@ -32,7 +32,7 @@
+ 	bool GetIntrinsicDimensions(Vector2f& dimensions, float& ratio) override;
+ 
+ private:
+-	ElementText* value_element = nullptr;
++	ObserverPtr<Element> value_element; // a script may remove it
+ };
+ 
+ } // namespace Rml

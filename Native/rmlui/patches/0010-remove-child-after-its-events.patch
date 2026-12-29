@@ -1,0 +1,19 @@
+rmlui: taking a child out survives handlers that change the children
+
+RemoveChild held an iterator over OnChildRemove, which can send events (a select's "change" as an option leaves). A handler that added a child moved the vector: a use after free that any document, so any mod, could make.
+
+--- a/Source/Core/Element.cpp
++++ b/Source/Core/Element.cpp
+@@ -1465,6 +1465,12 @@
+ 			for (int i = 0; i <= ChildNotifyLevels && ancestor; i++, ancestor = ancestor->GetParentNode())
+ 				ancestor->OnChildRemove(child);
+ 
++			// That can send events (a select's "change"), whose handlers may add and remove children here.
++			itr = std::find_if(children.begin(), children.end(), [child](const ElementPtr& other) { return other.get() == child; });
++			if (itr == children.end())
++				return nullptr;
++			child_index = (size_t)(itr - children.begin());
++
+ 			if (child_index >= children.size() - num_non_dom_children)
+ 				num_non_dom_children--;
+ 
