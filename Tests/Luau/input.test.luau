@@ -94,6 +94,9 @@ test.describe("bindings", function()
 			{ "Ctrl+Mouse Left", "Mouse Left", CTRL, "press" },
 			{ "Joy LX-", "Joy LX-", NONE, "press" },
 			{ "Hold joy a", "Joy A", NONE, "hold" },
+			{ "Stick Axis 1 (Logitech G29)", "Stick Axis 1 (Logitech G29)", NONE, "press" },
+			{ "Hold stick button 3 (HOTAS)", "Stick Button 3 (HOTAS)", NONE, "hold" },
+			{ "Double stick hat 1 up", "Stick Hat 1 Up", NONE, "double_tap" },
 		}
 		for _, c in cases do
 			local input, modifiers, trigger = InputActionMap.parse_binding(c[1])
@@ -105,7 +108,7 @@ test.describe("bindings", function()
 	end)
 
 	test.it("refuse wrong ones", function()
-		for _, text in { "", "Ctrl+", "Hold Alt+", "Mouse Thumb", "Joy Z", "Shift+Joy A", "Banana" } do
+		for _, text in { "", "Ctrl+", "Hold Alt+", "Mouse Thumb", "Joy Z", "Shift+Joy A", "Banana", "Shift+Stick Button 1", "Stick Button 0", "Stick Axis 17", "Stick Button 1 (A|B)" } do
 			test.expect(InputActionMap.binding_error(text)).never.toBe("")
 		end
 		test.expect(InputActionMap.binding_error("Ctrl+Shift+F5")).toBe("")
@@ -319,5 +322,28 @@ test.describe("the session's input", function()
 		test.expect(r.map).toBeNil()
 		r.map = InputActionMap.new()
 		test.expect(r.map:has_action("anything")).toBe(false)
+	end)
+
+	test.it("supports joystick bindings, labels, conflicts and controller API", function()
+		local map = InputActionMap.new()
+		map:add_action("steer", { "vehicle" }, { "Stick Axis 1+ (Wheel)" }, true)
+		map:add_action("horn", { "vehicle" }, { "H", "Joy A", "Stick Button 3 (Wheel)" })
+		map:add_action("other_horn", { "vehicle" }, { "Stick Button 3 (Pedals)" })
+		test.expect(#map:get_all_conflicts()).toBe(0)
+		test.expect(map:get_conflicts("horn", "Stick Button 3")).toEqual({ "other_horn" })
+
+		local r = InputActionRouter.new()
+		r.map = map
+		r.contexts = { "vehicle" }
+		test.expect(#r:get_controllers()).toBe(0)
+		test.expect(r.last_controller).toBeNil()
+		test.expect(r:rumble(1, 1, 0.5)).toBe(false)
+		r:stop_rumble()
+
+		r:press("Stick Button 3", NONE, 0)
+		test.expect(r.is_gamepad_last).toBe(false)
+		test.expect(r:get_label("horn")).toBe("Button 3")
+		test.expect(InputActionRouter.label_binding("Stick Axis 1+ (Wheel)")).toBe("Axis 1 +")
+		test.expect(InputActionRouter.label_binding("Stick Hat 1 Up")).toBe("Hat 1 up")
 	end)
 end)

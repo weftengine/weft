@@ -1,15 +1,19 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using Weft.Core.Logging;
+using Weft.Interop;
 using Weft.Native.Sdl;
 using Weft.Platform;
 
 namespace Weft.Input;
 
 /// <summary>
-/// Feeds an <see cref="InputActionRouter"/> from SDL's keyboard, mouse and gamepad events (through <see cref="PlatformHost.RawEvent"/>, so create it after
-/// <see cref="PlatformHost.Initialize"/>). Gamepads are opened when they are plugged in, or at once when they already are, and closed when they are removed; their buttons are let go when the window loses focus.
+/// Feeds an <see cref="InputActionRouter"/> from SDL's keyboard, mouse, gamepad and joystick events (through <see cref="PlatformHost.RawEvent"/>, so create it after
+/// <see cref="PlatformHost.Initialize"/>). Controllers are opened when they are plugged in, or at once when they already are, and closed when they are removed;
+/// unmapped devices as well as wheels, flight sticks and throttles are opened as joysticks, and every other mapped device as a gamepad (never both).
+/// Their inputs are let go and their rumble is stopped when the window loses focus or when this object is disposed.
 /// While a text field or a panel has the keyboard or the mouse (<see cref="KeyboardCaptured"/>, <see cref="MouseCaptured"/>), new presses and the mouse's motion are not routed;
 /// releases always are, so nothing stays down.
 /// </summary>
@@ -17,27 +21,140 @@ public sealed unsafe class InputDevices : IDisposable
 {
     private const string LogCategory = "Input";
     private const float AxisMax = 32767f;
+    private const int EndRestThreshold = 32767 * 3 / 4;
+
+    private enum AxisMode : byte
+    {
+        Unknown,
+        Centered,
+        RestLow,
+        RestHigh,
+    }
+
+    private sealed class GamepadBackend(Gamepad* handle, bool canRumble) : IControllerBackend
+    {
+        public bool CanRumble { get; } = canRumble;
+
+        public bool Rumble(ushort low, ushort high, uint durationMs) => SDL.RumbleGamepad(handle, low, high, durationMs);
+
+        public bool RumbleTriggers(ushort left, ushort right, uint durationMs) => SDL.RumbleGamepadTriggers(handle, left, right, durationMs);
+    }
+
+    private sealed class JoystickBackend(Joystick* handle, bool canRumble) : IControllerBackend
+    {
+        public bool CanRumble { get; } = canRumble;
+
+        public bool Rumble(ushort low, ushort high, uint durationMs) => SDL.RumbleJoystick(handle, low, high, durationMs);
+
+        public bool RumbleTriggers(ushort left, ushort right, uint durationMs) => SDL.RumbleJoystickTriggers(handle, left, right, durationMs);
+    }
+
+    private sealed class OpenDeviceEntry(nint handle, bool isGamepad, InputController controller, InputActionRouter.DeviceState state, AxisMode[] axisModes, byte[] hatState)
+    {
+        public nint Handle { get; } = handle;
+
+        public bool IsGamepad { get; } = isGamepad;
+
+        public InputController Controller { get; } = controller;
+
+        public InputActionRouter.DeviceState State { get; } = state;
+
+        public AxisMode[] AxisModes { get; } = axisModes;
+
+        public byte[] HatState { get; } = hatState;
+
+        public void StopRumble()
+        {
+            if (IsGamepad)
+            {
+                _ = SDL.RumbleGamepad((Gamepad*)Handle, 0, 0, 0);
+                _ = SDL.RumbleGamepadTriggers((Gamepad*)Handle, 0, 0, 0);
+            }
+            else
+            {
+                _ = SDL.RumbleJoystick((Joystick*)Handle, 0, 0, 0);
+                _ = SDL.RumbleJoystickTriggers((Joystick*)Handle, 0, 0, 0);
+            }
+        }
+
+        public void Close()
+        {
+            if (IsGamepad)
+            {
+                SDL.CloseGamepad((Gamepad*)Handle);
+            }
+            else
+            {
+                SDL.CloseJoystick((Joystick*)Handle);
+            }
+        }
+    }
+
+    private static class StickNames
+    {
+        public static readonly string[] Buttons = BuildButtons();
+        public static readonly string[] Axes = BuildAxes("");
+        public static readonly string[] AxesPos = BuildAxes("+");
+        public static readonly string[] AxesNeg = BuildAxes("-");
+        public static readonly string[] Hats = BuildHats();
+
+        private static string[] BuildButtons()
+        {
+            var names = new string[Binding.MaxStickButtons];
+            for (int i = 0; i < names.Length; i++)
+            {
+                names[i] = string.Create(CultureInfo.InvariantCulture, $"Stick Button {i + 1}");
+            }
+
+            return names;
+        }
+
+        private static string[] BuildAxes(string suffix)
+        {
+            var names = new string[Binding.MaxStickAxes];
+            for (int i = 0; i < names.Length; i++)
+            {
+                names[i] = string.Create(CultureInfo.InvariantCulture, $"Stick Axis {i + 1}{suffix}");
+            }
+
+            return names;
+        }
+
+        private static string[] BuildHats()
+        {
+            ReadOnlySpan<string> dirs = ["Up", "Down", "Left", "Right"];
+            var names = new string[Binding.MaxStickHats * 4];
+            for (int hat = 0; hat < Binding.MaxStickHats; hat++)
+            {
+                for (int dir = 0; dir < 4; dir++)
+                {
+                    names[(hat * 4) + dir] = string.Create(CultureInfo.InvariantCulture, $"Stick Hat {hat + 1} {dirs[dir]}");
+                }
+            }
+
+            return names;
+        }
+    }
 
     private readonly InputActionRouter _router;
     private readonly HashSet<Scancode> _keys = [];
     private readonly HashSet<byte> _buttons = [];
-    private readonly Dictionary<uint, nint> _gamepads = [];
-    private readonly Dictionary<uint, HashSet<string>> _padDown = [];
+    private readonly Dictionary<uint, OpenDeviceEntry> _entries = [];
 
     public InputDevices(InputActionRouter router)
     {
         _router = router;
         PlatformHost.RawEvent += OnEvent;
 
-        // SDL announces a pad once, which may be long ago: the editor makes these at each Play.
+        // SDL announces a device once, which may be long ago: the editor makes these at each Play.
         int count;
-        uint* pads = SDL.GetGamepads(&count);
-        for (int i = 0; pads is not null && i < count; i++)
+        uint* joysticks = SDL.GetJoysticks(&count);
+        for (int i = 0; joysticks is not null && i < count; i++)
         {
-            OpenGamepad(pads[i]);
+            OpenDevice(joysticks[i]);
         }
 
-        SDL.Free(pads);
+        SDL.Free(joysticks);
     }
 
     /// <summary>The seconds since the program started, which is the clock of the router's times.</summary>
@@ -50,7 +167,27 @@ public sealed unsafe class InputDevices : IDisposable
     public Func<bool>? MouseCaptured { get; set; }
 
     /// <summary>How many gamepads are open.</summary>
-    public int GamepadCount => _gamepads.Count;
+    public int GamepadCount => CountEntries(isGamepad: true);
+
+    /// <summary>How many joysticks (wheels, flight sticks, throttles, pedals, unmapped controllers) are open.</summary>
+    public int JoystickCount => CountEntries(isGamepad: false);
+
+    /// <summary>How many controllers of any kind are open.</summary>
+    public int ControllerCount => _entries.Count;
+
+    private int CountEntries(bool isGamepad)
+    {
+        int total = 0;
+        foreach (OpenDeviceEntry entry in _entries.Values)
+        {
+            if (entry.IsGamepad == isGamepad)
+            {
+                total++;
+            }
+        }
+
+        return total;
+    }
 
     private Modifiers Held()
     {
@@ -108,25 +245,49 @@ public sealed unsafe class InputDevices : IDisposable
                 }
 
                 break;
+            case EventType.JoystickAdded:
+                OpenDevice(e.Jdevice.Which);
+                break;
             case EventType.GamepadAdded:
-                OpenGamepad(e.Gdevice.Which);
+                OpenDevice(e.Gdevice.Which);
+                break;
+            case EventType.JoystickRemoved:
+                CloseDevice(e.Jdevice.Which, now);
                 break;
             case EventType.GamepadRemoved:
-                CloseGamepad(e.Gdevice.Which, now);
+                CloseDevice(e.Gdevice.Which, now);
                 break;
             case EventType.GamepadButtonDown:
                 if (PadButtonName((GamepadButton)e.Gbutton.Button) is { } pad)
                 {
-                    PadDown(e.Gbutton.Which).Add(pad);
-                    _router.Press(pad, Modifiers.None, now);
+                    if (_entries.TryGetValue(e.Gbutton.Which, out OpenDeviceEntry? gpDown))
+                    {
+                        if (gpDown.IsGamepad)
+                        {
+                            _router.PressFrom(gpDown.State, pad, Modifiers.None, now);
+                        }
+                    }
+                    else
+                    {
+                        _router.Press(pad, Modifiers.None, now);
+                    }
                 }
 
                 break;
             case EventType.GamepadButtonUp:
                 if (PadButtonName((GamepadButton)e.Gbutton.Button) is { } released)
                 {
-                    PadDown(e.Gbutton.Which).Remove(released);
-                    _router.Release(released, now);
+                    if (_entries.TryGetValue(e.Gbutton.Which, out OpenDeviceEntry? gpUp))
+                    {
+                        if (gpUp.IsGamepad)
+                        {
+                            _router.ReleaseFrom(gpUp.State, released, now);
+                        }
+                    }
+                    else
+                    {
+                        _router.Release(released, now);
+                    }
                 }
 
                 break;
@@ -134,20 +295,141 @@ public sealed unsafe class InputDevices : IDisposable
                 if (PadAxisName((GamepadAxis)e.Gaxis.Axis) is { } axis)
                 {
                     float value = Math.Clamp(e.Gaxis.Value / AxisMax, -1f, 1f);
-                    _router.Axis(axis, value, now);
+                    if (_entries.TryGetValue(e.Gaxis.Which, out OpenDeviceEntry? gpAxis))
+                    {
+                        if (gpAxis.IsGamepad)
+                        {
+                            _router.AxisFrom(gpAxis.State, axis, value, now);
+                        }
+                    }
+                    else
+                    {
+                        _router.Axis(axis, value, now);
+                    }
+                }
+
+                break;
+            case EventType.JoystickButtonDown:
+                if (_entries.TryGetValue(e.Jbutton.Which, out OpenDeviceEntry? jbDown) && !jbDown.IsGamepad && e.Jbutton.Button < Binding.MaxStickButtons)
+                {
+                    _router.PressFrom(jbDown.State, StickNames.Buttons[e.Jbutton.Button], Modifiers.None, now);
+                }
+
+                break;
+            case EventType.JoystickButtonUp:
+                if (_entries.TryGetValue(e.Jbutton.Which, out OpenDeviceEntry? jbUp) && !jbUp.IsGamepad && e.Jbutton.Button < Binding.MaxStickButtons)
+                {
+                    _router.ReleaseFrom(jbUp.State, StickNames.Buttons[e.Jbutton.Button], now);
+                }
+
+                break;
+            case EventType.JoystickHatMotion:
+                if (_entries.TryGetValue(e.Jhat.Which, out OpenDeviceEntry? jhat) && !jhat.IsGamepad && e.Jhat.Hat < Binding.MaxStickHats)
+                {
+                    OnJoystickHat(jhat, e.Jhat.Hat, e.Jhat.Value, now);
+                }
+
+                break;
+            case EventType.JoystickAxisMotion:
+                if (_entries.TryGetValue(e.Jaxis.Which, out OpenDeviceEntry? jaxis) && !jaxis.IsGamepad && e.Jaxis.Axis < Binding.MaxStickAxes)
+                {
+                    OnJoystickAxis(jaxis, e.Jaxis.Axis, e.Jaxis.Value, now);
                 }
 
                 break;
             case EventType.WindowFocusLost:
                 _keys.Clear();
                 _buttons.Clear();
-                foreach (HashSet<string> held in _padDown.Values)
+                foreach (OpenDeviceEntry entry in _entries.Values)
                 {
-                    held.Clear();
+                    entry.StopRumble();
+                    Array.Clear(entry.HatState);
                 }
 
                 _router.ReleaseAll();
                 break;
+            case EventType.WindowFocusGained:
+                // A lever stays where it was left, and SDL only tells of what moves.
+                foreach (OpenDeviceEntry entry in _entries.Values)
+                {
+                    for (int i = 0; i < entry.AxisModes.Length; i++)
+                    {
+                        if (entry.AxisModes[i] != AxisMode.Unknown)
+                        {
+                            OnJoystickAxis(entry, i, SDL.GetJoystickAxis((Joystick*)entry.Handle, i), now);
+                        }
+                    }
+                }
+
+                break;
+        }
+    }
+
+    private void OnJoystickAxis(OpenDeviceEntry entry, int axis, short raw, double now)
+    {
+        AxisMode mode = entry.AxisModes[axis];
+        if (mode == AxisMode.Unknown)
+        {
+            short initial;
+            if (SDL.GetJoystickAxisInitialState((Joystick*)entry.Handle, axis, &initial))
+            {
+                int init = initial;
+                mode = init < -EndRestThreshold ? AxisMode.RestLow
+                    : init > EndRestThreshold ? AxisMode.RestHigh
+                    : AxisMode.Centered;
+                entry.AxisModes[axis] = mode;
+            }
+            else
+            {
+                mode = AxisMode.Centered;
+            }
+        }
+
+        switch (mode)
+        {
+            case AxisMode.RestLow:
+                _router.SetAxisFrom(entry.State, StickNames.Axes[axis], Math.Clamp((raw + 32768f) / 65535f, 0f, 1f), now);
+                break;
+            case AxisMode.RestHigh:
+                _router.SetAxisFrom(entry.State, StickNames.Axes[axis], Math.Clamp((32767f - raw) / 65535f, 0f, 1f), now);
+                break;
+            default:
+                _router.AxisFrom(entry.State, StickNames.AxesPos[axis], StickNames.AxesNeg[axis], Math.Clamp(raw / AxisMax, -1f, 1f), now);
+                break;
+        }
+    }
+
+    private void OnJoystickHat(OpenDeviceEntry entry, int hat, byte value, double now)
+    {
+        byte previous = entry.HatState[hat];
+        entry.HatState[hat] = value;
+        byte changed = (byte)(previous ^ value);
+        if (changed == 0)
+        {
+            return;
+        }
+
+        int baseIndex = hat * 4;
+        UpdateHatDirection(entry.State, changed, value, SDL.HatUp, StickNames.Hats[baseIndex], now);
+        UpdateHatDirection(entry.State, changed, value, SDL.HatDown, StickNames.Hats[baseIndex + 1], now);
+        UpdateHatDirection(entry.State, changed, value, SDL.HatLeft, StickNames.Hats[baseIndex + 2], now);
+        UpdateHatDirection(entry.State, changed, value, SDL.HatRight, StickNames.Hats[baseIndex + 3], now);
+    }
+
+    private void UpdateHatDirection(InputActionRouter.DeviceState state, byte changed, byte current, int mask, string name, double now)
+    {
+        if ((changed & mask) == 0)
+        {
+            return;
+        }
+
+        if ((current & mask) != 0)
+        {
+            _router.PressFrom(state, name, Modifiers.None, now);
+        }
+        else
+        {
+            _router.ReleaseFrom(state, name, now);
         }
     }
 
@@ -189,48 +471,95 @@ public sealed unsafe class InputDevices : IDisposable
         _router.Release(name, now);
     }
 
-    private HashSet<string> PadDown(uint id)
+    private static bool OpenAsJoystick(uint id, out JoystickType joystickType)
     {
-        if (!_padDown.TryGetValue(id, out HashSet<string>? down))
+        joystickType = SDL.GetJoystickTypeForID(id);
+        if (joystickType is JoystickType.Wheel or JoystickType.FlightStick or JoystickType.Throttle)
         {
-            _padDown[id] = down = [];
+            return true;
         }
 
-        return down;
+        return !SDL.IsGamepad(id);
     }
 
-    private void OpenGamepad(uint id)
+    private static ControllerKind JoystickKind(JoystickType type) => type switch
     {
-        if (_gamepads.ContainsKey(id))
+        JoystickType.Wheel => ControllerKind.Wheel,
+        JoystickType.FlightStick => ControllerKind.FlightStick,
+        JoystickType.Throttle => ControllerKind.Throttle,
+        _ => ControllerKind.Joystick,
+    };
+
+    private static bool HasRumble(Joystick* joy)
+    {
+        if (joy is null)
+        {
+            return false;
+        }
+
+        uint props = SDL.GetJoystickProperties(joy);
+        if (props == 0)
+        {
+            return false;
+        }
+
+        fixed (byte* name = Utf8.ToZeroTerminated(SDL.PropJoystickCapRumbleBoolean))
+        {
+            return SDL.GetBooleanProperty(props, name, false);
+        }
+    }
+
+    private void OpenDevice(uint id)
+    {
+        if (_entries.ContainsKey(id))
         {
             return;
         }
 
-        Gamepad* pad = SDL.OpenGamepad(id);
-        if (pad is null)
+        if (OpenAsJoystick(id, out JoystickType joystickType))
         {
-            Log.Warn(LogCategory, $"Could not open gamepad {id}: {Weft.Interop.Utf8.FromPointer(SDL.GetError())}");
-            return;
-        }
-
-        _gamepads[id] = (nint)pad;
-        Log.Info(LogCategory, $"Gamepad opened: {Weft.Interop.Utf8.FromPointer(SDL.GetGamepadName(pad))}");
-    }
-
-    private void CloseGamepad(uint id, double now)
-    {
-        if (_padDown.Remove(id, out HashSet<string>? down))
-        {
-            foreach (string button in down)
+            Joystick* joy = SDL.OpenJoystick(id);
+            if (joy is null)
             {
-                _router.Release(button, now);
+                Log.Warn(LogCategory, $"Could not open joystick {id}: {Utf8.FromPointer(SDL.GetError())}");
+                return;
             }
+
+            string name = Binding.CleanDeviceName(Utf8.FromPointer(SDL.GetJoystickNameForID(id)) ?? Utf8.FromPointer(SDL.GetJoystickName(joy)));
+            ControllerKind kind = JoystickKind(joystickType);
+            var controller = new InputController(name, kind, id, new JoystickBackend(joy, HasRumble(joy)));
+            InputActionRouter.DeviceState state = _router.RegisterController(controller);
+            _entries[id] = new OpenDeviceEntry((nint)joy, isGamepad: false, controller, state, new AxisMode[Binding.MaxStickAxes], new byte[Binding.MaxStickHats]);
+            Log.Info(LogCategory, $"Joystick opened: {name} ({kind})");
+        }
+        else
+        {
+            Gamepad* pad = SDL.OpenGamepad(id);
+            if (pad is null)
+            {
+                Log.Warn(LogCategory, $"Could not open gamepad {id}: {Utf8.FromPointer(SDL.GetError())}");
+                return;
+            }
+
+            string name = Binding.CleanDeviceName(Utf8.FromPointer(SDL.GetGamepadName(pad)) ?? Utf8.FromPointer(SDL.GetJoystickNameForID(id)));
+            bool canRumble = HasRumble(SDL.GetGamepadJoystick(pad));
+            var controller = new InputController(name, ControllerKind.Gamepad, id, new GamepadBackend(pad, canRumble));
+            InputActionRouter.DeviceState state = _router.RegisterController(controller);
+            _entries[id] = new OpenDeviceEntry((nint)pad, isGamepad: true, controller, state, [], []);
+            Log.Info(LogCategory, $"Gamepad opened: {name}");
+        }
+    }
+
+    private void CloseDevice(uint id, double now)
+    {
+        if (!_entries.Remove(id, out OpenDeviceEntry? entry))
+        {
+            return;
         }
 
-        if (_gamepads.Remove(id, out nint pad))
-        {
-            SDL.CloseGamepad((Gamepad*)pad);
-        }
+        entry.StopRumble();
+        _router.UnregisterController(entry.Controller, now);
+        entry.Close();
     }
 
     private static string? MouseName(byte button) => button switch
@@ -277,11 +606,14 @@ public sealed unsafe class InputDevices : IDisposable
     public void Dispose()
     {
         PlatformHost.RawEvent -= OnEvent;
-        foreach (nint pad in _gamepads.Values)
+        double now = Now;
+        foreach (OpenDeviceEntry entry in _entries.Values)
         {
-            SDL.CloseGamepad((Gamepad*)pad);
+            entry.StopRumble();
+            _router.UnregisterController(entry.Controller, now);
+            entry.Close();
         }
 
-        _gamepads.Clear();
+        _entries.Clear();
     }
 }

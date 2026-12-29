@@ -155,9 +155,9 @@ public sealed partial class InputActionMap : EngineObject
     }
 
     // An analog action reads its input whatever the modifiers and the trigger, so it clashes with anything else on that input; the others clash on the same
-    // modifiers and trigger (a press and a hold on one key are told apart by time).
+    // modifiers and trigger (a press and a hold on one key are told apart by time). A joystick binding without a device clashes with one that names a device.
     private static bool Clash(InputAction a, Binding x, InputAction b, Binding y) =>
-        x.Input == y.Input && (a.Analog || b.Analog || (x.Modifiers == y.Modifiers && x.Trigger == y.Trigger));
+        Binding.InputsOverlap(x.Input, y.Input) && (a.Analog || b.Analog || (x.Modifiers == y.Modifiers && x.Trigger == y.Trigger));
 
     /// <summary>The actions that can be active together with <paramref name="id"/> and are bound to <paramref name="binding"/> as well.</summary>
     public IReadOnlyList<string> Conflicts(string id, Binding binding)
@@ -267,7 +267,7 @@ public sealed partial class InputActionMap : EngineObject
         {
             if (Binding.TryParse(text, out Binding binding, out string error))
             {
-                if (!bindings.Contains(binding))
+                if (!ContainsBinding(bindings, binding))
                 {
                     bindings.Add(binding);
                 }
@@ -354,12 +354,27 @@ public sealed partial class InputActionMap : EngineObject
                 throw new ValueException($"input action '{id}': {error}");
             }
 
-            if (!bindings.Contains(binding))
+            if (!ContainsBinding(bindings, binding))
             {
                 bindings.Add(binding);
             }
         }
 
         return [.. bindings];
+    }
+
+    private static bool ContainsBinding(List<Binding> bindings, Binding candidate)
+    {
+        foreach (Binding existing in bindings)
+        {
+            if (existing.Modifiers == candidate.Modifiers
+                && existing.Trigger == candidate.Trigger
+                && Binding.InputsEqual(existing.Input, candidate.Input))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

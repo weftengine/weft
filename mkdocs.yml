@@ -143,7 +143,9 @@ nav:
           - Audio: manual/audio/index.md
           - Sound events: manual/audio/sound-events.md
       - User interface: manual/ui/index.md
-      - Input: manual/input/index.md
+      - Input:
+          - Input actions: manual/input/index.md
+          - Controllers: manual/input/controllers.md
       - Settings: manual/settings/index.md
       - Networking and Steam:
           - Network: manual/network/network.md

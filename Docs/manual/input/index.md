@@ -37,7 +37,8 @@ Format: `[Hold |Double ][Ctrl+][Shift+][Alt+]input` (case-insensitive on parse; 
 | --- | --- |
 | **Keyboard** *(US QWERTY physical positions; AZERTY gets ZQSD for WASD)* | `A`–`Z`, `0`–`9`, `F1`–`F24`, `Enter`, `Escape`, `Backspace`, `Tab`, `Space`, `Minus`, `Equal`, `BracketLeft`, `BracketRight`, `Backslash`, `Semicolon`, `Apostrophe`, `Grave`, `Comma`, `Period`, `Slash`, `IntlBackslash`, `CapsLock`, `PrintScreen`, `ScrollLock`, `Pause`, `Insert`, `Home`, `PageUp`, `Delete`, `End`, `PageDown`, `Left`, `Right`, `Up`, `Down`, `NumLock`, `Kp0`–`Kp9`, `KpDivide`, `KpMultiply`, `KpMinus`, `KpPlus`, `KpEnter`, `KpPeriod`, `Menu`, `Ctrl`, `Shift`, `Alt`, `Meta` (left/right combined). |
 | **Mouse** | `Mouse Left`, `Mouse Right`, `Mouse Middle`, `Mouse Wheel Up`, `Mouse Wheel Down`, `Mouse Back`, `Mouse Forward`, `Mouse X-`, `Mouse X+`, `Mouse Y-`, `Mouse Y+`. |
-| **Gamepad** *(SDL/Xbox layout; works with PlayStation & Steam Input)* | `Joy A`, `Joy B`, `Joy X`, `Joy Y`, `Joy LB`, `Joy RB`, `Joy Back`, `Joy Start`, `Joy Guide`, `Joy L3`, `Joy R3`, `Joy Up`, `Joy Down`, `Joy Left`, `Joy Right`, `Joy LX-`..`Joy RY+` (`Y+` = down), `Joy LT`, `Joy RT`. |
+| **Gamepad** *(standard layout; works with most pads)* | `Joy A`, `Joy B`, `Joy X`, `Joy Y`, `Joy LB`, `Joy RB`, `Joy Back`, `Joy Start`, `Joy Guide`, `Joy L3`, `Joy R3`, `Joy Up`, `Joy Down`, `Joy Left`, `Joy Right`, `Joy LX-`..`Joy RY+` (`Y+` = down), `Joy LT`, `Joy RT`. |
+| **Joystick / wheel** *(unmapped devices, wheels, flight sticks, throttles)* | `Stick Button 1`–`128`, `Stick Hat 1`–`4 Up\|Down\|Left\|Right`, `Stick Axis 1-`/`1+`–`16` (centred), `Stick Axis 1`–`16` (rests at an end). Optional device filter in brackets: `Stick Axis 1 (Logitech G29)`. See [Controllers](controllers.md). |
 
 Helper methods on `input.map`: `normalize_binding(text)`, `binding_error(text)` (empty string if valid), and `parse_binding(text)` (returns input, modifier list, and trigger `"press"` / `"hold"` / `"double_tap"`).
 
@@ -45,7 +46,7 @@ Helper methods on `input.map`: `normalize_binding(text)`, `binding_error(text)` 
 
 - **Most-specific modifiers win:** Pressing `Shift+Tab` fires only `Shift+Tab`, not `Tab`; holding `Shift` still allows `W` to fire if no `Shift+W` exists.
 - **Hold (`0.4` s) & Double tap (`0.3` s):** A key with both press and `Hold` bindings fires press on quick release, or hold after `0.4` s. A key with `Double` waits `0.3` s for a second tap before firing single press.
-- **Axes & dead zones:** Sticks and triggers apply a `0.2` dead zone scaled to `0..1`. Stick directions also emit digital presses past `0.5` and release below `0.4`.
+- **Axes & dead zones:** Gamepad sticks and triggers apply a `0.2` dead zone scaled to `0..1`. Centred joystick axes use `0.05` and end-resting joystick axes (pedals, throttles) use `0.02`. Axes also emit digital presses past `0.5` and release below `0.4`.
 - **UI capture & focus:** While the dev overlay or UI captures keyboard/mouse, new presses and mouse motion are suppressed, while releases always deliver (no stuck keys). Losing window focus releases all inputs.
 
 ## Rebinding
@@ -57,12 +58,14 @@ input.captured:connect(function(binding)
 end)
 ```
 
-- **Display labels:** Use `input:get_label(action)` (adapts to the player's keyboard layout or last-used gamepad, returning `–` if unbound) or `InputActionRouter.label_binding(text)`.
+- **Display labels:** Use `input:get_label(action)` (picks a binding for the device kind used last: keyboard/mouse, gamepad, or joystick, or the first binding if none matches, returning `–` if unbound) or `InputActionRouter.label_binding(text)`. `input.is_gamepad_last` is `true` only for `Joy` inputs.
 - **Auto-save:** Calling `set_bindings`, `reset`, or `reset_all` automatically persists changes to `user://settings.xml` ([Settings](../settings/index.md#mods-and-input-bindings)). Bindings for not-yet-registered mod actions are preserved until `add_action` creates them.
 - **Manual text serialization:** Use `map:save_text()` / `map:load_text(text)` (`lights = Hold L | Joy RB`) for custom profiles or standalone `InputActionMap.new()` / `InputActionRouter.new()` test routers.
 
 ## Limits
 
-Not yet supported: gamepad rumble, touch input, gamepad hot-plug script events, per-device bindings, multi-key chords (only standard modifiers), and native Steam Input action sets.
+Not yet supported: force feedback for wheels, touch input, gyroscope input, controller lights, multi-key chords (only standard modifiers), and native input action sets.
+
+**Controllers:** [Controllers (rumble, hot-plug, wheels and joysticks)](controllers.md).
 
 **From C\#:** [Input actions from C\#](../../engine/hosting/input.md).

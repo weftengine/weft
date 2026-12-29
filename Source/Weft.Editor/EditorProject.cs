@@ -199,8 +199,21 @@ public sealed class EditorProject : IDisposable
 
     public bool IsPlaying { get; private set; }
 
-    /// <summary>While playing: the world is not stepped (but <see cref="Step"/> advances it one frame).</summary>
-    public bool IsPaused { get; set; }
+    private bool _isPaused;
+
+    /// <summary>While playing: the world is not stepped (but <see cref="Step"/> advances it one frame). Pausing stops controller rumble.</summary>
+    public bool IsPaused
+    {
+        get => _isPaused;
+        set
+        {
+            _isPaused = value;
+            if (value)
+            {
+                Session?.Input.StopRumble();
+            }
+        }
+    }
 
     /// <summary>The undo history of the active world (the active prefab stage's in prefab mode, otherwise the scene's).</summary>
     public EditHistory History => ActiveStage is { } stage ? stage.History : _sceneHistory;

@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Weft.Interop;
 using Weft.Native.Sdl;
 using Weft.Native.Tests;
 using Weft.Platform;
@@ -22,6 +25,16 @@ public class BindingTests
     [InlineData("Joy LX-", "Joy LX-", Modifiers.None, Trigger.Press)]
     [InlineData("Hold joy a", "Joy A", Modifiers.None, Trigger.Hold)]
     [InlineData("  bracketleft ", "BracketLeft", Modifiers.None, Trigger.Press)]
+    [InlineData("Stick Button 1", "Stick Button 1", Modifiers.None, Trigger.Press)]
+    [InlineData("stick button 128", "Stick Button 128", Modifiers.None, Trigger.Press)]
+    [InlineData("Stick Hat 1 Up", "Stick Hat 1 Up", Modifiers.None, Trigger.Press)]
+    [InlineData("stick hat 4 right", "Stick Hat 4 Right", Modifiers.None, Trigger.Press)]
+    [InlineData("Stick Axis 1", "Stick Axis 1", Modifiers.None, Trigger.Press)]
+    [InlineData("Stick Axis 16+", "Stick Axis 16+", Modifiers.None, Trigger.Press)]
+    [InlineData("Stick Axis 2-", "Stick Axis 2-", Modifiers.None, Trigger.Press)]
+    [InlineData("Stick Axis 1 (Logitech G29)", "Stick Axis 1 (Logitech G29)", Modifiers.None, Trigger.Press)]
+    [InlineData("Hold stick button 3 (Logitech   G29)", "Stick Button 3 (Logitech G29)", Modifiers.None, Trigger.Hold)]
+    [InlineData("Double Stick Hat 2 Down (HOTAS)", "Stick Hat 2 Down (HOTAS)", Modifiers.None, Trigger.DoubleTap)]
     public void ReadsTheTextForm(string text, string input, Modifiers modifiers, Trigger trigger)
     {
         Binding binding = Binding.Parse(text);
@@ -37,11 +50,45 @@ public class BindingTests
     [InlineData("Joy Z")]
     [InlineData("Shift+Joy A")]
     [InlineData("Banana")]
+    [InlineData("Ctrl+Stick Button 1")]
+    [InlineData("Shift+Stick Axis 1+")]
+    [InlineData("Stick Button 0")]
+    [InlineData("Stick Button 129")]
+    [InlineData("Stick Hat 0 Up")]
+    [InlineData("Stick Hat 5 Up")]
+    [InlineData("Stick Hat 1 Diagonal")]
+    [InlineData("Stick Axis 0")]
+    [InlineData("Stick Axis 17")]
+    [InlineData("Stick Axis 1*")]
+    [InlineData("Stick Foo")]
+    [InlineData("Stick (Wheel)")]
+    [InlineData("Stick Button 1 ()")]
+    [InlineData("Stick Button 1 (   )")]
+    [InlineData("Stick Button 1 (Unclosed")]
+    [InlineData("Stick Button 1 Stray)")]
+    [InlineData("Stick Button 1 (A|B)")]
+    [InlineData("Stick Button 1 (A=B)")]
+    [InlineData("Stick Button 1 (A(B))")]
+    [InlineData("Joy A (Pad)")]
     public void RefusesWrongOnes(string text)
     {
         Assert.False(Binding.TryParse(text, out _, out string error));
         Assert.NotEmpty(error);
         Assert.Throws<ValueException>(() => Binding.Parse(text));
+    }
+
+    [Fact]
+    public void CleansAwkwardDeviceNames()
+    {
+        Assert.Equal("Joystick", Binding.CleanDeviceName(null));
+        Assert.Equal("Joystick", Binding.CleanDeviceName(""));
+        Assert.Equal("Joystick", Binding.CleanDeviceName(" \t\r\n|()="));
+        Assert.Equal("Pad v2 Pro 1 Test", Binding.CleanDeviceName("Pad (v2) | Pro = 1\t\r\n  Test  "));
+        string longName = Binding.CleanDeviceName(new string('A', 40) + " " + new string('B', 40));
+        Assert.Equal(64, longName.Length);
+        Assert.False(longName.EndsWith(' '));
+        string endsOnSpace = Binding.CleanDeviceName(new string('A', 63) + " B");
+        Assert.Equal(63, endsOnSpace.Length);
     }
 
     [Fact]
@@ -80,9 +127,16 @@ public class BindingTests
         Assert.True(Binding.IsAxis("Joy LX-"));
         Assert.True(Binding.IsAxis("Mouse Y+"));
         Assert.True(Binding.IsAxis("Joy RT"));
+        Assert.True(Binding.IsAxis("Stick Axis 1"));
+        Assert.True(Binding.IsAxis("Stick Axis 1-"));
+        Assert.True(Binding.IsAxis("Stick Axis 1+ (Logitech G29)"));
+        Assert.True(Binding.IsAxis("Stick Axis 2 (Pedals)"));
         Assert.False(Binding.IsAxis("Joy A"));
         Assert.False(Binding.IsAxis("Mouse Left"));
-        Assert.False(Binding.IsAxis("Minus")); // "-" ends a stick direction only on a gamepad or the mouse
+        Assert.False(Binding.IsAxis("Stick Button 3"));
+        Assert.False(Binding.IsAxis("Stick Button 3 (Logitech G29)"));
+        Assert.False(Binding.IsAxis("Stick Hat 1 Up (Flight)"));
+        Assert.False(Binding.IsAxis("Minus")); // "-" ends a stick direction only on a gamepad, joystick or the mouse
     }
 }
 
@@ -256,6 +310,30 @@ public class ActionMapTests
         Assert.Equal("", InputActionMap.BindingError("W"));
         Assert.Contains("unknown key", InputActionMap.BindingError("Banana"));
         Assert.Equal("Hold Shift+Tab", InputActionMap.NormalizeBinding(" hold SHIFT+tab"));
+    }
+
+    [Fact]
+    public void JoystickConflictsAndSaveRoundTrip()
+    {
+        var map = new InputActionMap();
+        map.AddAction("wheel_horn", ["vehicle"], ["Stick Button 1 (Wheel)"]);
+        map.AddAction("pedal_clutch", ["vehicle"], ["Stick Button 1 (Pedals)"]);
+        Assert.Empty(map.AllConflicts()); // different devices do not clash
+
+        map.AddAction("any_button", ["vehicle"], ["Stick Button 1"]);
+        Assert.Equal(["wheel_horn", "pedal_clutch"], map.Conflicts("any_button", Binding.Parse("Stick Button 1")));
+        Assert.Equal(["any_button"], map.Conflicts("wheel_horn", Binding.Parse("Stick Button 1 (wheel)"))); // case-insensitive
+
+        map.SetBindings("wheel_horn", ["Stick Axis 1- (Logitech G29)", "Hold Stick Button 3 (Logitech G29)"]);
+        string text = map.SaveText();
+        Assert.Contains("Stick Axis 1- (Logitech G29)", text, StringComparison.Ordinal);
+
+        var other = new InputActionMap();
+        other.AddAction("wheel_horn", ["vehicle"], ["Stick Button 1 (Wheel)"]);
+        other.AddAction("pedal_clutch", ["vehicle"], ["Stick Button 1 (Pedals)"]);
+        other.AddAction("any_button", ["vehicle"], ["Stick Button 1"]);
+        Assert.Empty(other.LoadText(text));
+        Assert.Equal(["Stick Axis 1- (Logitech G29)", "Hold Stick Button 3 (Logitech G29)"], other.GetBindings("wheel_horn"));
     }
 }
 
@@ -477,10 +555,15 @@ public class RouterTests
     public void LabelsNameTheButtonsOfTheDeviceUsedLast()
     {
         InputActionMap map = ActionMapTests.Catalog();
+        map.SetBindings("lower", ["V", "Joy A", "Stick Button 3 (Logitech G29)"]);
         InputActionRouter r = Router(s_driving, map);
         Assert.Equal("–", r.GetLabel("ghost"));
         r.Press("Joy A", Modifiers.None, 0);
+        Assert.True(r.IsGamepadLast);
         Assert.Equal("Pad A", r.GetLabel("lower"));
+        r.Press("Stick Button 3", Modifiers.None, 0);
+        Assert.False(r.IsGamepadLast);
+        Assert.Equal("Button 3", r.GetLabel("lower"));
         r.Press("V", Modifiers.None, 0);
         Assert.False(r.IsGamepadLast);
         Assert.Equal("V", r.GetLabel("lower")); // no video system here: the key's own name
@@ -488,6 +571,11 @@ public class RouterTests
         Assert.Equal("Wheel up", InputActionRouter.LabelBinding("Mouse Wheel Up"));
         Assert.Equal("Mouse back", InputActionRouter.LabelBinding("Mouse Back"));
         Assert.Equal("Shift+Tab", InputActionRouter.LabelBinding("Shift+Tab"));
+        Assert.Equal("Button 3", InputActionRouter.LabelBinding("Stick Button 3 (Logitech G29)"));
+        Assert.Equal("Axis 1 +", InputActionRouter.LabelBinding("Stick Axis 1+"));
+        Assert.Equal("Axis 1 -", InputActionRouter.LabelBinding("Stick Axis 1- (Logitech G29)"));
+        Assert.Equal("Axis 1", InputActionRouter.LabelBinding("Stick Axis 1 (Pedals)"));
+        Assert.Equal("Hat 1 up", InputActionRouter.LabelBinding("Stick Hat 1 Up (Flight)"));
     }
 
     [Fact]
@@ -495,9 +583,26 @@ public class RouterTests
     {
         ClassInfo info = TypeRegistry.GetClass("InputActionRouter")!;
         Assert.NotNull(info.FindMethod("press"));
+        Assert.NotNull(info.FindMethod("get_controllers"));
+        Assert.NotNull(info.FindMethod("rumble"));
+        Assert.NotNull(info.FindMethod("stop_rumble"));
+        Assert.NotNull(info.FindProperty("last_controller"));
         Assert.NotNull(info.FindSignal("action_fired"));
+        Assert.NotNull(info.FindSignal("controller_connected"));
+        Assert.NotNull(info.FindSignal("controller_disconnected"));
         Assert.NotNull(info.FindProperty("contexts"));
         Assert.NotNull(TypeRegistry.GetClass("InputActionMap")!.FindMethod("add_action"));
+        ClassInfo controller = TypeRegistry.GetClass("InputController")!;
+        Assert.False(controller.Creatable);
+        Assert.NotNull(controller.FindProperty("name"));
+        Assert.NotNull(controller.FindProperty("kind"));
+        Assert.NotNull(controller.FindProperty("is_connected"));
+        Assert.NotNull(controller.FindProperty("can_rumble"));
+        Assert.NotNull(controller.FindMethod("rumble"));
+        Assert.NotNull(controller.FindMethod("rumble_triggers"));
+        Assert.NotNull(controller.FindMethod("stop_rumble"));
+        Assert.NotNull(controller.FindMethod("get_strength"));
+        Assert.NotNull(controller.FindMethod("is_down"));
     }
 }
 
@@ -702,5 +807,386 @@ public unsafe class DeviceTests : IDisposable
         Assert.Equal("Shift+Tab", InputActionRouter.LabelBinding("Shift+Tab"));
         Assert.Equal("Space", InputActionRouter.LabelBinding("Space"));
         Assert.Equal("Ctrl", InputActionRouter.LabelBinding("Ctrl"));
+    }
+
+    private struct RumbleLog
+    {
+        public ushort Low;
+        public ushort High;
+        public int Calls;
+        public ushort TriggerLeft;
+        public ushort TriggerRight;
+        public int TriggerCalls;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static CBool OnVirtualRumble(void* userdata, ushort low, ushort high)
+    {
+        var log = (RumbleLog*)userdata;
+        log->Low = low;
+        log->High = high;
+        log->Calls++;
+        return true;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static CBool OnVirtualRumbleTriggers(void* userdata, ushort left, ushort right)
+    {
+        var log = (RumbleLog*)userdata;
+        log->TriggerLeft = left;
+        log->TriggerRight = right;
+        log->TriggerCalls++;
+        return true;
+    }
+
+    private static uint AttachVirtual(JoystickType type, string name, ushort naxes, ushort nbuttons, ushort nhats = 0, RumbleLog* rumble = null)
+    {
+        byte[] utf8 = Utf8.ToZeroTerminated(name);
+        fixed (byte* namePtr = utf8)
+        {
+            VirtualJoystickDesc desc = default;
+            desc.Version = (uint)sizeof(VirtualJoystickDesc);
+            desc.Type = (ushort)type;
+            desc.Naxes = naxes;
+            desc.Nbuttons = nbuttons;
+            desc.Nhats = nhats;
+            desc.Name = namePtr;
+            if (rumble is not null)
+            {
+                desc.Userdata = rumble;
+                desc.Rumble = &OnVirtualRumble;
+                desc.RumbleTriggers = &OnVirtualRumbleTriggers;
+            }
+
+            uint id = SDL.AttachVirtualJoystick(&desc);
+            Assert.NotEqual(0u, id);
+            return id;
+        }
+    }
+
+    [Fact]
+    public void PlugAndUnplugAnnounceControllersAndKeepUnpluggedObjectsValid()
+    {
+        var connected = new List<InputController>();
+        var disconnected = new List<InputController>();
+        _router.ControllerConnected.Connect(connected.Add);
+        _router.ControllerDisconnected.Connect(disconnected.Add);
+
+        uint id = AttachVirtual(JoystickType.Gamepad, "Pad One", naxes: 6, nbuttons: 15);
+        try
+        {
+            PlatformHost.PumpEvents();
+            Assert.Empty(connected); // emitted from Update, not inside the SDL event
+            Assert.Single(_router.GetControllers());
+
+            _router.Update(0);
+            InputController pad = Assert.Single(connected);
+            Assert.Equal("Pad One", pad.Name);
+            Assert.Equal(ControllerKind.Gamepad, pad.Kind);
+            Assert.True(pad.IsConnected);
+            Assert.Throws<ValueException>(() => pad.GetStrength("NotAnInput"));
+            Assert.Throws<ValueException>(() => pad.IsDown("Hold Joy A"));
+
+            SDL.DetachVirtualJoystick(id);
+            id = 0;
+            PlatformHost.PumpEvents();
+            Assert.Empty(_router.GetControllers());
+            Assert.False(pad.IsConnected);
+            Assert.Equal(0f, pad.GetStrength("Joy A"));
+            Assert.False(pad.IsDown("Joy A"));
+            Assert.False(pad.Rumble(1f, 1f, 1f));
+            Assert.Throws<ValueException>(() => pad.GetStrength("Joy Z"));
+
+            _router.Update(1);
+            Assert.Equal([pad], disconnected);
+
+            // Plugging in again creates a new object.
+            id = AttachVirtual(JoystickType.Gamepad, "Pad One", naxes: 6, nbuttons: 15);
+            PlatformHost.PumpEvents();
+            _router.Update(2);
+            Assert.Equal(2, connected.Count);
+            Assert.NotSame(pad, connected[1]);
+        }
+        finally
+        {
+            if (id != 0)
+            {
+                SDL.DetachVirtualJoystick(id);
+                PlatformHost.PumpEvents();
+            }
+        }
+    }
+
+    [Fact]
+    public void RumbleReachesDeviceAndStopsOnFocusLossAndDispose()
+    {
+        RumbleLog* log = (RumbleLog*)NativeMemory.AllocZeroed((nuint)sizeof(RumbleLog));
+        uint id = 0;
+        try
+        {
+            id = AttachVirtual(JoystickType.Gamepad, "Rumble Pad", naxes: 6, nbuttons: 15, rumble: log);
+            PlatformHost.PumpEvents();
+            var router = new InputActionRouter { Contexts = ["vehicle"] };
+            using (var devices = new InputDevices(router))
+            {
+                // Already plugged in: present immediately and announced on first Update.
+                var announced = new List<InputController>();
+                router.ControllerConnected.Connect(announced.Add);
+                InputController pad = Assert.Single(router.GetControllers());
+                router.Update(0);
+                Assert.Equal([pad], announced);
+
+                Assert.True(router.Rumble(float.NaN, 2f, 5f)); // falls back to first connected gamepad
+                Assert.Equal((ushort)0, log->Low);
+                Assert.Equal(ushort.MaxValue, log->High);
+
+                Assert.True(pad.Rumble(0.5f, 0.25f, 2f));
+                Assert.Equal((ushort)32768, log->Low); // Round(0.5 * 65535) == 32768
+                Assert.True(pad.RumbleTriggers(1f, 0f, 1f));
+                Assert.Equal(ushort.MaxValue, log->TriggerLeft);
+                Assert.Equal((ushort)0, log->TriggerRight);
+
+                Event lost = default;
+                lost.Type = (uint)EventType.WindowFocusLost;
+                Push(lost);
+                PlatformHost.PumpEvents();
+                Assert.Equal((ushort)0, log->Low);
+                Assert.Equal((ushort)0, log->High);
+                Assert.Equal((ushort)0, log->TriggerLeft);
+                Assert.Equal((ushort)0, log->TriggerRight);
+
+                Assert.True(pad.Rumble(1f, 1f, 5f));
+                Assert.Equal(ushort.MaxValue, log->Low);
+                Assert.True(pad.Rumble(1f, 1f, 0f)); // no time at all: silent, not endless
+                Assert.Equal((ushort)0, log->Low);
+                Assert.True(pad.Rumble(1f, 1f, 5f));
+            }
+
+            // Dispose stopped rumble.
+            Assert.Equal((ushort)0, log->Low);
+            Assert.Equal((ushort)0, log->High);
+        }
+        finally
+        {
+            if (id != 0)
+            {
+                SDL.DetachVirtualJoystick(id);
+                PlatformHost.PumpEvents();
+            }
+
+            NativeMemory.Free(log);
+        }
+    }
+
+    [Fact]
+    public void TwoGamepadsKeepAxesAndButtonsApartAndUnplugReleasesPushedStick()
+    {
+        uint id1 = AttachVirtual(JoystickType.Gamepad, "Pad A", naxes: 6, nbuttons: 15);
+        uint id2 = AttachVirtual(JoystickType.Gamepad, "Pad B", naxes: 6, nbuttons: 15);
+        try
+        {
+            PlatformHost.PumpEvents();
+            InputController[] pads = _router.GetControllers();
+            Assert.Equal(2, pads.Length);
+
+            Joystick* j1 = SDL.GetJoystickFromID(id1);
+            Joystick* j2 = SDL.GetJoystickFromID(id2);
+
+            // Pad 1 pushes left stick up; idle Pad 2 does not reset it.
+            Assert.True(SDL.SetJoystickVirtualAxis(j1, (int)GamepadAxis.Lefty, short.MinValue));
+            Assert.True(SDL.SetJoystickVirtualAxis(j2, (int)GamepadAxis.Lefty, 0));
+            PlatformHost.PumpEvents();
+
+            Assert.Equal(1f, _router.GetStrength("move_forward"));
+            Assert.Equal(1f, pads[0].GetStrength("Joy LY-"));
+            Assert.Equal(0f, pads[1].GetStrength("Joy LY-"));
+            Assert.Same(pads[0], _router.LastController);
+
+            // Both press Joy A; releasing only Pad 1 keeps the action held until Pad 2 lets go.
+            Assert.True(SDL.SetJoystickVirtualButton(j1, (int)GamepadButton.South, true));
+            Assert.True(SDL.SetJoystickVirtualButton(j2, (int)GamepadButton.South, true));
+            PlatformHost.PumpEvents();
+            Assert.True(_router.IsHeld("lower"));
+            Assert.True(pads[0].IsDown("Joy A"));
+            Assert.True(pads[1].IsDown("Joy A"));
+
+            Assert.True(SDL.SetJoystickVirtualButton(j1, (int)GamepadButton.South, false));
+            PlatformHost.PumpEvents();
+            Assert.True(_router.IsHeld("lower"));
+
+            Assert.True(SDL.SetJoystickVirtualButton(j2, (int)GamepadButton.South, false));
+            PlatformHost.PumpEvents();
+            Assert.False(_router.IsHeld("lower"));
+
+            // Unplugging Pad 1 while its stick is pushed releases the axis and clears LastController.
+            Assert.True(SDL.SetJoystickVirtualButton(j1, (int)GamepadButton.South, true));
+            PlatformHost.PumpEvents();
+            Assert.Same(pads[0], _router.LastController);
+            SDL.DetachVirtualJoystick(id1);
+            id1 = 0;
+            PlatformHost.PumpEvents();
+            Assert.Equal(0f, _router.GetStrength("move_forward"));
+            Assert.False(_router.IsHeld("lower"));
+            Assert.Null(_router.LastController);
+        }
+        finally
+        {
+            if (id1 != 0)
+            {
+                SDL.DetachVirtualJoystick(id1);
+            }
+
+            if (id2 != 0)
+            {
+                SDL.DetachVirtualJoystick(id2);
+            }
+
+            PlatformHost.PumpEvents();
+        }
+    }
+
+    [Fact]
+    public void WheelUsesJoystickModeWithCenteredAndEndRestingAxesAndDeviceBindings()
+    {
+        InputActionMap map = _router.Map!;
+        map.AddAction("steer_right", ["vehicle"], ["Stick Axis 1+ (Logitech G29)"], analog: true);
+        map.AddAction("throttle", ["vehicle"], ["Stick Axis 2 (Logitech G29)"], analog: true);
+        map.AddAction("other_throttle", ["vehicle"], ["Stick Axis 2 (Other Pedals)"], analog: true);
+        map.AddAction("horn", ["vehicle"], ["Stick Button 1"]);
+        map.AddAction("hat_up", ["vehicle"], ["Stick Hat 1 Up (Logitech G29)"]);
+
+        uint wheelId = AttachVirtual(JoystickType.Wheel, "Logitech G29", naxes: 3, nbuttons: 4, nhats: 1); // SDL takes the axes of a device with two for a centred stick
+        uint secondId = AttachVirtual(JoystickType.Unknown, "Other Pedals", naxes: 2, nbuttons: 4, nhats: 0);
+        try
+        {
+            PlatformHost.PumpEvents();
+            Assert.Equal(0, _devices.GamepadCount);
+            Assert.Equal(2, _devices.JoystickCount);
+            InputController wheel = _router.GetControllers()[0];
+            InputController pedals = _router.GetControllers()[1];
+            Assert.Equal(ControllerKind.Wheel, wheel.Kind);
+            Assert.Equal(ControllerKind.Joystick, pedals.Kind);
+
+            Joystick* wheelJoy = SDL.GetJoystickFromID(wheelId);
+            Joystick* pedalJoy = SDL.GetJoystickFromID(secondId);
+
+            // The first value is where an axis rests: the wheel in the middle, the pedal at its low end.
+            Assert.True(SDL.SetJoystickVirtualAxis(wheelJoy, 0, 0));
+            Assert.True(SDL.SetJoystickVirtualAxis(wheelJoy, 1, short.MinValue));
+            PlatformHost.PumpEvents();
+            Assert.Equal(0f, _router.GetStrength("throttle"));
+
+            // Steer right 0.5 (centred dead zone 0.05) and press pedal 0.03 (end dead zone 0.02).
+            Assert.True(SDL.SetJoystickVirtualAxis(wheelJoy, 0, (short)(32767 * 0.5f)));
+            Assert.True(SDL.SetJoystickVirtualAxis(wheelJoy, 1, (short)(short.MinValue + (65535 * 0.03f))));
+            PlatformHost.PumpEvents();
+            Assert.True(_router.GetStrength("steer_right") > 0.4f);
+            Assert.True(_router.GetStrength("throttle") > 0f);
+            Assert.Equal(0f, _router.GetStrength("other_throttle"));
+            Assert.False(_router.IsGamepadLast);
+
+            // Within the centred 0.05 dead zone the steering reads 0.
+            Assert.True(SDL.SetJoystickVirtualAxis(wheelJoy, 0, (short)(32767 * 0.03f)));
+            PlatformHost.PumpEvents();
+            Assert.Equal(0f, _router.GetStrength("steer_right"));
+
+            // Diagonal hat sends both directions; Listen captures with device name.
+            var captured = new List<string>();
+            _router.Captured.Connect(captured.Add);
+            _router.Listen();
+            Assert.True(SDL.SetJoystickVirtualButton(wheelJoy, 0, true));
+            PlatformHost.PumpEvents();
+            _router.Update(0);
+            Assert.Equal(["Stick Button 1 (Logitech G29)"], captured);
+            Assert.Equal(["Stick Button 1"], _router.GetDown());
+            Assert.True(SDL.SetJoystickVirtualButton(pedalJoy, 0, true));
+            Assert.True(SDL.SetJoystickVirtualButton(wheelJoy, 0, false));
+            PlatformHost.PumpEvents();
+            Assert.Equal(["Stick Button 1"], _router.GetDown()); // the pedals still hold theirs
+            Assert.True(SDL.SetJoystickVirtualButton(pedalJoy, 0, false));
+            PlatformHost.PumpEvents();
+            Assert.Empty(_router.GetDown());
+
+            // Shared button across two devices stays held until both release.
+            Assert.True(SDL.SetJoystickVirtualButton(wheelJoy, 0, true));
+            Assert.True(SDL.SetJoystickVirtualButton(pedalJoy, 0, true));
+            PlatformHost.PumpEvents();
+            Assert.True(_router.IsHeld("horn"));
+            Assert.True(SDL.SetJoystickVirtualButton(wheelJoy, 0, false));
+            PlatformHost.PumpEvents();
+            Assert.True(_router.IsHeld("horn"));
+            Assert.True(SDL.SetJoystickVirtualButton(pedalJoy, 0, false));
+            PlatformHost.PumpEvents();
+            Assert.False(_router.IsHeld("horn"));
+
+            Assert.True(SDL.SetJoystickVirtualHat(wheelJoy, 0, (byte)SDL.HatRightup));
+            PlatformHost.PumpEvents();
+            Assert.True(wheel.IsDown("Stick Hat 1 Up"));
+            Assert.True(wheel.IsDown("Stick Hat 1 Right"));
+            Assert.True(_router.IsHeld("hat_up"));
+            Assert.True(SDL.SetJoystickVirtualHat(wheelJoy, 0, (byte)SDL.HatCentered));
+            PlatformHost.PumpEvents();
+            Assert.False(wheel.IsDown("Stick Hat 1 Up"));
+            Assert.False(wheel.IsDown("Stick Hat 1 Right"));
+
+            // A lever left half open reads the same after the window lost the focus and got it back.
+            Assert.True(SDL.SetJoystickVirtualAxis(wheelJoy, 1, 0));
+            PlatformHost.PumpEvents();
+            float open = _router.GetStrength("throttle");
+            Assert.InRange(open, 0.45f, 0.55f);
+            Event focus = default;
+            focus.Type = (uint)EventType.WindowFocusLost;
+            Push(focus);
+            PlatformHost.PumpEvents();
+            Assert.Equal(0f, _router.GetStrength("throttle"));
+            focus.Type = (uint)EventType.WindowFocusGained;
+            Push(focus);
+            PlatformHost.PumpEvents();
+            Assert.Equal(open, _router.GetStrength("throttle"));
+        }
+        finally
+        {
+            SDL.DetachVirtualJoystick(wheelId);
+            SDL.DetachVirtualJoystick(secondId);
+            PlatformHost.PumpEvents();
+        }
+    }
+
+    [Fact]
+    public void TwoDevicesWithTheSameNameBothMatchAndAwkwardNamesAreCleaned()
+    {
+        InputActionMap map = _router.Map!;
+        map.AddAction("same_name", ["vehicle"], ["Stick Button 2 (Twin Pad)"]);
+        uint id1 = AttachVirtual(JoystickType.Unknown, "  Twin (Pad) | ", naxes: 0, nbuttons: 4);
+        uint id2 = AttachVirtual(JoystickType.Unknown, "Twin Pad", naxes: 0, nbuttons: 4);
+        try
+        {
+            PlatformHost.PumpEvents();
+            InputController[] list = _router.GetControllers();
+            Assert.Equal(2, list.Length);
+            Assert.Equal("Twin Pad", list[0].Name);
+            Assert.Equal("Twin Pad", list[1].Name);
+
+            Joystick* j1 = SDL.GetJoystickFromID(id1);
+            Joystick* j2 = SDL.GetJoystickFromID(id2);
+            Assert.True(SDL.SetJoystickVirtualButton(j1, 1, true));
+            PlatformHost.PumpEvents();
+            Assert.True(_router.IsHeld("same_name"));
+
+            Assert.True(SDL.SetJoystickVirtualButton(j2, 1, true));
+            Assert.True(SDL.SetJoystickVirtualButton(j1, 1, false));
+            PlatformHost.PumpEvents();
+            Assert.True(_router.IsHeld("same_name"));
+
+            Assert.True(SDL.SetJoystickVirtualButton(j2, 1, false));
+            PlatformHost.PumpEvents();
+            Assert.False(_router.IsHeld("same_name"));
+        }
+        finally
+        {
+            SDL.DetachVirtualJoystick(id1);
+            SDL.DetachVirtualJoystick(id2);
+            PlatformHost.PumpEvents();
+        }
     }
 }
