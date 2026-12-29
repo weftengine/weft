@@ -356,6 +356,7 @@ internal static class RuntimeLoop
             {
                 KeyboardCaptured = () => host.WantsKeyboard || session.Ui.WantsKeyboard || session.Ui.WantsNavigation,
                 MouseCaptured = () => host.WantsMouse || session.Ui.WantsMouse,
+                MouseButtonsCaptured = () => session.Ui.WantsPanelPointer,
                 GamepadCaptured = () => session.Ui.WantsNavigation,
             };
             DevOverlay? overlay = options.WindowHasOverlay ? new DevOverlay() : null;

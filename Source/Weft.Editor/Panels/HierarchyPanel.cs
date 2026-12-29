@@ -557,6 +557,17 @@ public sealed unsafe class HierarchyPanel
             chosen = () => project.CreateTerrain(parent);
         }
 
+        string? document = project.SelectedUiDocument;
+        if (IconUi.MenuItem(icons, IconId.Layout, document is null ? "UI panel" : $"UI panel ({VfsPath.FileName(document)})"))
+        {
+            chosen = () => project.CreateUiPanel(document, parent);
+        }
+
+        if (document is null)
+        {
+            Gui.Tooltip("Select a UI document (.rml) in the Assets panel first and the panel shows it.");
+        }
+
         if (IconUi.BeginMenu(icons, IconId.Particles, "Effects"))
         {
             string? effect = project.SelectedEffectAsset;

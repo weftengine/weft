@@ -49,6 +49,7 @@ public static class AssetKinds
         Register("font", AssetFormats.ExtensionsOfType("font"), "Font family");
         Register("navmesh", AssetFormats.ExtensionsOfType("navmesh"), "Navigation mesh");
         Register("terrain", AssetFormats.ExtensionsOfType("terrain"), "Terrain");
+        Register("uidocument", AssetFormats.ExtensionsOfType("uidocument"), "UI document");
     }
 
     /// <summary>Changes whenever a kind is registered: what lists files by kind looks again when it differs from what it saw.</summary>

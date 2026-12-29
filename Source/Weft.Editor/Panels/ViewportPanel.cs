@@ -461,6 +461,10 @@ public sealed unsafe class ViewportPanel
             {
                 ctx.Project.CreateEffectEmitter(path, default, Place(ctx, renderer, Gui.Mouse - min, size));
             }
+            else if (AssetFormats.Rml.Matches(path))
+            {
+                ctx.Project.CreateUiPanel(path, default, Place(ctx, renderer, Gui.Mouse - min, size));
+            }
             else if (AssetFormats.Prefab.Matches(path))
             {
                 if (!ctx.Project.TryInstantiatePrefab(path, default, Place(ctx, renderer, Gui.Mouse - min, size), out _, out string? error) && error is not null)
@@ -964,7 +968,9 @@ public sealed unsafe class ViewportPanel
         if (hovered && !gizmoBusy)
         {
             // A click that did not drag picks what is under the pointer: Ctrl toggles it, Shift adds it, and a click on nothing clears the selection (unless one of them is held).
-            if (Gui.MouseReleased(ImGuiMouseButton.Left) && Vector2.Distance(Gui.Mouse, _pressAt) < 4f)
+            // A click that the playing game's interface took selects nothing.
+            bool gameTook = ctx.Project.IsPlaying && (ctx.Project.Session.Ui.WantsMouse || ctx.Project.Session.Ui.WantsPanelPointer);
+            if (Gui.MouseReleased(ImGuiMouseButton.Left) && Vector2.Distance(Gui.Mouse, _pressAt) < 4f && !gameTook)
             {
                 Selection selection = ctx.Project.Selected;
                 if (Under(ctx, Gui.Mouse - min, size) is { } picked)

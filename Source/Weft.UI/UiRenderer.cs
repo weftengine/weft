@@ -19,7 +19,7 @@ namespace Weft.UI;
 /// per-frame upload buffers (as the ImGui backend does), so nothing on the GPU depends on when RmlUi releases or re-renders a piece of geometry. Textures are images in the bindless heap, and the
 /// handle RmlUi holds for one is its bindless index (0 is the white texel that untextured geometry samples).
 /// </summary>
-public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
+public sealed unsafe partial class UiRenderer : IRenderOverlay, IDisposable
 {
     [StructLayout(LayoutKind.Sequential)]
     private struct UiPush
@@ -100,7 +100,7 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
 
     private sealed record TextureEntry(GpuImage Image, uint BindlessIndex);
 
-    private sealed class Release(Action action) : IDisposable
+    private sealed class Deferred(Action action) : IDisposable
     {
         public void Dispose() => action();
     }
@@ -156,13 +156,13 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
     private readonly Dictionary<uint, TextureEntry> _textures = [];
     private readonly List<TextureEntry> _released = [];
     private readonly List<Op> _ops = [];
-    private readonly Dictionary<Geometry, Packed> _packed = [];
     private readonly List<int> _stack = [];
     private readonly GpuSampler _sampler;
     private readonly uint _samplerIndex;
-    private readonly GpuBuffer?[] _vertexBuffers;
-    private readonly GpuBuffer?[] _indexBuffers;
-    private readonly GpuBuffer?[] _gradientBuffers;
+    private readonly FrameBuffers _screen;
+    private readonly int _framesInFlight;
+    private int _targetWidth;
+    private int _targetHeight;
     private ulong _nextGeometry = 1;
     private bool _scissor;
     private (int X, int Y, int Width, int Height) _scissorRegion;
@@ -177,9 +177,8 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
     {
         _device = device;
         _ui = ui;
-        _vertexBuffers = new GpuBuffer?[framesInFlight];
-        _indexBuffers = new GpuBuffer?[framesInFlight];
-        _gradientBuffers = new GpuBuffer?[framesInFlight];
+        _framesInFlight = framesInFlight;
+        _screen = new FrameBuffers(framesInFlight);
 
         _shaders = shaders ??= ShaderLibrary.Standard(cacheDirectory);
         _pipelines = new ReloadablePipelines<FormatPipelines>(shaders, "UI pipelines", ["shaders://ui.slang"], scope =>
@@ -325,8 +324,8 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
     /// <summary>A copy of the scissor region of the top layer, as a texture that lives until RmlUi releases it (a box shadow keeps one).</summary>
     internal ulong SaveLayerAsTexture()
     {
-        int width = _ui.Width;
-        int height = _ui.Height;
+        int width = _targetWidth;
+        int height = _targetHeight;
         (int x, int y, int w, int h) = _scissor ? (_scissorRegion.X, _scissorRegion.Y, _scissorRegion.Width, _scissorRegion.Height) : (0, 0, width, height);
         x = Math.Clamp(x, 0, width - 1);
         y = Math.Clamp(y, 0, height - 1);
@@ -375,25 +374,23 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
 
     // ---- The passes ----
 
-    public void AddPasses(RenderGraph graph, ImageHandle output, Frame frame)
+    /// <summary>What a frame owes before anything is recorded: rebuilt pipelines take their place, and what RmlUi let go of is freed once the frame is done.</summary>
+    private void BeginWork(Frame frame)
     {
         _pipelines.Apply(frame);
         foreach (TextureEntry entry in _released)
         {
-            frame.Defer(new Release(() => Free(entry)));
+            frame.Defer(new Deferred(() => Free(entry)));
         }
 
         _released.Clear();
+    }
 
-        // RmlUi hands the geometry over by calling back into the host: what it asks for is recorded in order, then turned into passes.
-        _ops.Clear();
-        _stack.Clear();
-        _clipEnabled = false;
-        _clipVersion = -1;
-        _maskCount = 0;
-        _nextLayer = 1;
-        _ui.RenderContext();
-        _stack.Clear();
+    public void AddPasses(RenderGraph graph, ImageHandle output, Frame frame)
+    {
+        BeginWork(frame);
+
+        Collect(_ui.Width, _ui.Height, () => _ui.RenderContext());
         if (_ops.Count == 0)
         {
             LastFrame = default;
@@ -401,8 +398,32 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
             return;
         }
 
+        (LastFrame, LastEffects) = Emit(graph, output, frame, _screen, _ui.Width, _ui.Height);
+    }
+
+    /// <summary>RmlUi hands the geometry over by calling back into the host: what it asks for while <paramref name="render"/> runs is recorded in order, to be turned into passes.</summary>
+    private void Collect(int width, int height, Action render)
+    {
+        _targetWidth = width;
+        _targetHeight = height;
+        _ops.Clear();
+        _stack.Clear();
+        _scissor = false;
+        _hasTransform = false;
+        _clipEnabled = false;
+        _clipVersion = -1;
+        _maskCount = 0;
+        _nextLayer = 1;
+        render();
+        _stack.Clear();
+    }
+
+    /// <summary>Turns what was collected into passes that draw into <paramref name="output"/>, an image of <paramref name="width"/> x <paramref name="height"/>.</summary>
+    private ((int Draws, int Vertices, int Triangles) Frame, (int Masks, int Layers, int Composites) Effects) Emit(
+        RenderGraph graph, ImageHandle output, Frame frame, FrameBuffers buffers, int width, int height)
+    {
         // Every geometry that is drawn goes into the frame's buffers once, however many times it is drawn; every gradient into one of its own.
-        _packed.Clear();
+        var packed = new Dictionary<Geometry, Packed>();
         ulong vertexTotal = 0;
         ulong indexTotal = 0;
         var gradients = new Dictionary<UiShader, int>();
@@ -410,9 +431,9 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
         foreach (Op op in _ops)
         {
             Geometry? geometry = op switch { DrawOp d => d.Geometry, MaskOp m => m.Geometry, _ => null };
-            if (geometry is not null && !_packed.ContainsKey(geometry))
+            if (geometry is not null && !packed.ContainsKey(geometry))
             {
-                _packed[geometry] = new Packed((uint)vertexTotal, (uint)indexTotal, (uint)geometry.Indices.Length);
+                packed[geometry] = new Packed((uint)vertexTotal, (uint)indexTotal, (uint)geometry.Indices.Length);
                 vertexTotal += (ulong)geometry.Vertices.Length;
                 indexTotal += (ulong)geometry.Indices.Length;
             }
@@ -429,9 +450,9 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
         }
 
         int slot = frame.SlotIndex;
-        GpuBuffer vertices = Ensure(ref _vertexBuffers[slot], vertexTotal * (ulong)sizeof(ArVertex), BufferUsage.Storage, frame);
-        GpuBuffer indices = Ensure(ref _indexBuffers[slot], indexTotal * sizeof(uint), BufferUsage.Index, frame);
-        foreach ((Geometry geometry, Packed where) in _packed)
+        GpuBuffer vertices = Ensure(ref buffers.Vertices[slot], vertexTotal * (ulong)sizeof(ArVertex), BufferUsage.Storage, frame);
+        GpuBuffer indices = Ensure(ref buffers.Indices[slot], indexTotal * sizeof(uint), BufferUsage.Index, frame);
+        foreach ((Geometry geometry, Packed where) in packed)
         {
             geometry.Vertices.AsSpan().CopyTo(new Span<ArVertex>(vertices.Mapped + (ulong)where.VertexBase * (ulong)sizeof(ArVertex), geometry.Vertices.Length));
             geometry.Indices.AsSpan().CopyTo(new Span<int>(indices.Mapped + (ulong)where.IndexBase * sizeof(uint), geometry.Indices.Length));
@@ -440,7 +461,7 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
         ulong gradientAddress = 0;
         if (gradients.Count > 0)
         {
-            GpuBuffer buffer = Ensure(ref _gradientBuffers[slot], (ulong)(gradients.Count * sizeof(GradientData)), BufferUsage.Storage, frame);
+            GpuBuffer buffer = Ensure(ref buffers.Gradients[slot], (ulong)(gradients.Count * sizeof(GradientData)), BufferUsage.Storage, frame);
             foreach ((UiShader shader, int index) in gradients)
             {
                 WriteGradient(shader, (GradientData*)(buffer.Mapped + ((ulong)index * (ulong)sizeof(GradientData))));
@@ -449,10 +470,9 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
             gradientAddress = buffer.Address;
         }
 
-        LastFrame = (draws, (int)vertexTotal, (int)(indexTotal / 3));
-        var builder = new Builder(this, graph, output, indices, vertices.Address, gradientAddress, gradients);
+        var builder = new Builder(this, graph, output, indices, vertices.Address, gradientAddress, gradients, packed, [.. _ops], new Vector2(width, height));
         builder.Run();
-        LastEffects = (_maskCount, _nextLayer - 1, builder.Composites);
+        return ((draws, (int)vertexTotal, (int)(indexTotal / 3)), (_maskCount, _nextLayer - 1, builder.Composites));
     }
 
     private static void WriteGradient(UiShader shader, GradientData* data)
@@ -481,20 +501,21 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
     }
 
     /// <summary>Turns the frame's operations into passes of the render graph: runs of geometry into one layer under one clip mask, a pass for each clip mask operation, and the passes of each composite's filter chain.</summary>
-    private sealed class Builder(UiRenderer owner, RenderGraph graph, ImageHandle output, GpuBuffer indices, ulong vertexAddress, ulong gradientAddress, Dictionary<UiShader, int> gradients)
+    private sealed class Builder(UiRenderer owner, RenderGraph graph, ImageHandle output, GpuBuffer indices, ulong vertexAddress, ulong gradientAddress, Dictionary<UiShader, int> gradients,
+        Dictionary<Geometry, Packed> packedGeometry, Op[] ops, Vector2 viewport)
     {
         private readonly Dictionary<int, (ImageHandle Image, bool Cleared)> _layers = [];
         private readonly Dictionary<int, ImageHandle> _masks = [];
         private readonly Dictionary<uint, ImageHandle> _saved = [];
         private readonly List<DrawOp> _run = [];
-        private readonly Vector2 _viewport = new(owner._ui.Width, owner._ui.Height);
+        private readonly Vector2 _viewport = viewport;
         private int _temporaries;
 
         public int Composites { get; private set; }
 
         public void Run()
         {
-            foreach (Op op in owner._ops)
+            foreach (Op op in ops)
             {
                 if (op is DrawOp draw)
                 {
@@ -589,9 +610,9 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
                 return;
             }
 
-            DrawOp[] ops = [.. _run];
+            DrawOp[] drawn = [.. _run];
             _run.Clear();
-            State state = ops[0].State;
+            State state = drawn[0].State;
             ImageHandle target = Layer(state.Layer, out bool first);
             ImageHandle? mask = null;
             graph.AddPass("UI", PassType.Graphics, pass =>
@@ -604,7 +625,7 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
                 }
 
                 var textures = new HashSet<ImageHandle>();
-                foreach (DrawOp op in ops)
+                foreach (DrawOp op in drawn)
                 {
                     if (_saved.TryGetValue(op.Texture, out ImageHandle saved) && textures.Add(saved))
                     {
@@ -620,7 +641,7 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
                     recorder.BindPipeline(pipelines.Geometry(resolved.Format));
                     recorder.BindIndexBuffer(indices, IndexFormat.Index32);
                     uint clipIndex = mask is { } m ? context.Image(m).SampledIndex : 0;
-                    foreach (DrawOp op in ops)
+                    foreach (DrawOp op in drawn)
                     {
                         (int x, int y, int right, int bottom) = Region(op.State, resolved.Width, resolved.Height);
                         if (right <= x || bottom <= y)
@@ -628,7 +649,7 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
                             continue;
                         }
 
-                        Packed packed = owner._packed[op.Geometry];
+                        Packed packed = packedGeometry[op.Geometry];
                         UiPush push = Push(op, packed, clipIndex, owner._samplerIndex);
                         if (op.Shader is { } shader)
                         {
@@ -666,7 +687,7 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
                     recorder.BindPipeline(owner.PipelinesFor(resolved.Format).Mask(resolved.Format));
                     recorder.BindIndexBuffer(indices, IndexFormat.Index32);
                     recorder.SetScissor(0, 0, resolved.Width, resolved.Height);
-                    Packed packed = owner._packed[op.Geometry];
+                    Packed packed = packedGeometry[op.Geometry];
                     var draw = new DrawOp(op.State, op.Geometry, op.X, op.Y, 0, null);
                     UiPush push = Push(draw, packed, previous is { } p ? context.Image(p).SampledIndex : 0, owner._samplerIndex);
                     push.ShaderKind = (uint)op.Operation;
@@ -787,6 +808,24 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
         }
     }
 
+    /// <summary>The buffers one target's geometry goes through, one set for each frame in flight.</summary>
+    internal sealed class FrameBuffers(int framesInFlight) : IDisposable
+    {
+        public GpuBuffer?[] Vertices { get; } = new GpuBuffer?[framesInFlight];
+
+        public GpuBuffer?[] Indices { get; } = new GpuBuffer?[framesInFlight];
+
+        public GpuBuffer?[] Gradients { get; } = new GpuBuffer?[framesInFlight];
+
+        public void Dispose()
+        {
+            foreach (GpuBuffer? buffer in Vertices.Concat(Indices).Concat(Gradients))
+            {
+                buffer?.Dispose();
+            }
+        }
+    }
+
     private FormatPipelines PipelinesFor(PixelFormat format)
     {
         lock (_targetFormats)
@@ -836,10 +875,8 @@ public sealed unsafe class UiRenderer : IRenderOverlay, IDisposable
         _released.Clear();
         _geometries.Clear();
         _pipelines.Dispose();
-        foreach (GpuBuffer? buffer in _vertexBuffers.Concat(_indexBuffers).Concat(_gradientBuffers))
-        {
-            buffer?.Dispose();
-        }
+        _screen.Dispose();
+        DisposeSurfaces();
 
         _device.Bindless.RemoveSampler(_samplerIndex);
         _sampler.Dispose();

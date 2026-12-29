@@ -109,6 +109,9 @@ internal sealed class SceneGather
     /// <summary>The state of the model library the source drew from, for the overlay (<see cref="RenderStats.Models"/>).</summary>
     public ModelLibraryStats Models { get; set; }
 
+    /// <summary>Who has pictures to show on quads in the world (a game's UI panels), or null.</summary>
+    public IScenePanels? Panels { get; set; }
+
     public void Clear()
     {
         Models = default;
@@ -126,6 +129,7 @@ internal sealed class SceneGather
         Sky = null;
         SkyMap = null;
         Fog = null;
+        Panels = null;
     }
 }
 

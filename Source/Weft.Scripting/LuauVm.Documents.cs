@@ -313,6 +313,8 @@ public sealed unsafe partial class LuauVm
 
     object IScriptEnvironments.BaseOwner => BaseOwner;
 
+    object? IScriptEnvironments.OwnerOfFile(string path) => _options.OwnerOfModule is { } find ? find(path) : BaseOwner;
+
     bool IScriptEnvironments.CanRead(object owner, string path) => owner is ScriptOwner known && known.Vm == this && CanAccess(known, path);
 
     internal bool CanAccess(ScriptOwner owner, string path) => _options.CanAccessFile?.Invoke(owner, path, false) ?? true;

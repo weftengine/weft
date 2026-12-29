@@ -50,6 +50,7 @@ public sealed class ViewportRenderer : IDisposable
     private readonly Weft.Reflection.Connection _settingsChanged;
     private readonly IDisposable _shaderWatch;
     private UiRenderer? _ui;
+    private UiPanels? _stagePanels; // those of a prefab stage's world
     private uint _renderedWidth;
     private uint _renderedHeight;
     private bool _hadScenePostProcess;
@@ -69,7 +70,7 @@ public sealed class ViewportRenderer : IDisposable
         _shaderWatch = session.WatchShaders(shaders);   // a shader file edited on disk: the hot reloader tells this library, as it does the runtime's, and the materials made from it follow
         session.Models.Attach(Renderer, caps);
         session.Materials.Attach(Renderer, caps);
-        _renderWorld = new RenderWorld(session.World, session.Models, session.Environments, session.Materials, session.Animation, session.Particles, session.Terrain, session.Textures);
+        _renderWorld = new RenderWorld(session.World, session.Models, session.Environments, session.Materials, session.Animation, session.Particles, session.Terrain, session.Textures) { Panels = session.Ui.Panels };
         EngineSettings.ApplyGraphics(_session.Settings, Settings);
         _settingsChanged = _session.Settings.Changed.Connect(OnSettingChanged);
         _slots = new Slot[Math.Max(framesInFlight, 1)];
@@ -90,6 +91,7 @@ public sealed class ViewportRenderer : IDisposable
             {
                 KeyboardCaptured = () => !viewportHasKeyboard() || session.Ui.WantsKeyboard || session.Ui.WantsNavigation,
                 MouseCaptured = () => !viewportHasMouse() || session.Ui.WantsMouse,
+                MouseButtonsCaptured = () => session.Ui.WantsPanelPointer,
                 GamepadCaptured = () => session.Ui.WantsNavigation,
             };
         }
@@ -191,7 +193,9 @@ public sealed class ViewportRenderer : IDisposable
         if (!ReferenceEquals(_renderWorld.World, world))
         {
             _renderWorld.Dispose();
-            _renderWorld = new RenderWorld(world, _session.Models, _session.Environments, _session.Materials, _session.Animation, ReferenceEquals(world, _session.World) ? _session.Particles : null, _session.Terrain, _session.Textures);
+            _stagePanels?.Dispose();
+            _stagePanels = ReferenceEquals(world, _session.World) ? null : new UiPanels(world, _session.Ui, isGame: false);
+            _renderWorld = new RenderWorld(world, _session.Models, _session.Environments, _session.Materials, _session.Animation, ReferenceEquals(world, _session.World) ? _session.Particles : null, _session.Terrain, _session.Textures) { Panels = _stagePanels ?? _session.Ui.Panels };
             if (!ReferenceEquals(world, _session.World))
             {
                 // A prefab edited on its own rarely carries a sun: it is seen in daylight, as bright as a scene's own sun. (A few lux would be a night to the auto-exposure, which leaves a night dark.)
@@ -215,11 +219,16 @@ public sealed class ViewportRenderer : IDisposable
         if (playing)
         {
             _session.Ui.SetSize((int)slot.Width, (int)slot.Height, density);
-            if (_ui is null && _session.Ui.DocumentsLoaded > 0)
-            {
-                _ui = new UiRenderer(_device, _session.Ui, _shaders);
-            }
+        }
 
+        // Made while editing too: the panels in the world are drawn with it. The game's screen is laid over the picture only while playing.
+        if (_ui is null && _session.Ui.DocumentsLoaded > 0)
+        {
+            _ui = new UiRenderer(_device, _session.Ui, _shaders);
+        }
+
+        if (playing)
+        {
             overlay = _ui;
         }
 
@@ -250,6 +259,7 @@ public sealed class ViewportRenderer : IDisposable
         _device.WaitIdle();
         _devices?.Dispose();
         _uiInput?.Dispose();
+        _stagePanels?.Dispose();
         _ui?.Dispose();
         _session.Models.Detach();
         _session.Materials.Detach();

@@ -99,6 +99,9 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     /// </summary>
     public bool WaitForModels { get; set; }
 
+    /// <summary>Who has pictures to show on quads in the world: a game's UI panels (<c>UiSystem.Panels</c> of <c>Weft.UI</c>). Null draws none.</summary>
+    public IScenePanels? Panels { get; set; }
+
     /// <summary>The direction toward the sun and its color times illuminance when no directional <see cref="Light"/> is in the world. Zero color: no sun.</summary>
     public Vector3 DefaultSunDirection { get; set; } = Vector3.Normalize(new Vector3(0.4f, 1f, 0.3f));
 
@@ -255,6 +258,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     void IRenderSource.Gather(SceneGather into, Double3 camera)
     {
         _into = into;
+        into.Panels = Panels;
         _filter = Filter;
         _camera = camera;
         _sunFound = false;

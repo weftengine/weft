@@ -13,6 +13,7 @@ using Weft.Host.Editing;
 using Weft.Native.Tests;
 using Weft.Reflection;
 using Weft.Rendering;
+using Weft.UI;
 using Xunit;
 using Flecs = Weft.Native.Flecs.Ecs;
 using Lua = Weft.Native.Luau.Lua;
@@ -588,6 +589,34 @@ public sealed class ProjectTests
         project.CreateEmpty();
         project.OpenScene("res://scenes/level.wscn");
         Assert.False(project.Dirty);
+    }
+
+    [Fact]
+    public void AUiPanelIsMadeFromADocumentSavedByItsPathAndPickedWhereItIs()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/ui/sign.rml", "<rml><body>Exit</body></rml>");
+        EditorProject project = rig.Project;
+
+        Entity sign = project.CreateUiPanel("res://ui/sign.rml", default, new Double3(0, 0, -5));
+        Assert.Equal("sign", rig.World.GetName(sign));
+        Assert.NotEqual(0u, rig.World.Get<UiPanel>(sign).Document);
+        rig.World.Progress(0f);
+
+        // A panel of 2 x 1 metres: hit beside its centre, not beyond its edge.
+        static (Vector3, Vector3)? Bounds(uint model) => null;
+        Assert.Equal(sign, Picking.Pick(rig.World, new PickRay(new Double3(0.9, 0.4, 0), -Vector3.UnitZ), Bounds));
+        Assert.Null(Picking.Pick(rig.World, new PickRay(new Double3(0.9, 0.6, 0), -Vector3.UnitZ), Bounds));
+
+        project.SaveSceneAs("res://scenes/level");
+        Assert.Contains("Document=\"res://ui/sign.rml", File.ReadAllText(Path.Combine(rig.Root, "game/scenes/level.wscn")), StringComparison.Ordinal);
+        project.NewScene();
+        project.OpenScene("res://scenes/level.wscn");
+        Entity loaded = rig.World.Lookup("sign");
+        Assert.Equal("res://ui/sign.rml", project.Session.Ui.PanelPathOf(rig.World.Get<UiPanel>(loaded).Document));
+
+        Entity empty = project.CreateUiPanel();
+        Assert.Equal(0u, rig.World.Get<UiPanel>(empty).Document);
     }
 
     [Fact]

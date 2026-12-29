@@ -5,6 +5,7 @@ using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Reflection;
 using Weft.Rendering;
+using Weft.UI;
 
 namespace Weft.Editor.Editing;
 
@@ -156,6 +157,13 @@ public static class Picking
             if (world.TryGet(entity, out ModelRenderer renderer) && boundsOf(renderer.Model) is { } bounds)
             {
                 hit = HitBox(ray, placement, bounds.Min, bounds.Max);
+            }
+            else if (world.TryGet(entity, out UiPanel panel))
+            {
+                Vector2 half = panel.SizeInMeters * 0.5f;
+                hit = panel.Facing == (byte)UiPanelFacing.Fixed
+                    ? HitBox(ray, placement, new Vector3(-half, -0.01f), new Vector3(half, 0.01f))
+                    : HitSphere(ray, placement.Position, MathF.Max(half.Y * MathF.Abs(placement.Scale.Y), MarkerRadius)); // it turns with the view
             }
             else
             {

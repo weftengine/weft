@@ -30,7 +30,7 @@ public sealed class WorldView : IDisposable
         _session = session;
         _overlay = overlay;
         Settings = new RenderSettings { DebugOptions = session.DebugView };
-        _world = new RenderWorld(session.World, session.Models, session.Environments, session.Materials, session.Animation, session.Particles, session.Terrain, session.Textures);
+        _world = new RenderWorld(session.World, session.Models, session.Environments, session.Materials, session.Animation, session.Particles, session.Terrain, session.Textures) { Panels = session.Ui.Panels };
         EngineSettings.ApplyBudgets(session.Settings, null, session.Models);
         EngineSettings.ApplyGraphics(_session.Settings, Settings);
         _settingsChanged = _session.Settings.Changed.Connect(OnSettingChanged);

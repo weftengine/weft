@@ -281,12 +281,13 @@ public sealed unsafe partial class SceneRenderer
     /// "Particles": every range drawn with one indirect draw, far to near (the instances' order), into <paramref name="target"/> (the picture the exposure, the bloom and the tone mapper read), with no depth attachment: the
     /// fragment shader reads <paramref name="depth"/>, so what the scene hides is not drawn and what is close in front of it fades. With <paramref name="count"/> every particle adds the same little (<see cref="DebugView.Overdraw"/>).
     /// </summary>
-    private void AddParticleDraw(RenderGraph graph, ParticleFramePlan plan, ParticleHandles handles, ImageHandle depth, ImageHandle target, ulong frameAddress, ForwardInputs lighting, bool count)
+    private void AddParticleDraw(RenderGraph graph, ParticleFramePlan plan, ParticleHandles handles, ImageHandle depth, ImageHandle target, ulong frameAddress, ForwardInputs lighting, bool count, PanelDraws? panels)
     {
         graph.AddPass("Particles", PassType.Graphics, pass =>
         {
             pass.ReadSampled(depth);
             pass.WriteColor(target);
+            panels?.DeclareReads(pass, inScene: true);
             pass.Read(handles.Pool);
             pass.Read(handles.Lists);
             pass.Read(handles.Ranges);
@@ -318,9 +319,17 @@ public sealed unsafe partial class SceneRenderer
                 recorder.BindIndexBuffer(_particles!.Indices!, IndexFormat.Index32);
                 ParticleBlend? bound = null;
                 GpuBuffer args = context.Buffer(handles.Args);
+                int panel = 0;
                 for (int job = 0; job < plan.Draws.Count; job++)
                 {
-                    (int range, ParticleBlend blend) = plan.Draws[job];
+                    (int range, ParticleBlend blend, double distance) = plan.Draws[job];
+                    // The panels of the scene that are farther than this effect come first: both lists go from far to near.
+                    if (panels is not null && panels.Draw(context, this, frameAddress, push.Depth, ref panel, distance))
+                    {
+                        bound = null;
+                        recorder.BindIndexBuffer(_particles!.Indices!, IndexFormat.Index32);
+                    }
+
                     if (bound != blend)
                     {
                         recorder.BindPipeline(count ? pipelines.Additive : blend switch { ParticleBlend.Alpha => pipelines.Alpha, ParticleBlend.Premultiplied => pipelines.Premultiplied, _ => pipelines.Additive });
@@ -340,6 +349,8 @@ public sealed unsafe partial class SceneRenderer
                         recorder.DrawIndexedIndirect(args, command, 1);
                     }
                 }
+
+                panels?.Draw(context, this, frameAddress, push.Depth, ref panel, double.NegativeInfinity);
             });
         });
     }

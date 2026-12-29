@@ -1,6 +1,6 @@
 # User interface
 
-Weft's game UI uses **RmlUi** (RML markup and RCSS stylesheets) exposed through the Luau global `ui`. Both the base game and mods build screens, HUDs, and widgets using documents with embedded [Luau scripts](#scripts-in-documents) and [data models](#data-models). (For developer overlays and editor tools, see [Dev tools](../running/devtools.md).)
+Weft's game UI uses **RmlUi** (RML markup and RCSS stylesheets) exposed through the Luau global `ui`. Both the base game and mods build screens, HUDs, and widgets using documents with embedded [Luau scripts](#scripts-in-documents) and [data models](#data-models). Documents can also stand [in the world](in-the-world.md). (For developer overlays and editor tools, see [Dev tools](../running/devtools.md).)
 
 ```lua
 local doc = ui:load_document("res://ui/menu.rml")    -- or ui:load_document_text(rml) / ui:create_document()

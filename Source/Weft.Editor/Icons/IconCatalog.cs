@@ -13,6 +13,7 @@ using Weft.Network.Replication;
 using Weft.Physics;
 using Weft.Reflection;
 using Weft.Rendering;
+using Weft.UI;
 
 namespace Weft.Editor.Icons;
 
@@ -425,6 +426,7 @@ public static class IconCatalog
         (static (w, e) => w.Has<PostProcess>(e), IconId.PostProcess, "Post process"),
         (static (w, e) => w.Has<Terrain>(e), IconId.Terrain, "Terrain"),
         (static (w, e) => w.Has<ParticleEmitter>(e), IconId.Particles, "Particles"),
+        (static (w, e) => w.Has<UiPanel>(e), IconId.Layout, "UI panel"),
         (static (w, e) => w.Has<GiVolume>(e), IconId.Probe, "GI volume"),
         (static (w, e) => w.Has<NavMeshVolume>(e) || w.Has<NavArea>(e), IconId.NavArea, "Navigation"),
         (static (w, e) => w.Has<NavLink>(e), IconId.NavLink, "Navigation link"),
@@ -451,6 +453,7 @@ public static class IconCatalog
         nameof(GiVolume) => IconId.Probe,
         nameof(Terrain) => IconId.Terrain,
         nameof(ParticleEmitter) => IconId.Particles,
+        nameof(UiPanel) => IconId.Layout,
         nameof(Animator) => IconId.Animation,
         nameof(RootMotion) => IconId.RootMotion,
         nameof(FootIk) => IconId.Footsteps,

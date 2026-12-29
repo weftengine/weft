@@ -34,8 +34,8 @@ internal sealed class ParticleFramePlan
     /// <summary>Whether the frame moves or spawns anything (an idle frame only draws).</summary>
     public bool AnyWork { get; set; }
 
-    /// <summary>For each job its range's number in the draw arguments, and the blend mode of its emitter.</summary>
-    public List<(int Range, ParticleBlend Blend)> Draws { get; } = [];
+    /// <summary>For each job its range's number in the draw arguments, the blend mode of its emitter and how far its effect is from the camera (squared).</summary>
+    public List<(int Range, ParticleBlend Blend, double DistanceSquared)> Draws { get; } = [];
 
     /// <summary>The baked emitters to copy into the table before the passes read it: the record and where its bytes are in <see cref="Staging"/>.</summary>
     public List<(int Record, ulong Offset)> Uploads { get; } = [];
@@ -387,7 +387,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         bool anyReset = false;
         bool anyWork = false;
         _sorts.Clear();
-        foreach ((Instance instance, ParticleStep step, _) in _live)
+        foreach ((Instance instance, ParticleStep step, double distance) in _live)
         {
             if (instance.Ranges is not { } ranges)
             {
@@ -462,7 +462,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
                 plan.RangeNumbers.Add(range.Number);
                 plan.RangeKeys.Add(instance.Key);
                 plan.RangeSpan = Math.Max(plan.RangeSpan, range.Number + 1);
-                plan.Draws.Add((range.Number, emitter.Blend));
+                plan.Draws.Add((range.Number, emitter.Blend, distance));
                 range.Spawned += (uint)count;
                 slotThreads += (uint)range.Capacity;
                 spawnThreads += (uint)count;

@@ -124,6 +124,8 @@ public sealed class UiScriptTests
         public ScriptEnvironment Create() => throw new ValueException("not enough memory");
 
         public bool CanRead(object owner, string path) => true;
+
+        public object? OwnerOfFile(string path) => this;
     }
 
     [Fact]

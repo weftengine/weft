@@ -1170,8 +1170,9 @@ extern "C"
 
     WEFT_RMLUI_API void ar_context_unload_document(ArContext* context, ArElement document)
     {
-        if (Rml::ElementDocument* doc = DocumentOf(document); doc != nullptr && context != nullptr)
-            ContextOf(context)->UnloadDocument(doc);
+        // The document's own context: a handle does not say which of the host's contexts it is in.
+        if (Rml::ElementDocument* doc = DocumentOf(document); doc != nullptr && context != nullptr && doc->GetContext() != nullptr)
+            doc->GetContext()->UnloadDocument(doc);
     }
 
     WEFT_RMLUI_API void ar_document_show(ArElement document)

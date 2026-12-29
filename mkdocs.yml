@@ -143,7 +143,9 @@ nav:
       - Audio:
           - Audio: manual/audio/index.md
           - Sound events: manual/audio/sound-events.md
-      - User interface: manual/ui/index.md
+      - User interface:
+          - User interface: manual/ui/index.md
+          - Panels in the world: manual/ui/in-the-world.md
       - Input:
           - Input actions: manual/input/index.md
           - Controllers: manual/input/controllers.md
@@ -192,6 +194,7 @@ nav:
           - Cluster levels of detail: engine/graphics/cluster-lod.md
           - Debug views: engine/graphics/debug-views.md
           - Particles: engine/graphics/particles.md
+          - Panels in the world: engine/graphics/panels.md
           - Path tracer: engine/graphics/path-tracer.md
           - BSDF: engine/graphics/bsdf.md
           - Metal: engine/graphics/metal.md

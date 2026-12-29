@@ -58,6 +58,12 @@ public interface IScriptEnvironments
     /// <summary>A new environment for the script that is calling (<see cref="ScriptCaller.Current"/>), or the base game's when none is.</summary>
     ScriptEnvironment Create();
 
+    /// <summary>
+    /// Who code that comes in the file at <paramref name="path"/> runs as: the package that has the file. Null for a file no package has (one of the player's own). For what the engine loads itself and that may
+    /// hold code, such as the document of a panel in the world.
+    /// </summary>
+    object? OwnerOfFile(string path);
+
     /// <summary>Who the base game's scripts run as, as <see cref="ScriptCaller.Current"/> says it.</summary>
     object BaseOwner { get; }
 

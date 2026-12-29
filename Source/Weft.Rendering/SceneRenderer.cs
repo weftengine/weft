@@ -252,7 +252,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _linearClampSampler = device.CreateSampler(SamplerDescription.LinearClamp, "Post-process sampler");
         _linearClampSamplerIndex = device.Bindless.AddSampler(_linearClampSampler);
 
-        _pipelineGroups = [_clusters, _cull, _hiz, _depth, _shadow, _forward, _forwardRt, _rtAo, _gi, _pathTracer, _customShaders, _tonemap, _exposure, _gtao, _taa, _bloom, _skinning, _debugPipelines, _fogBackground, _particlePipelines, _terrainPipelines, _terrainRtPipelines, _terrainColorPipelines, _geometryViewPipelines, _terrainViewPipelines];
+        _pipelineGroups = [_clusters, _cull, _hiz, _depth, _shadow, _forward, _forwardRt, _rtAo, _gi, _pathTracer, _customShaders, _tonemap, _exposure, _gtao, _taa, _bloom, _skinning, _debugPipelines, _fogBackground, _particlePipelines, _terrainPipelines, _terrainRtPipelines, _terrainColorPipelines, _geometryViewPipelines, _terrainViewPipelines, _panelPipelines];
         if (_tlasInstances is not null)
         {
             _pipelineGroups.Add(_tlasInstances);
@@ -686,6 +686,10 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             ? graph.ImportBackbuffer(back)
             : graph.ImportImage("Output", target.Image!, ImageState.Undefined, target.Sampled ? ImageState.ShaderRead : ImageState.TransferSource, output: true, sampledIndex: target.SampledIndex);
         ImageHandle depth = graph.CreateImage("Depth", new ImageDescription(PixelFormat.D32Sfloat, width, height, ImageUsage.DepthStencilAttachment | ImageUsage.Sampled));
+        // The panels in the world: their pictures brought up to date, and those that are seen. A view of data and a path traced frame draw none.
+        PanelDraws? panels = PlanPanels(graph, frame, camera, width, height, !pathTracing && !dataView);
+        bool scenePanels = panels is { Scene.Count: > 0 };
+
         ImageHandle hdr = graph.CreateImage("HDR color", new ImageDescription(PixelFormat.R16G16B16A16Sfloat, width, height, ImageUsage.ColorAttachment | ImageUsage.Sampled | (pathTracing ? ImageUsage.Storage : 0)));
         BufferHandle clusterBounds = graph.ImportBuffer("Cluster bounds", bounds, BufferState.ShaderRead, BufferState.ShaderRead);
         BufferHandle clusterLists = graph.ImportBuffer("Cluster lights", lists, BufferState.ShaderRead, BufferState.ShaderRead);
@@ -782,7 +786,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         AddFeedbackReadback(graph, frame, slot, feedback, feedbackIds);
 
         // TAA's output is also its history: the particles are drawn into a copy of it (which exposure, bloom and the tone mapper then read), so that they are not blended into the frames that follow.
-        TaaResult taa = enableTaa ? AddTaa(graph, settings, frameAddress, hdr, depth, width, height, camera.Position, hasDebugDraw || particlePlan is not null, particlePlan is not null) : new TaaResult(hdr, hdr, null);
+        TaaResult taa = enableTaa ? AddTaa(graph, settings, frameAddress, hdr, depth, width, height, camera.Position, hasDebugDraw || particlePlan is not null || scenePanels, particlePlan is not null || scenePanels) : new TaaResult(hdr, hdr, null);
         if (DebugViews.IsGeometry(settings.Debug) || settings.Debug == DebugView.ShadedWireframe)
         {
             AddGeometryView(graph, settings.Debug, frameAddress, depth, taa.Tonemap, cull, occlusion.TwoPhases, skinnedVertices);
@@ -791,7 +795,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         if (particlePlan is not null && (!dataView || settings.Debug == DebugView.Overdraw))
         {
             AddParticleDraw(graph, particlePlan, particleHandles, depth, taa.Tonemap, frameAddress, new ForwardInputs(
-                depth, hdr, clusterLists, feedback, skinnedVertices, adaptedExposure, cull, occlusion.TwoPhases, hasSky, sunShadowMap, localShadowAtlas, default, giPlan, ao), count: settings.Debug == DebugView.Overdraw);
+                depth, hdr, clusterLists, feedback, skinnedVertices, adaptedExposure, cull, occlusion.TwoPhases, hasSky, sunShadowMap, localShadowAtlas, default, giPlan, ao), count: settings.Debug == DebugView.Overdraw, panels);
+        }
+        else if (panels is not null)
+        {
+            AddPanelPass(graph, panels, inScene: true, depth, taa.Tonemap, PixelFormat.R16G16B16A16Sfloat, frameAddress);
         }
 
         if (exposure.Auto)
@@ -819,6 +827,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         }
 
         AddTonemap(graph, frame, settings, taa.Tonemap, bloom, output, target.Format);
+        if (panels is not null)
+        {
+            AddPanelPass(graph, panels, inScene: false, depth, output, target.Format, frameAddress);
+        }
+
         overlay?.AddPasses(graph, output, frame);
         graph.Execute(frame);
         if (giPlan is not null)
@@ -1037,6 +1050,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _device.WaitIdle();
         DisposeTerrain();
         _particles?.Dispose();
+        DisposePanels();
         _pool.Dispose();
         _textures.Dispose();
         _geometry.Dispose();

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Weft.Core.Logging;
+using Weft.Ecs;
 using Weft.Interop;
 using Weft.Native.RmlUi;
 using Weft.Reflection;
@@ -19,14 +20,18 @@ public sealed partial class UiDataModel : EngineObject
     private readonly UiSystem _system;
     private bool _closed;
 
-    internal UiDataModel(UiSystem system, string name, ScriptTable fields)
+    internal UiDataModel(UiSystem system, string name, ScriptTable fields, nint context)
     {
+        Context = context;
         _system = system;
         ModelName = name;
         Fields = fields;
     }
 
     internal ScriptTable Fields { get; }
+
+    /// <summary>The RmlUi context the model is in: the screen's, or a panel's.</summary>
+    internal nint Context { get; }
 
     internal string ModelName { get; }
 
@@ -88,18 +93,28 @@ public sealed unsafe partial class UiSystem
     // What RmlUi's data variables are: refs to places in a model's table, handed out by Intern and read back by the callbacks below.
     private readonly Dictionary<ulong, (UiDataModel Model, DataPathSegment[] Path)> _dataNodes = [];
     private readonly Dictionary<(ulong Parent, string? Name, int Index), ulong> _dataNodeIds = [];
-    private readonly Dictionary<string, UiDataModel> _models = [];
+    private readonly Dictionary<(nint Context, string Name), UiDataModel> _models = [];
     private readonly Dictionary<ulong, (UiDataModel Model, ScriptFunction Function)> _dataEvents = [];
     private ulong _lastDataNode;
     private ulong _lastDataEvent;
     private byte* _textBuffer;
     private int _textCapacity;
 
-    /// <summary>Opens a data model called <paramref name="name"/> over a table: its fields are what documents with <c>data-model="name"</c> show. Null when there is a model of that name already. Open it before the documents that use it load (a script in the document's head can).</summary>
+    /// <summary>
+    /// Opens a data model called <paramref name="name"/> over a table: its fields are what documents with <c>data-model="name"</c> show. Null when there is a model of that name already. Open it before the documents
+    /// that use it load (a script in the document's head can). With <paramref name="entity"/> the model is for the document of that entity's <see cref="UiPanel"/>, and each panel has models of its own.
+    /// </summary>
     [Method]
-    public UiDataModel? OpenDataModel(string name, ScriptTable fields)
+    public UiDataModel? OpenDataModel(string name, ScriptTable fields, Entity entity = default)
     {
-        if (_models.ContainsKey(name))
+        ArContext* context = entity.IsNull ? ModelContext : Panels is { } panels ? panels.ContextForModel(entity) : null;
+        if (context == null)
+        {
+            Log.Error("UI", $"data model '{name}': the entity has no UiPanel");
+            return null;
+        }
+
+        if (_models.ContainsKey(((nint)context, name)))
         {
             Log.Error("UI", $"there is a data model called '{name}' already");
             return null;
@@ -107,14 +122,14 @@ public sealed unsafe partial class UiSystem
 
         fixed (byte* n = Utf8.ToZeroTerminated(name))
         {
-            if (!Rml.DataModelCreate(Context, n))
+            if (!Rml.DataModelCreate(context, n))
             {
                 Log.Error("UI", $"data model '{name}' could not be created");
                 return null;
             }
 
-            var model = new UiDataModel(this, name, fields);
-            _models[name] = model;
+            var model = new UiDataModel(this, name, fields, (nint)context);
+            _models[((nint)context, name)] = model;
             ulong root = Intern(model, 0, default, root: true);
             foreach (string key in fields.KeysAt([]))
             {
@@ -125,7 +140,7 @@ public sealed unsafe partial class UiSystem
                     switch (kind)
                     {
                         case ScriptDataKind.Scalar or ScriptDataKind.Array or ScriptDataKind.Struct:
-                            if (!Rml.DataModelBind(Context, n, k, Intern(model, root, DataPathSegment.Field(key)), (int)kind))
+                            if (!Rml.DataModelBind(context, n, k, Intern(model, root, DataPathSegment.Field(key)), (int)kind))
                             {
                                 Log.Warn("UI", $"data model '{name}': '{key}' could not be bound");
                             }
@@ -134,7 +149,7 @@ public sealed unsafe partial class UiSystem
                         case ScriptDataKind.Function:
                             ulong token = ++_lastDataEvent;
                             _dataEvents[token] = (model, fields.FunctionAt(path)!);
-                            Rml.DataModelBindEvent(Context, n, k, token);
+                            Rml.DataModelBindEvent(context, n, k, token);
                             break;
                     }
                 }
@@ -169,7 +184,7 @@ public sealed unsafe partial class UiSystem
         fixed (byte* m = Utf8.ToZeroTerminated(model.ModelName))
         fixed (byte* n = name is null ? null : Utf8.ToZeroTerminated(name))
         {
-            Rml.DataModelDirty(Context, m, n);
+            Rml.DataModelDirty((ArContext*)model.Context, m, n);
         }
     }
 
@@ -178,7 +193,7 @@ public sealed unsafe partial class UiSystem
         fixed (byte* m = Utf8.ToZeroTerminated(model.ModelName))
         fixed (byte* n = Utf8.ToZeroTerminated(name))
         {
-            return Rml.DataModelIsDirty(Context, m, n);
+            return Rml.DataModelIsDirty((ArContext*)model.Context, m, n);
         }
     }
 
@@ -190,11 +205,11 @@ public sealed unsafe partial class UiSystem
         {
             fixed (byte* m = Utf8.ToZeroTerminated(model.ModelName))
             {
-                Rml.DataModelRemove(_context, m);
+                Rml.DataModelRemove((ArContext*)model.Context, m);
             }
         }
 
-        _models.Remove(model.ModelName);
+        _models.Remove((model.Context, model.ModelName));
         foreach ((ulong id, (UiDataModel of, _)) in _dataNodes)
         {
             if (ReferenceEquals(of, model))

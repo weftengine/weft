@@ -96,7 +96,7 @@ public sealed partial class ScriptSession : IDisposable
     ];
 
     /// <summary>A scene holds a model's or an environment map's path and UID, not its number in this run's library; and a physics body only exists in the run that made it (scripts make them again).</summary>
-    private static void RegisterSceneSupport(World world, VirtualFileSystem files, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, TextureLibrary textures, EffectLibrary effects, TerrainLibrary terrain, NavigationSystem navigation, AssetDatabase assets)
+    private static void RegisterSceneSupport(World world, VirtualFileSystem files, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, TextureLibrary textures, EffectLibrary effects, TerrainLibrary terrain, NavigationSystem navigation, UiSystem ui, AssetDatabase assets)
     {
         world.Files = files;
         world.Assets = assets;
@@ -110,8 +110,16 @@ public sealed partial class ScriptSession : IDisposable
         world.RegisterAssetType("effect", id => effects.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? effects.Load(path) : 0);
         world.RegisterAssetType("terrain", id => terrain.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? terrain.Load(path) : 0);
         world.RegisterAssetType("navmesh", id => navigation.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? navigation.Load(path) : 0);
+        world.RegisterAssetType("uidocument", id => ui.PanelPathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? ui.LoadPanel(path) : 0);
         world.IgnoreInScenes("Body");
     }
+
+    /// <summary>The interface's panels in the world: the physics of the world is in the way of the pointer. The interface owns them.</summary>
+    private static void InstallPanels(World world, UiSystem ui, PhysicsWorld physics) =>
+        _ = new UiPanels(world, ui)
+        {
+            Blocked = (from, direction, distance, panel) => distance > 0f && physics.Raycast(from, direction, distance, ignore: panel).Hit,
+        };
 
     private readonly List<World> _editingWorlds = [];
     private bool _disposed;
@@ -130,7 +138,7 @@ public sealed partial class ScriptSession : IDisposable
         var editing = new World();
         try
         {
-            RegisterSceneSupport(editing, World.Files!, Models, Materials, Environments, Textures, Effects, Terrain, Navigation, World.Assets!);
+            RegisterSceneSupport(editing, World.Files!, Models, Materials, Environments, Textures, Effects, Terrain, Navigation, Ui, World.Assets!);
             Assets.RegisterPhysicsMaterialType(editing);
             editing.Prefabs = World.Prefabs;
         }
@@ -809,9 +817,10 @@ public sealed partial class ScriptSession : IDisposable
             TerrainLibrary terrain = parts.Terrain = InstallTerrain(vm, world, nothing, nothingContent);
             ParticleSystem particles = parts.Particles = InstallParticles(world, effects);
             parts.Ui = InstallUi(vm, nothing, nothingContent);
-            RegisterSceneSupport(world, nothing, models, materials, environments, textures, effects, terrain, navigation, nothingContent.Assets);
+            RegisterSceneSupport(world, nothing, models, materials, environments, textures, effects, terrain, navigation, parts.Ui, nothingContent.Assets);
             AssetLibrary assets = parts.Assets = InstallAssets(vm, nothingContent);
             InstallPhysicsAssets(world, physics, navigation, models, assets, animation);
+            InstallPanels(world, parts.Ui, physics);
             parts.Localization = InstallLocalization(vm, new StringTables());
             parts.Saves = InstallSaves(vm, nothing, world);
             parts.Settings = InstallSettings(vm, new SettingsStore(), input, audio, new EngineSettingDefaults()); // a single script keeps no settings between runs
@@ -1012,9 +1021,10 @@ public sealed partial class ScriptSession : IDisposable
             TerrainLibrary terrain = parts.Terrain = InstallTerrain(vm, world, files, content);
             ParticleSystem particles = parts.Particles = InstallParticles(world, effects);
             parts.Ui = InstallUi(vm, files, content);
-            RegisterSceneSupport(world, files, models, materials, environments, textures, effects, terrain, navigation, content.Assets);
+            RegisterSceneSupport(world, files, models, materials, environments, textures, effects, terrain, navigation, parts.Ui, content.Assets);
             AssetLibrary assets = parts.Assets = InstallAssets(vm, content, packages);
             InstallPhysicsAssets(world, physics, navigation, models, assets, animation);
+            InstallPanels(world, parts.Ui, physics);
             parts.Localization = InstallLocalization(vm, StringTables.Load(files, packages));
             parts.Saves = InstallSaves(vm, files, world, [.. packages.LoadOrder.Select(p => p.Id)]);
 

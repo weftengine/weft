@@ -1706,6 +1706,34 @@ public sealed class EditorProject : IDisposable
         return Create("Create " + name, name, parent, at, e => World.Set(e, new Weft.Rendering.ParticleEmitter { Effect = id }));
     }
 
+    /// <summary>The first UI document (<c>.rml</c> file) selected in the Assets panel, or null: what Create, UI panel shows.</summary>
+    public string? SelectedUiDocument => _browser?.Selected.FirstOrDefault(static path => AssetFormats.Rml.Matches(path));
+
+    /// <summary>
+    /// An entity with a <see cref="Weft.UI.UiPanel"/> at <paramref name="at"/>, selected, as one step. With <paramref name="documentPath"/> (an <c>.rml</c> file as a virtual path) it shows that document and is
+    /// named after the file; without, or when there is no such file, it shows none yet (pick one in the Inspector).
+    /// </summary>
+    public Entity CreateUiPanel(string? documentPath = null, Entity parent = default, Double3 at = default)
+    {
+        uint id = 0;
+        string name = "UI panel";
+        if (documentPath is not null && AssetFormats.Rml.Matches(documentPath) && Session.Files is { } files && files.FileExists(Session.World.Assets?.ResolvePath(documentPath) ?? documentPath))
+        {
+            id = Session.Ui.LoadPanel(documentPath);
+            name = VfsPath.FileName(documentPath) is { } file ? Path.GetFileNameWithoutExtension(file) : name;
+        }
+
+        return Create("Create " + name, name, parent, at, e => World.Set(e, new Weft.UI.UiPanel
+        {
+            Document = id,
+            Width = 512,
+            Height = 256,
+            PixelsPerMeter = 256f,
+            Interactive = true,
+            Reach = 3f,
+        }));
+    }
+
     /// <summary>
     /// Makes a terrain next to the open scene (in <c>res://</c> when the scene has no file yet): a <c>.wter</c> document and its flat heightmap, under a name no file has yet (<c>Terrain.wter</c>, <c>Terrain 2.wter</c>),
     /// then an entity (<c>Ground</c>, <c>Ground 2</c>: not named like the component) with a <see cref="Weft.Rendering.Terrain"/> that uses it, selected. The two files are written at once (not an undo step: files are not); the entity is one.

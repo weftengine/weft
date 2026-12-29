@@ -170,6 +170,12 @@ public sealed unsafe class InputDevices : IDisposable
     /// <summary>Asked when a mouse button goes down or the mouse moves: true while the pointer is over something else (a panel).</summary>
     public Func<bool>? MouseCaptured { get; set; }
 
+    /// <summary>
+    /// Asked when a mouse button goes down or the wheel turns, besides <see cref="MouseCaptured"/>: true while the pointer is on something that takes clicks and leaves the mouse's movement to the game
+    /// (a panel in the world).
+    /// </summary>
+    public Func<bool>? MouseButtonsCaptured { get; set; }
+
     /// <summary>Asked when a gamepad or joystick button, hat or axis moves: true while something else (a modal menu) handles controllers.</summary>
     public Func<bool>? GamepadCaptured { get; set; }
 
@@ -178,6 +184,8 @@ public sealed unsafe class InputDevices : IDisposable
     private bool IsKeyboardCaptured => !ListeningActive && (KeyboardCaptured?.Invoke() ?? false);
 
     private bool IsMouseCaptured => !ListeningActive && (MouseCaptured?.Invoke() ?? false);
+
+    private bool AreMouseButtonsCaptured => !ListeningActive && ((MouseCaptured?.Invoke() ?? false) || (MouseButtonsCaptured?.Invoke() ?? false));
 
     private bool IsGamepadCaptured => !ListeningActive && (GamepadCaptured?.Invoke() ?? false);
 
@@ -265,7 +273,7 @@ public sealed unsafe class InputDevices : IDisposable
             case EventType.KeyUp:
                 OnKeyUp(e.Key.Scancode, now);
                 break;
-            case EventType.MouseButtonDown when !IsMouseCaptured:
+            case EventType.MouseButtonDown when !AreMouseButtonsCaptured:
                 if (MouseName(e.Button.Button) is { } down)
                 {
                     _buttons.Add(e.Button.Button);
@@ -284,7 +292,7 @@ public sealed unsafe class InputDevices : IDisposable
                 _router.Axis("Mouse X", e.Motion.Xrel, now);
                 _router.Axis("Mouse Y", e.Motion.Yrel, now);
                 break;
-            case EventType.MouseWheel when !IsMouseCaptured:
+            case EventType.MouseWheel when !AreMouseButtonsCaptured:
                 string wheel = e.Wheel.IntegerY > 0 ? "Mouse Wheel Up" : "Mouse Wheel Down";
                 for (int step = Math.Abs(e.Wheel.IntegerY); step > 0; step--) // whole steps: a touchpad or a fine wheel sends many events for one, and a fast turn has several in one event
                 {

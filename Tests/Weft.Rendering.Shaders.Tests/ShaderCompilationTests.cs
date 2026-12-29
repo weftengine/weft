@@ -41,6 +41,7 @@ public class ShaderCompilationTests
     [InlineData("sky.slang", new[] { "skyVs", "skyFs" })]
     [InlineData("fog_background.slang", new[] { "fogVs", "fogFs" })]
     [InlineData("debug_draw.slang", new[] { "lineVs", "triangleVs", "boundsVs", "debugFs" })]
+    [InlineData("panels.slang", new[] { "panelVs", "panelFs" }, "fog.slang")]
     [InlineData("view_modes.slang", new[] { "wireVs", "overdrawVs", "viewFs" })]
     [InlineData("tlas_instances.slang", new[] { "buildTlasInstances" })]
     [InlineData("rt_trace.slang", new[] { "traceRays" })]

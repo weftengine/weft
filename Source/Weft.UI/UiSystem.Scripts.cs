@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Weft.Content.FileSystem;
 using Weft.Core.Logging;
+using Weft.Ecs;
 using Weft.Interop;
 using Weft.Native.RmlUi;
 using Weft.Reflection;
@@ -18,6 +19,7 @@ public sealed unsafe partial class UiSystem
 {
     private readonly Dictionary<ulong, ScriptEnvironment> _documentScripts = [];
     private bool _warnedNoScripts;
+    private bool _scriptsOff;
 
     /// <summary>The scripting layer that runs the code in documents. Without it a <c>&lt;script&gt;</c> or an <c>onclick</c> is ignored, with a warning.</summary>
     public IScriptEnvironments? ScriptEnvironments { get; set; }
@@ -33,6 +35,11 @@ public sealed unsafe partial class UiSystem
     private ScriptEnvironment? EnvironmentOf(ulong documentId, ulong documentHandle, uint writer, out ScriptEnvironment? own)
     {
         own = null;
+        if (_scriptsOff)
+        {
+            return null; // a panel shown by an editor: no game is running
+        }
+
         if (ScriptEnvironments is not { } environments)
         {
             if (!_warnedNoScripts)
@@ -63,6 +70,11 @@ public sealed unsafe partial class UiSystem
         }
 
         environment.SetGlobal("document", Value.Object(new UiElement(this, Rml.ElementDocument(documentHandle))));
+        if (PanelEntityOf(documentHandle) is { IsNull: false } panelEntity)
+        {
+            environment.SetGlobal("entity", Value.Entity(panelEntity));
+        }
+
         if (isLoader)
         {
             _documentScripts[documentId] = environment;

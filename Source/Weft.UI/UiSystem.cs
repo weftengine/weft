@@ -269,6 +269,9 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
     internal ArContext* Context => !_disposed ? _context : throw new ObjectDisposedException(nameof(UiSystem));
 
+    /// <summary>Where the pointer was last, in the screen's pixels.</summary>
+    internal (int X, int Y) MousePosition => (_lastMouseX, _lastMouseY);
+
     /// <summary>The seconds the UI has run: the sum of the <see cref="Update"/> steps, what its animations and transitions go by.</summary>
     public double Time => _time;
 
@@ -312,6 +315,8 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         {
             _updating = false;
         }
+
+        Panels?.Update(); // outside: it loads documents, which may not happen while the UI is at work
 
         if (++_framesSincePrune >= 120)
         {
@@ -552,20 +557,35 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
             _lastInputWasMouse = true;
         }
 
-        return Rml.ContextMouseMove(Context, x, y, modifiers);
+        bool passed = Rml.ContextMouseMove(Context, x, y, modifiers);
+        Panels?.PointerMoved(modifiers);
+        return passed;
     }
 
     /// <summary>A button went down or up: 0 left, 1 right, 2 middle. False when the UI used it.</summary>
     public bool MouseButton(int button, bool down, int modifiers = 0)
     {
         _lastInputWasMouse = true;
-        return Rml.ContextMouseButton(Context, button, down, modifiers);
+        bool passed = Rml.ContextMouseButton(Context, button, down, modifiers);
+        if (Panels is { } panels && !_disposed)
+        {
+            // The screen's interface is in front: a panel in the world gets what it did not take. A release always reaches the panel that had the press.
+            passed &= panels.Button(button, down, modifiers, blocked: down && WantsMouse);
+        }
+
+        return passed;
     }
 
     public bool MouseWheel(float x, float y, int modifiers = 0)
     {
         _lastInputWasMouse = true;
-        return Rml.ContextMouseWheel(Context, x, y, modifiers);
+        bool passed = Rml.ContextMouseWheel(Context, x, y, modifiers);
+        if (Panels is { } panels && !_disposed && !WantsMouse)
+        {
+            passed &= panels.Wheel(x, y, modifiers);
+        }
+
+        return passed;
     }
 
     public bool MouseLeave() => Rml.ContextMouseLeave(Context);
@@ -957,6 +977,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
             return;
         }
 
+        Panels?.Dispose();
         CloseModels();
         _disposed = true;
         _hadModal = false;

@@ -234,7 +234,7 @@ public static class AssetFormats
     public static readonly AssetFormat Otf = Register(new(".otf", AssetFormKind.Plain, "OpenType font"));
 
     /// <summary>A RmlUi document.</summary>
-    public static readonly AssetFormat Rml = Register(new(".rml", AssetFormKind.Plain, "UI document"));
+    public static readonly AssetFormat Rml = Register(new(".rml", AssetFormKind.Plain, "UI document", AssetType: "uidocument"));
 
     /// <summary>A RmlUi style sheet.</summary>
     public static readonly AssetFormat Rcss = Register(new(".rcss", AssetFormKind.Plain, "UI style sheet"));
