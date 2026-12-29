@@ -7,8 +7,8 @@ using Weft.Native.Exr;
 namespace Weft.Content.Environments;
 
 /// <summary>
-/// Reads OpenEXR pictures (<c>.exr</c>) with TinyEXR: scanlines or tiles, half floats, floats or whole numbers, without compression or with RLE, ZIP, PIZ, PXR24 or B44. Of a file with several parts or layers, the
-/// first that has a red, a green and a blue is read; a file with luminance only (<c>Y</c>) is grey. Not read: DWAA, DWAB, HTJ2K and Zstandard compression, deep pixels, and colours with fewer samples than the picture has pixels.
+/// Reads OpenEXR pictures (<c>.exr</c>) with the OpenEXR library: scanlines or tiles, half floats, floats or whole numbers, in every compression of OpenEXR 3.5. Of a file with several parts or layers, the
+/// first that has a red, a green and a blue is read; a file with luminance only (<c>Y</c>) is grey. Not read: deep pixels, and colours with fewer samples than the picture has pixels.
 /// </summary>
 /// <remarks>The file is untrusted: the size of the part is checked against the limits of <see cref="RadianceHdr"/> before its pixels are allocated.</remarks>
 public static unsafe class OpenExr
@@ -32,9 +32,7 @@ public static unsafe class OpenExr
             ExFile* file = Exr.Open(start, (nuint)bytes.Length, &error);
             if (file == null)
             {
-                throw HasNewCompression(bytes)
-                    ? Unreadable(name, "a method this does not know, such as Zstandard")
-                    : Wrong(name, $"is not an OpenEXR picture this reads: {Text(error)}");
+                throw Wrong(name, $"is not an OpenEXR picture this reads: {Text(error)}");
             }
 
             try
@@ -53,11 +51,6 @@ public static unsafe class OpenExr
         (int index, int red, int green, int blue) = Choose(name, file);
         ExPart part;
         Exr.Part(file, index, &part);
-        if (part.Compression > ExCompression.B44a)
-        {
-            throw Unreadable(name, part.Compression.ToString().ToUpperInvariant());
-        }
-
         foreach (int channel in (ReadOnlySpan<int>)[red, green, blue])
         {
             ExChannel info;
@@ -92,14 +85,6 @@ public static unsafe class OpenExr
 
         ToEngineColours(name, part, pixels);
         return new HdrImage(display.Width, display.Height, Place(name, pixels, data, display));
-    }
-
-    // Whether the header names a compression that came after those of ExCompression: TinyEXR says only that such a file is damaged.
-    private static bool HasNewCompression(ReadOnlySpan<byte> bytes)
-    {
-        ReadOnlySpan<byte> attribute = "compression\0compression\0\u0001\0\0\0"u8;
-        int at = IsExr(bytes) ? bytes.IndexOf(attribute) : -1;
-        return at >= 0 && at + attribute.Length < bytes.Length && bytes[at + attribute.Length] > (byte)ExCompression.Htj2k32;
     }
 
     // The part and the three channels to read. "R", "G" and "B" of the file itself come before those of a layer ("sky.R"), and both before grey.
@@ -280,8 +265,6 @@ public static unsafe class OpenExr
         matrix = Matrix4x4.CreateScale(amount) * matrix;
         return true;
     }
-
-    private static ContentException Unreadable(string name, string compression) => Wrong(name, $"is compressed with {compression}, which is not read; save it again with ZIP or PIZ");
 
     private static string Text(int error) => Marshal.PtrToStringUTF8((nint)Exr.ErrorText(error)) ?? "unknown error";
 

@@ -7,7 +7,7 @@ using ExrApi = Weft.Native.Exr.Exr;
 
 namespace Weft.Native.Tests;
 
-/// <summary>Reads a picture of two pixels that is written here, and something that is no picture, with our API over TinyEXR.</summary>
+/// <summary>Reads a picture of two pixels that is written here, and something that is no picture, with our API over the OpenEXR library.</summary>
 public unsafe class ExrSmokeTests
 {
     // An OpenEXR file of 2x1 pixels, no compression: B is a half float, G a whole number, R a float.

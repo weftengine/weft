@@ -66,7 +66,7 @@ Provide an equirectangular image (2:1 aspect, `+Y` up, center column `-Z`, `+X` 
 | Format | Read | Refused |
 | --- | --- | --- |
 | Radiance **`.hdr`** | `32-bit_rle_rgbe`; `EXPOSURE` and `COLORCORR` lines are ignored | XYZE colors, the old run-length encoding |
-| OpenEXR **`.exr`** | 16 and 32-bit floats, scanlines or tiles; no compression, RLE, ZIP, PIZ, PXR24, B44 | DWAA, DWAB, HTJ2K and Zstandard compression, deep pixels, luminance/chroma, over 1 GiB with all channels |
+| OpenEXR **`.exr`** | 16 and 32-bit floats, scanlines or tiles; every compression (ZIP, PIZ, DWAA, DWAB, B44, HTJ2K, Zstandard and the others) | deep pixels, luminance/chroma, over 1 GiB with all channels |
 
 An `.exr` can hold several pictures. The engine reads the channels `R`, `G` and `B`, else those of the first layer that has all three (`sky.R`, `sky.G`, `sky.B`), else `Y` as gray. Colors of other primaries (ACES, for example) are converted when the file names them (`chromaticities`). `.exr` files are environment maps only, not textures of materials.
 

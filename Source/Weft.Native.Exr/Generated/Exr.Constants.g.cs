@@ -4,5 +4,5 @@ namespace Weft.Native.Exr;
 
 public static partial class Exr
 {
-    public const int ErrorTooLarge = -7;
+    public const int ErrorTooLarge = -1;
 }

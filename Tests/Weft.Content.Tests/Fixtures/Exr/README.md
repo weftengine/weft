@@ -6,8 +6,7 @@ Unless its name says otherwise, a picture is 64 x 32 half floats with ZIP compre
 
 | File | What it has |
 | --- | --- |
-| `none`, `rle`, `zips`, `zip`, `piz`, `pxr24`, `b44`, `b44a` | that compression |
-| `dwaa`, `dwab`, `htj2k32`, `htj2k256`, `zstd` | a compression that is refused |
+| `none`, `rle`, `zips`, `zip`, `piz`, `pxr24`, `b44`, `b44a`, `dwaa`, `dwab`, `htj2k32`, `htj2k256`, `lj2k`, `zstd` | that compression |
 | `float`, `uint` | 32-bit floats; whole numbers (the values cut to those) |
 | `tiled-mipmap` | tiles of 16 x 16 and smaller levels |
 | `rows-from-below` | the last rows first in the file |

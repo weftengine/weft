@@ -275,15 +275,22 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
   exports the constants on Windows, which CMake leaves out.
 - Bound by: `Tools/Weft.Build/Bindings/Configs/ufbx.json` into `Source/Weft.Native.Ufbx`.
 
-## tinyexr
+## openexr
 
-- Upstream: https://github.com/syoyo/tinyexr
-- Version: 3.5.0 (`v3.5.0`, b9502408878645e830583a87380bd2a3851438f6, 2026-12-09)
-- License: BSD-3-Clause (`tinyexr/LICENSE`); `tinyexr/NOTICE` names the parts under Apache-2.0 and in the public domain
-- Vendored: what the reader needs of `include/`, `src/` and `deps/math/`, unchanged. Not the writer's API, HTJ2K, GPU decoding, or Zstandard, whose blocks are not those of OpenEXR 3.5.
-- Built: `./build.sh native` (`Native/exr/`) as the shared library `exr`, behind our C API (`weft_exr.h`). Compiled from a copy in the build directory with `Native/exr/patches/` applied: two for Microsoft's compiler, one for a write
-  past the end of a buffer on damaged ZIP data. See `Native/README.md`.
+- Upstream: https://github.com/AcademySoftwareFoundation/openexr
+- Version: 3.5.5 (`v3.5.5`, 2026-11-23)
+- License: BSD-3-Clause (`openexr/LICENSE.md`; `openexr/PATENTS` for the DWA compression). `openexr/external/deflate` is libdeflate 1.26 (MIT, `COPYING`), `openexr/external/OpenJPH` is OpenJPH 0.33.0 (BSD-2-Clause, `LICENSE`).
+- Vendored: the C core (`src/lib/OpenEXRCore`), its three configuration templates (`cmake/`), and the libdeflate and OpenJPH sources that the release carries, unchanged. Not the C++ library, and not the zstd it carries (ours is used).
+- Built: `./build.sh native` (`Native/exr/`) as the shared library `exr`, behind our C API (`weft_exr.h`), with our `zstd` library next to it. OpenJPH without its code for single instruction sets.
 - Bound by: `Tools/Weft.Build/Bindings/Configs/exr.json` into `Source/Weft.Native.Exr`.
+
+## imath
+
+- Upstream: https://github.com/AcademySoftwareFoundation/Imath
+- Version: 3.2.3 (`v3.2.3`)
+- License: BSD-3-Clause (`imath/LICENSE.md`)
+- Vendored: the headers that OpenEXRCore includes (`half.h`, `ImathExport.h`, `ImathNamespace.h`, `ImathPlatform.h`) and the configuration template, unchanged.
+- Built: with `exr`.
 
 ## stb_image
 

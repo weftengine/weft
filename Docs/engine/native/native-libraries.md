@@ -114,7 +114,7 @@ Ufbx.FreeScene(scene);
 - **Memory lifetime:** The scene copies what it needs; the input can be freed after `LoadMemory`. Everything in the scene lives until `Ufbx.FreeScene`, a baked animation until `Ufbx.FreeBakedAnim`.
 - **Options:** Structs start at zero, and zero is the default of every field.
 
-## TinyEXR (`Weft.Native.Exr`)
+## OpenEXR (`Weft.Native.Exr`)
 
 Reads OpenEXR files through our C API, `Native/exr/weft_exr.h` (class `Exr`, `ex_` prefix stripped). `Weft.Content.Environments.OpenExr` is the C# reader over it.
 
@@ -128,8 +128,9 @@ Exr.Close(file);
 ```
 
 - **Memory lifetime:** The file reads from the caller's bytes until `Exr.Close`.
-- **Limits:** `Exr.Open` reads headers only. Look at `ExPart.Data` before `Exr.Read`, which allocates room for every channel of the part, 1 GiB at most.
-- **Damaged files:** TinyEXR's fast inflate loop could write past its output; the check is a patch in `Native/exr/patches/`. The other patches are for Microsoft's compiler.
+- **What is under it:** OpenEXR's C core (not its C++ library), which reads every compression of the format. Zstandard is the engine's `zstd` library, which sits next to `exr`.
+- **Limits:** `Exr.Open` reads headers only. Look at `ExPart.Data` before `Exr.Read`, which holds one block of the file at a time and reads no part with more than 1 GiB of samples.
+- **Damaged files:** A block that cannot be read fails with a code; nothing is searched for in a file whose table of blocks is broken. OpenJPH prints nothing (`weft_exr_quiet.cpp`) and its asserts are compiled out.
 
 ## stb_image (`Weft.Native.Stb`)
 

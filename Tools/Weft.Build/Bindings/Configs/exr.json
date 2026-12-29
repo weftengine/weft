@@ -9,7 +9,7 @@
     "windows": ["exr.dll"],
     "macos": ["libexr.dylib"]
   },
-  // Our own C API over TinyEXR (Native/exr/weft_exr.h): the pixels of an OpenEXR file.
+  // Our own C API over OpenEXR's C core (Native/exr/weft_exr.h): the pixels of an OpenEXR file.
   "includeDirs": ["Native/exr"],
   "includes": ["weft_exr.h"],
   "ownDirs": ["Native/exr"],

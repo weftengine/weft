@@ -242,10 +242,11 @@ glTF files are read by cgltf (`ThirdParty/cgltf/LICENSE.txt`: MIT, "Copyright (c
 
 FBX and OBJ files are read by ufbx (`ThirdParty/ufbx/LICENSE.txt`: MIT, "Copyright (c) 2020 Samuli Raivio", or public domain). A game that ships it includes the notice.
 
-## TinyEXR
+## OpenEXR, Imath, libdeflate and OpenJPH
 
-OpenEXR files are read by TinyEXR (`ThirdParty/tinyexr/LICENSE`: BSD-3-Clause, "Copyright (C) 2014 - Present, Syoyo Fujita and many contributors"). Parts of it come from fpnge (Apache-2.0, "Copyright 2021 Google LLC"), fpng
-(public domain) and the LLVM project (Apache-2.0 with LLVM exceptions): `ThirdParty/tinyexr/NOTICE`. A game that ships the `exr` library includes both files.
+OpenEXR files are read by the core of OpenEXR (`ThirdParty/openexr/LICENSE.md` and `PATENTS`: BSD-3-Clause, "Copyright (c) Contributors to the OpenEXR Project"), which is built with headers of Imath (`ThirdParty/imath/LICENSE.md`:
+BSD-3-Clause), with libdeflate (`ThirdParty/openexr/external/deflate/COPYING`: MIT, "Copyright 2016 Eric Biggers, Copyright 2024 Google LLC") and with OpenJPH (`ThirdParty/openexr/external/OpenJPH/LICENSE`: BSD-2-Clause,
+"Copyright (c) 2019, Aous Naman, Kakadu Software Pty Ltd and The University of New South Wales"). A game that ships the `exr` library includes these files.
 
 ## libktx and Basis Universal
 

@@ -7,7 +7,7 @@ using Weft.Interop;
 
 namespace Weft.Native.Exr;
 
-/// <summary>How the pixels of a part are compressed; the numbers are the file format's. A file with a higher one (13 is Zstandard) does not open.</summary>
+/// <summary>How the pixels of a part are compressed; the numbers are the file format's. A file with a higher one does not open.</summary>
 public enum ExCompression : uint
 {
     None = 0,
@@ -22,6 +22,8 @@ public enum ExCompression : uint
     Dwab = 9,
     Htj2k256 = 10,
     Htj2k32 = 11,
+    Lj2k = 12,
+    Zstd = 13,
 }
 
 [StructLayout(LayoutKind.Sequential)]

@@ -56,6 +56,12 @@ public class OpenExrTests
     [InlineData("layers")]
     [InlineData("parts")]
     [InlineData("no-colours")]
+    [InlineData("htj2k32")]
+    [InlineData("htj2k256")]
+    [InlineData("zstd")]
+    [InlineData("dwaa", 0.05f)]
+    [InlineData("dwab", 0.05f)]
+    [InlineData("lj2k", 0.05f)]
     [InlineData("b44", 0.05f)]
     [InlineData("b44a", 0.05f)]
     public void ThePictureIsWhatWasWritten(string name, float tolerance = 0f) => AssertPicture(Picture(name), tolerance);
@@ -115,11 +121,6 @@ public class OpenExrTests
     }
 
     [Theory]
-    [InlineData("dwaa", "DWAA")]
-    [InlineData("dwab", "DWAB")]
-    [InlineData("htj2k32", "HTJ2K32")]
-    [InlineData("htj2k256", "HTJ2K256")]
-    [InlineData("zstd", "Zstandard")]
     [InlineData("deep", "deep pixels")]
     [InlineData("vectors", "no red, green and blue")]
     public void WhatIsNotReadIsNamed(string name, string what)
@@ -181,6 +182,10 @@ public class OpenExrTests
     [InlineData("piz")]
     [InlineData("pxr24")]
     [InlineData("b44")]
+    [InlineData("dwaa")]
+    [InlineData("dwab")]
+    [InlineData("htj2k32")]
+    [InlineData("zstd")]
     [InlineData("tiled-mipmap")]
     [InlineData("parts")]
     [InlineData("deep")]
