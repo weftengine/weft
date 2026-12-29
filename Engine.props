@@ -14,6 +14,6 @@
     <WeftVersionCodename></WeftVersionCodename>
     <WeftCopyrightYear>2026</WeftCopyrightYear>
     <!-- The level of the mod API: a package's apiVersion is checked against it. Raise it when a change breaks the mods written for the level before. -->
-    <WeftApiVersion>1</WeftApiVersion>
+    <WeftApiVersion>2</WeftApiVersion>
   </PropertyGroup>
 </Project>

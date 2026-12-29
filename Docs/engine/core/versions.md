@@ -10,7 +10,7 @@ The version of the engine is written once, in `Engine.props` at the root of the 
   <WeftVersionStatus>alpha</WeftVersionStatus>
   <WeftVersionCodename></WeftVersionCodename>
   <WeftCopyrightYear>2026</WeftCopyrightYear>
-  <WeftApiVersion>1</WeftApiVersion>
+  <WeftApiVersion>2</WeftApiVersion>
 </PropertyGroup>
 ```
 

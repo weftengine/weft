@@ -16,7 +16,7 @@ In the editor, use **File > New package...** to scaffold a package and load it l
 
 ```xml
 <Mod id="bigger_crates" name="Bigger Crates" version="1.2.0" author="Ada" description="Crates, but bigger."
-     apiVersion="1" gameVersion="&gt;=1.0 &lt;3">
+     apiVersion="2" gameVersion="&gt;=1.0 &lt;3">
   <Dependency id="base_game" version="^1.0"/>
   <Script path="main.luau"/>
   <Content path="data"/>
@@ -28,7 +28,7 @@ In the editor, use **File > New package...** to scaffold a package and load it l
 | --- | --- |
 | `id` | Lowercase `[a-z0-9_]`, max 64 chars; **must match folder or `.zip` name**. Reserved: `engine`, `self`, `res`, `user`, `mod`. |
 | `version` | `major.minor.patch` (missing parts default to `0`; leading `v` and `-suffix` ignored). |
-| `apiVersion` | Required engine package API version (default `1`). Higher than the engine's refuses to load. |
+| `apiVersion` | Required engine package API version (default `1`). Higher than the engine's refuses to load. Level 2 (engine 0.6) is the first with UI pages in HTML and CSS: a package that has any needs it. |
 | `gameVersion` | Allowed game version range (default `*`), checked against `game.wgam` `version`. |
 | `<Dependency id version/>` | Required package ID and version range (default `*`). |
 | `<Script path/>` | Relative `.luau` file executed on load, in listed order. |
