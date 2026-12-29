@@ -68,18 +68,26 @@ float3 rtReflectionRadiance(FrameData* frame, uint2 pixel, float3 position, floa
     float3 direction = rtReflectionDirection(frame, pixel, N, V, alpha, faceNormal);
     float3 origin = rtShadowOrigin(position, faceNormal, viewDepth);
     RtHit hit = traceClosest(frame->tlas, origin, direction, 0.0, RT_REFLECT_RAY_END, RT_VISIBLE_MASK, (uint64_t)frame->instances);
+    float travelled = length(position);
     if (!hit.hit)
-        return rtSky(frame, direction);
+    {
+        float3 sky = rtSky(frame, direction);
+        if (!hasFog(frame))
+            return sky;
+
+        FogResult fog = fogBetween(frame, origin, direction, FOG_FAR, false, travelled);
+        return sky * fog.transmittance + fog.light;
+    }
 
     // The ray's cone (the footprint of a pixel on what it hits, as the path tracer measures it) sets the level of the textures read.
     float spread = 2.0 * frame->screen.w / abs(frame->projScale.y);
-    RtSurface h = rtLoadHit(frame, hit, direction, spread * (length(position) + hit.t));
+    RtSurface h = rtLoadHit(frame, hit, direction, spread * (travelled + hit.t));
     RtShading s = rtShade(frame, h);
     float3 radiance = rtShadeReflected(frame, pixel, h, s, -direction);
     if (hasFog(frame))
     {
         // The air between the surface and what it reflects (the forward pass adds the air between the surface and the camera).
-        FogResult fog = fogBetween(frame, origin, direction, hit.t, true);
+        FogResult fog = fogBetween(frame, origin, direction, hit.t, true, travelled);
         radiance = radiance * fog.transmittance + fog.light;
     }
 

@@ -11,25 +11,24 @@ struct FogResult
     float3 light;             // what the air adds, in cd/m2 (before the exposure)
 };
 
-// The integral of the relative density from the height the air thins out above (0) to a height h: h itself below, (1 - e^(-kh)) / k above.
-float fogHeightIntegral(float h, float k)
-{
-    return h <= 0.0 || k * h < 1e-4 ? h : (1.0 - exp(-k * h)) / k;
-}
-
 // The relative density at a height.
 float fogDensityAt(float h, float k)
 {
     return h <= 0.0 ? 1.0 : exp(-k * h);
 }
 
-// The mean relative density along a way that starts at height h and ends dy higher. A way that is nearly level takes the density at its middle: the difference of two nearly equal integrals has no digits left.
+// The mean relative density along a way that starts at height h and ends dy higher: 1 for the part of it below 0, and the integral of e^(-kh) for the part above, from the density at the lower end of that part. (The
+// difference of the integrals from 0 to the two ends has no digits left high above the fog.) A way that is nearly level takes the density at its middle.
 float fogMeanDensity(float h, float dy, float k)
 {
     if (abs(k * dy) < 1e-2)
         return fogDensityAt(h + 0.5 * dy, k);
 
-    return (fogHeightIntegral(h + dy, k) - fogHeightIntegral(h, k)) / dy;
+    float low = min(h, h + dy);
+    float high = max(h, h + dy);
+    float below = min(high, 0.0) - min(low, 0.0);
+    float above = max(high, 0.0) - max(low, 0.0);
+    return (below + fogDensityAt(low, k) * (1.0 - exp(-k * above)) / k) / (high - low);
 }
 
 // Henyey and Greenstein's phase function: 1 / (4 pi) for g = 0, and more toward the light for a g nearer 1.
@@ -49,10 +48,10 @@ float3 fogAmbient(FrameData* frame)
 }
 
 // The fog and (with `haze`) the haze between a point `from` (relative to the camera) and what is `distance` metres from it in the unit `direction`. What has no distance (the sky) is asked for with FOG_FAR and without the
-// haze: the sky's own light has crossed the air already.
+// haze: the sky's own light has crossed the air already. `travelled` is how far the light goes from `from` to the camera (0 when `from` is the camera): the fog begins at a distance from the camera, also in a mirror.
 static const float FOG_FAR = 1.0e7;
 
-FogResult fogBetween(FrameData* frame, float3 from, float3 direction, float distance, bool haze)
+FogResult fogBetween(FrameData* frame, float3 from, float3 direction, float distance, bool haze, float travelled = 0.0)
 {
     float3 depth = float3(0.0, 0.0, 0.0);
     float3 source = float3(0.0, 0.0, 0.0);
@@ -61,7 +60,7 @@ FogResult fogBetween(FrameData* frame, float3 from, float3 direction, float dist
     float cosine = dot(direction, frame->sunDirection.xyz);
     if (frame->fog0.x > 0.0)
     {
-        float skipped = min(frame->fog0.w, distance);
+        float skipped = clamp(frame->fog0.w - travelled, 0.0, distance);
         float length_ = distance - skipped;
         float begin = frame->fog0.z + from.y + direction.y * skipped;
         float thickness = frame->fog0.x * length_ * fogMeanDensity(begin, direction.y * length_, frame->fog0.y);

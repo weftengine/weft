@@ -788,8 +788,9 @@ public sealed unsafe partial class SceneRenderer : IDisposable
 
         if (exposure.Auto)
         {
-            // The sky, the fog in front of it, and the path tracer, which has no depth, are measured too.
-            AddExposurePasses(graph, settings, exposure, frameAddress, taa.Post, pathTracing ? default : depth, width, height, hasSky || pathTracing || fog.Density.X > 0f, exposureState, histogram);
+            // The sky (with the fog in front of it) and the path tracer, which has no depth, are measured too. Not the flat background, also not through a fog: it is a display-referred colour, whose
+            // luminance would follow the exposure it is measured for.
+            AddExposurePasses(graph, settings, exposure, frameAddress, taa.Post, pathTracing ? default : depth, width, height, hasSky || pathTracing, exposureState, histogram);
         }
 
         ImageHandle bloom = AddBloom(graph, settings, taa.Post, width, height);

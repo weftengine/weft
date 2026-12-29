@@ -183,6 +183,43 @@ public class RayTracedReflectionTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     [Fact]
+    public void AFogIsAsThickInAMirrorAsOnTheSameWayWithoutOne()
+    {
+        RequireRayQuery();
+        using var rig = new Rig(Device);
+        var fog = new Fog { Visibility = 40f, StartDistance = 8f, Color = Vector3.One };
+        byte[] Picture(bool mirror, Camera camera, Fog? with)
+        {
+            var model = new TestScene();
+            model.AddBox(new Vector3(0f, 1.5f, 6f), new Vector3(2f, 2f, 2f), Matte(model, new Vector4(0.8f, 0.05f, 0.05f, 1f)));
+            if (mirror)
+            {
+                model.AddWall(new Vector3(0f, 3f, -5f), 6f, 3f, Mirror(model));
+            }
+
+            using RenderScene scene = Lit(rig.Renderer, model);
+            scene.AmbientSky = scene.AmbientGround = new Vector3(0.3f);
+            scene.Fog = with;
+            return rig.Render(scene, camera, Rig.Settings(reflections: mirror));
+        }
+
+        // The camera as the mirror shows it: behind the wall, as far from the box as the light goes.
+        var behind = new Camera { Position = new Double3(0, 1.5, -10) };
+        behind.LookAt(new Double3(0, 1.5, 0));
+        Camera front = MirrorCamera();
+        byte[] reflected = Picture(true, front, fog), direct = Picture(false, behind, fog);
+        Vector3 box = ColorAtPoint(reflected, front, 0, 1.5, -16);
+        Vector3 same = ColorAtPoint(direct, behind, 0, 1.5, 6);
+        Assert.True(Vector3.Distance(box, same) < 8f, $"the box in the mirror {box}, and seen from as far {same}");
+        Assert.True(Vector3.Distance(same, ColorAtPoint(Picture(false, behind, null), behind, 0, 1.5, 6)) > 25f, "the fog shows");
+
+        // Past the box there is only the fog, which hides everything in the end.
+        Vector3 aside = ColorAtPoint(reflected, front, 5, 1.5, -16);
+        Vector3 asideDirect = ColorAtPoint(direct, behind, 5, 1.5, 6);
+        Assert.True(Vector3.Distance(aside, asideDirect) < 8f, $"beside the box in the mirror {aside}, and seen from as far {asideDirect}");
+    }
+
+    [Fact]
     public void ASurfaceRougherThanTheLimitKeepsTheEnvironmentExactlyAndOneJustUnderItIsTraced()
     {
         RequireRayQuery();

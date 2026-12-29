@@ -475,6 +475,26 @@ public unsafe class ExposureTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     [Fact]
+    public void AFlatBackgroundBehindAFogDoesNotFeedBackIntoTheAutoExposure()
+    {
+        // The background is a display-referred colour: through a thin fog too, its luminance would be whatever the exposure makes of it. Only the lit patch and the fog in front of it are measured.
+        var scene = new TestScene();
+        scene.AddGround(2, scene.AddMaterial(new MaterialData { BaseColorFactor = new Vector4(0, 0, 0, 1), EmissiveFactor = new Vector3(2000f), RoughnessFactor = 1f }));
+        using var rig = new Rig(Device);
+        using RenderScene patch = rig.Renderer.CreateScene(scene.ToModel());
+        patch.AmbientSky = patch.AmbientGround = Vector3.Zero;
+        patch.Fog = new Fog { Visibility = 1e6f, AlwaysVisible = 0.5f };
+        var settings = new RenderSettings { Tonemapper = Tonemapper.Gt7, ExposureMode = ExposureMode.Auto, DeltaTime = 0.5f, SkyColor = new Vector3(0.8f) };
+        for (int frame = 0; frame < 6; frame++)
+        {
+            rig.Render(patch, settings);
+            (_, float ev, float average) = rig.Renderer.ReadExposureState();
+            Assert.Equal(ExposureMath.Ev100FromLuminance(2000f), ev, 0.07f);
+            Assert.Equal(2000f, average, 2000f * 0.05f);
+        }
+    }
+
+    [Fact]
     public void ADarkSceneStaysDarkUnderAutoExposureAndTheOldMeterMadeItAMidGray()
     {
         // Moonlit ground, 0.05 cd/m2 over the whole view (0.3 lux on an albedo of 0.5), no light but that.

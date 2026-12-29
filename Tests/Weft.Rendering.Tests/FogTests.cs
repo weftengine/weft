@@ -50,6 +50,22 @@ public class FogMathTests
         Assert.Equal(expected, FogMath.Transmittance(fog, cameraHeight, slope, distance), 3e-3);
     }
 
+    [Theory]
+    [InlineData(1700f, 2f, 0.01f)]
+    [InlineData(1700f, -2f, 0.01f)]
+    [InlineData(400f, -100f, 0.04f)]
+    [InlineData(60f, -61f, 1f)]
+    [InlineData(-5f, 40f, 0.2f)]
+    [InlineData(-5f, -40f, 0.2f)]
+    public void TheMeanDensityHasItsDigitsAlsoHighAboveTheFog(float height, float rise, float falloff)
+    {
+        double low = Math.Min(height, height + (double)rise), high = Math.Max(height, height + (double)rise);
+        double below = Math.Min(high, 0) - Math.Min(low, 0);
+        double above = (Math.Exp(-falloff * Math.Max(low, 0)) - Math.Exp(-falloff * Math.Max(high, 0))) / falloff;
+        double expected = (below + above) / (high - low);
+        Assert.Equal(1.0, FogMath.MeanDensity(height, rise, falloff) / expected, 1e-3);
+    }
+
     [Fact]
     public void WhatIsAlwaysVisibleStaysHoweverFarItIs()
     {
@@ -143,7 +159,7 @@ public class FogTests(GpuFixture gpu) : GpuTest(gpu)
         for (int i = 0; i < 256; i++)
         {
             float rise = i % 4 == 0 ? (float)(random.NextDouble() - 0.5) : (float)(random.NextDouble() - 0.5) * 800f;
-            cases.Add(new Vector4((float)(random.NextDouble() - 0.3) * 300f, rise, i % 9 == 0 ? 0f : 1f / (1f + ((float)random.NextDouble() * 200f)), 0f));
+            cases.Add(new Vector4((float)(random.NextDouble() - 0.3) * (i % 5 == 0 ? 6000f : 300f), rise, i % 9 == 0 ? 0f : 1f / (1f + ((float)random.NextDouble() * 200f)), 0f));
             cases.Add(new Vector4(((float)random.NextDouble() * 2f) - 1f, (float)random.NextDouble() * 0.95f, 0f, 0f));
         }
 

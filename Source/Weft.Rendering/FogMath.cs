@@ -65,7 +65,11 @@ public static class FogMath
             return DensityAt(height + (0.5f * rise), falloff);
         }
 
-        return (Integral(height + rise, falloff) - Integral(height, falloff)) / rise;
+        float low = MathF.Min(height, height + rise);
+        float high = MathF.Max(height, height + rise);
+        float below = MathF.Min(high, 0f) - MathF.Min(low, 0f);
+        float above = MathF.Max(high, 0f) - MathF.Max(low, 0f);
+        return (below + (DensityAt(low, falloff) * (1f - MathF.Exp(-falloff * above)) / falloff)) / (high - low);
     }
 
     /// <summary>Henyey and Greenstein's phase function (<c>fogPhase</c>): the share of the light, per steradian, sent on at an angle whose cosine is <paramref name="cosine"/>.</summary>
@@ -89,8 +93,6 @@ public static class FogMath
         float thickness = density.X * length * MeanDensity(density.Z + (slope * skipped), slope * length, density.Y);
         return 1f - MathF.Min(color.W * (1f - MathF.Exp(-thickness)), 0.999999f);
     }
-
-    private static float Integral(float h, float k) => h <= 0f || k * h < 1e-4f ? h : (1f - MathF.Exp(-k * h)) / k;
 
     private static float DensityAt(float h, float k) => h <= 0f ? 1f : MathF.Exp(-k * h);
 
