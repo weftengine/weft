@@ -67,7 +67,7 @@ public sealed class ViewportRenderer : IDisposable
         _shaderWatch = session.WatchShaders(shaders);   // a shader file edited on disk: the hot reloader tells this library, as it does the runtime's, and the materials made from it follow
         session.Models.Attach(Renderer, caps);
         session.Materials.Attach(Renderer, caps);
-        _renderWorld = new RenderWorld(session.World, session.Models, session.Environments, session.Materials, session.Animation, session.Particles, session.Terrain);
+        _renderWorld = new RenderWorld(session.World, session.Models, session.Environments, session.Materials, session.Animation, session.Particles, session.Terrain, session.Textures);
         EngineSettings.ApplyGraphics(_session.Settings, Settings);
         _settingsChanged = _session.Settings.Changed.Connect(OnSettingChanged);
         _slots = new Slot[Math.Max(framesInFlight, 1)];
@@ -183,7 +183,7 @@ public sealed class ViewportRenderer : IDisposable
         if (!ReferenceEquals(_renderWorld.World, world))
         {
             _renderWorld.Dispose();
-            _renderWorld = new RenderWorld(world, _session.Models, _session.Environments, _session.Materials, _session.Animation, ReferenceEquals(world, _session.World) ? _session.Particles : null, _session.Terrain);
+            _renderWorld = new RenderWorld(world, _session.Models, _session.Environments, _session.Materials, _session.Animation, ReferenceEquals(world, _session.World) ? _session.Particles : null, _session.Terrain, _session.Textures);
             if (!ReferenceEquals(world, _session.World))
             {
                 // A prefab edited on its own rarely carries a sun: it is seen in daylight, as bright as a scene's own sun. (A few lux would be a night to the auto-exposure, which leaves a night dark.)

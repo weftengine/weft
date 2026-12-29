@@ -689,4 +689,124 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.Equal(-40f, settings.MinEv100);
         Assert.Equal(40f, settings.MaxEv100);
     }
+
+    [Fact]
+    public void ColorGradingFieldsApplyClampRefuseNonFiniteAndReset()
+    {
+        using var rig = new Rig(Device);
+        var files = new VirtualFileSystem();
+        using var textures = new TextureLibrary(files, new ContentLoader(files));
+        var lut = new ColorLutData("Test LUT", 16, new byte[256 * 16 * 4]);
+        uint lutId = textures.AddLut(lut);
+
+        using var world = new World();
+        Entity root = world.CreateEntity("post");
+        world.Set(root, new PostProcess
+        {
+            Temperature = 3f,
+            Tint = -2f,
+            Contrast = 0.5f,
+            Lift = new Vector3(0.2f, -3f, float.NaN),
+            Gamma = new Vector3(-0.3f, float.PositiveInfinity, 0.4f),
+            Gain = new Vector3(5f, 0.1f, -5f),
+            Saturation = -0.75f,
+            Vignette = 2f,
+            VignetteSoftness = 0f,
+            Lut = lutId,
+            LutFade = 0.3f,
+            Grain = 0.4f,
+        });
+
+        using var view = new RenderWorld(world, rig.Models, textures: textures) { WaitForModels = true };
+        var settings = new RenderSettings();
+        Assert.True(view.ApplyPostProcess(settings));
+        Assert.Equal(1f, settings.Temperature);
+        Assert.Equal(-1f, settings.Tint);
+        Assert.Equal(0.5f, settings.Contrast);
+        Assert.Equal(new Vector3(0.2f, -1f, 0f), settings.Lift);
+        Assert.Equal(new Vector3(-0.3f, 0f, 0.4f), settings.Gamma);
+        Assert.Equal(new Vector3(1f, 0.1f, -1f), settings.Gain);
+        Assert.Equal(-0.75f, settings.Saturation);
+        Assert.Equal(1f, settings.Vignette);
+        Assert.Equal(0.5f, settings.VignetteSoftness);      // 0 means the default 0.5
+        Assert.Same(lut, settings.Lut);
+        Assert.Equal(0.3f, settings.LutFade);
+        Assert.Equal(0.4f, settings.Grain);
+
+        // ResetPostProcess puts every grading field back to neutral defaults.
+        RenderWorld.ResetPostProcess(settings);
+        var defaults = new RenderSettings();
+        Assert.Equal(defaults.Temperature, settings.Temperature);
+        Assert.Equal(defaults.Tint, settings.Tint);
+        Assert.Equal(defaults.Contrast, settings.Contrast);
+        Assert.Equal(defaults.Lift, settings.Lift);
+        Assert.Equal(defaults.Gamma, settings.Gamma);
+        Assert.Equal(defaults.Gain, settings.Gain);
+        Assert.Equal(defaults.Saturation, settings.Saturation);
+        Assert.Equal(defaults.Vignette, settings.Vignette);
+        Assert.Equal(defaults.VignetteSoftness, settings.VignetteSoftness);
+        Assert.Null(settings.Lut);
+        Assert.Equal(defaults.LutFade, settings.LutFade);
+        Assert.Equal(defaults.Grain, settings.Grain);
+    }
+
+    [Fact]
+    public void ColorGradingFieldsRoundTripInSceneXml()
+    {
+        using var rig = new Rig(Device);
+        string folder = Directory.CreateTempSubdirectory("weft-grading-scene-xml").FullName;
+        try
+        {
+            File.WriteAllBytes(Path.Combine(folder, "grade.png"), Png.Encode(256, 16, new byte[256 * 16 * 4]));
+            var files = new VirtualFileSystem();
+            files.Mount("res://", new DirectorySource(folder));
+            var content = new ContentLoader(files);
+            using var textures = new TextureLibrary(files, content);
+
+            using var world = new World { Files = files, Assets = content.Assets };
+            world.RegisterAssetType("texture", id => textures.PathOf(id) is { } p ? content.Assets.RefOf(p) : null, r => content.Assets.Resolve(r) is { } p ? textures.Load(p) : 0);
+
+            uint lutId = textures.Load("res://grade.png");
+            var authored = new PostProcess
+            {
+                Temperature = 0.25f,
+                Tint = -0.15f,
+                Contrast = 0.3f,
+                Lift = new Vector3(0.05f, -0.02f, 0.01f),
+                Gamma = new Vector3(0.1f, 0.2f, -0.1f),
+                Gain = new Vector3(-0.05f, 0.15f, 0.2f),
+                Saturation = -0.4f,
+                Vignette = 0.7f,
+                VignetteSoftness = 0.35f,
+                Lut = lutId,
+                LutFade = 0.25f,
+                Grain = 0.15f,
+            };
+
+            Entity root = world.CreateEntity("post");
+            world.Set(root, authored);
+
+            string xml = world.SaveScene();
+            Assert.Contains("Temperature=\"0.25\"", xml, StringComparison.Ordinal);
+            Assert.Contains("Tint=\"-0.15\"", xml, StringComparison.Ordinal);
+            Assert.Contains("Contrast=\"0.3\"", xml, StringComparison.Ordinal);
+            Assert.Contains("Saturation=\"-0.4\"", xml, StringComparison.Ordinal);
+            Assert.Contains("Vignette=\"0.7\"", xml, StringComparison.Ordinal);
+            Assert.Contains("VignetteSoftness=\"0.35\"", xml, StringComparison.Ordinal);
+            Assert.Contains("res://grade.png", xml, StringComparison.Ordinal);
+            Assert.Contains("LutFade=\"0.25\"", xml, StringComparison.Ordinal);
+            Assert.Contains("Grain=\"0.15\"", xml, StringComparison.Ordinal);
+
+            using var restored = new World { Files = files, Assets = content.Assets };
+            restored.RegisterAssetType("texture", id => textures.PathOf(id) is { } p ? content.Assets.RefOf(p) : null, r => content.Assets.Resolve(r) is { } p ? textures.Load(p) : 0);
+            restored.LoadScene(xml);
+            using var view = new RenderWorld(restored, rig.Models, textures: textures) { WaitForModels = true };
+            Assert.True(view.TryGetPostProcess(out PostProcess read));
+            Assert.Equal(authored, read);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
 }

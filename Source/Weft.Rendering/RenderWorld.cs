@@ -36,6 +36,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     private readonly Query<GiVolume, WorldTransform> _giVolumes;
     private readonly Query<PostProcess> _postProcesses;
     private readonly EnvironmentLibrary? _environments;
+    private readonly TextureLibrary? _textures;
     private readonly EachAction<SkyEnvironment> _gatherSky;
     private readonly EachAction<Fog> _gatherFog;
     private readonly EachAction<ModelRenderer, WorldTransform> _gatherModel;
@@ -52,10 +53,12 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     /// <param name="animations">Optional <see cref="AnimationSystem"/> supplying per-entity skinning matrices.</param>
     /// <param name="particles">Optional <see cref="ParticleSystem"/> of the same world: every gather takes what its effects did (<see cref="SceneGather.Particles"/>). Only one view should take from a system: a step is handed over once.</param>
     /// <param name="terrain">Optional <see cref="TerrainLibrary"/> that holds the ground its <see cref="Terrain"/> components name; without it (or without <paramref name="materials"/>, which the layers' materials come from) no terrain is drawn.</param>
-    public RenderWorld(World world, ModelLibrary models, EnvironmentLibrary? environments = null, MaterialLibrary? materials = null, AnimationSystem? animations = null, ParticleSystem? particles = null, TerrainLibrary? terrain = null)
+    /// <param name="textures">Optional <see cref="TextureLibrary"/> holding textures components name (such as <see cref="PostProcess.Lut"/>).</param>
+    public RenderWorld(World world, ModelLibrary models, EnvironmentLibrary? environments = null, MaterialLibrary? materials = null, AnimationSystem? animations = null, ParticleSystem? particles = null, TerrainLibrary? terrain = null, TextureLibrary? textures = null)
     {
         _world = world;
         _environments = environments;
+        _textures = textures;
         _materials = materials;
         _animations = animations;
         _particles = particles;
@@ -176,6 +179,18 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         settings.MaxEv100 = post.MaxEv100 != 0f && float.IsFinite(post.MaxEv100) ? Math.Clamp(post.MaxEv100, -MaxEvMagnitude, MaxEvMagnitude) : defaults.MaxEv100;
         settings.AdaptationSpeedBright = PositiveOr(post.AdaptationSpeedBright, defaults.AdaptationSpeedBright);
         settings.AdaptationSpeedDark = PositiveOr(post.AdaptationSpeedDark, defaults.AdaptationSpeedDark);
+        settings.Temperature = ClampFinite(post.Temperature, -1f, 1f);
+        settings.Tint = ClampFinite(post.Tint, -1f, 1f);
+        settings.Contrast = ClampFinite(post.Contrast, -1f, 1f);
+        settings.Lift = ClampFinite(post.Lift, -1f, 1f);
+        settings.Gamma = ClampFinite(post.Gamma, -1f, 1f);
+        settings.Gain = ClampFinite(post.Gain, -1f, 1f);
+        settings.Saturation = ClampFinite(post.Saturation, -1f, 1f);
+        settings.Vignette = ClampFinite(post.Vignette, 0f, 1f);
+        settings.VignetteSoftness = float.IsFinite(post.VignetteSoftness) && post.VignetteSoftness > 0f ? Math.Clamp(post.VignetteSoftness, 0.01f, 1f) : defaults.VignetteSoftness;
+        settings.Lut = post.Lut != 0 ? _textures?.FindLut(post.Lut) : null;
+        settings.LutFade = ClampFinite(post.LutFade, 0f, 1f);
+        settings.Grain = ClampFinite(post.Grain, 0f, 1f);
         return true;
     }
 
@@ -183,6 +198,14 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     private const float MaxEvMagnitude = 40f;
 
     private static float PositiveOr(float value, float fallback) => float.IsFinite(value) && value > 0f ? value : fallback;
+
+    private static float ClampFinite(float value, float min, float max, float fallback = 0f) =>
+        float.IsFinite(value) ? Math.Clamp(value, min, max) : fallback;
+
+    private static Vector3 ClampFinite(Vector3 value, float min, float max) => new(
+        ClampFinite(value.X, min, max),
+        ClampFinite(value.Y, min, max),
+        ClampFinite(value.Z, min, max));
 
     /// <summary>
     /// Puts back what <see cref="ApplyPostProcess"/> sets on <paramref name="settings"/> once the world has no <see cref="PostProcess"/> any more (a scene change): the effects' numbers, the exposure and the tone mapper
@@ -209,6 +232,18 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         settings.MaxEv100 = defaults.MaxEv100;
         settings.AdaptationSpeedBright = defaults.AdaptationSpeedBright;
         settings.AdaptationSpeedDark = defaults.AdaptationSpeedDark;
+        settings.Temperature = defaults.Temperature;
+        settings.Tint = defaults.Tint;
+        settings.Contrast = defaults.Contrast;
+        settings.Lift = defaults.Lift;
+        settings.Gamma = defaults.Gamma;
+        settings.Gain = defaults.Gain;
+        settings.Saturation = defaults.Saturation;
+        settings.Vignette = defaults.Vignette;
+        settings.VignetteSoftness = defaults.VignetteSoftness;
+        settings.Lut = defaults.Lut;
+        settings.LutFade = defaults.LutFade;
+        settings.Grain = defaults.Grain;
     }
 
     void IRenderSource.Gather(SceneGather into, Double3 camera)

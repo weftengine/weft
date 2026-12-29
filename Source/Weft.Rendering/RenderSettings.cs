@@ -301,6 +301,42 @@ public sealed class RenderSettings
 
     /// <summary>Width of the soft transition knee around <see cref="BloomThreshold"/> in [0, 1].</summary>
     public float BloomSoftKnee { get; set; } = 0.5f;
+
+    /// <summary>White-balance colour temperature in [-1, 1]: positive warms the picture, negative cools it, 0 is neutral.</summary>
+    public float Temperature { get; set; }
+
+    /// <summary>White-balance tint in [-1, 1]: positive shifts towards magenta, negative towards green, 0 is neutral.</summary>
+    public float Tint { get; set; }
+
+    /// <summary>Contrast around mid grey (0.18) in [-1, 1]: exponent is <c>1 + Contrast</c> (at least 0.01); 0 is neutral.</summary>
+    public float Contrast { get; set; }
+
+    /// <summary>Per-channel shadow lift in [-1, 1] added in linear light (<c>0.18 * Lift</c>); zero is neutral.</summary>
+    public Vector3 Lift { get; set; }
+
+    /// <summary>Per-channel midtone gamma in [-1, 1]: applied as <c>pow(c, 1 / (1 + Gamma))</c> with <c>1 + Gamma</c> at least 0.1; zero is neutral.</summary>
+    public Vector3 Gamma { get; set; }
+
+    /// <summary>Per-channel highlight gain in [-1, 1]: multiplies linear light by <c>1 + Gain</c>; zero is neutral.</summary>
+    public Vector3 Gain { get; set; }
+
+    /// <summary>Colour saturation in [-1, 1]: blends from Rec.709 luminance by <c>1 + Saturation</c>; -1 is black and white, 0 is neutral.</summary>
+    public float Saturation { get; set; }
+
+    /// <summary>Corner darkening strength in [0, 1], following the shape of the picture: 0 is off, 1 makes the corners black.</summary>
+    public float Vignette { get; set; }
+
+    /// <summary>Width of the vignette falloff in (0, 1]; 0.5 by default.</summary>
+    public float VignetteSoftness { get; set; } = 0.5f;
+
+    /// <summary>Colour lookup table applied after tone mapping and sRGB encoding; null applies no LUT.</summary>
+    public ColorLutData? Lut { get; set; }
+
+    /// <summary>Blends out <see cref="Lut"/> in [0, 1]: 0 applies the LUT in full, 1 leaves the picture as it was.</summary>
+    public float LutFade { get; set; }
+
+    /// <summary>Per-frame film grain strength in [0, 1], applied after tone mapping and sRGB encoding and weaker in bright areas; 0 is off.</summary>
+    public float Grain { get; set; }
 }
 
 /// <summary>Where the final image goes: the window's image, an offscreen one that is read back, or one that is drawn as a texture afterwards (an editor's viewport).</summary>

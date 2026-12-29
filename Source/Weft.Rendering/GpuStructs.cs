@@ -519,7 +519,67 @@ public struct GpuDebugPush
     public uint Unused1;
 }
 
-/// <summary>Push constants for the final tone-mapping and bloom composite pass (<c>tonemap.slang</c>).</summary>
+/// <summary>The bits of <see cref="GpuTonemapPush.GradeFlags"/> (<c>GRADE_*</c> in <c>tonemap.slang</c>).</summary>
+public static class GpuTonemapGradingFlags
+{
+    /// <summary>Apply the 3x3 white-balance matrix.</summary>
+    public const uint WhiteBalance = 1;
+
+    /// <summary>Apply mid-grey power contrast.</summary>
+    public const uint Contrast = 2;
+
+    /// <summary>Apply lift and gain.</summary>
+    public const uint LiftGain = 4;
+
+    /// <summary>Apply per-channel gamma.</summary>
+    public const uint Gamma = 8;
+
+    /// <summary>Apply Rec.709 luminance saturation.</summary>
+    public const uint Saturation = 16;
+
+    /// <summary>Apply elliptical corner vignette.</summary>
+    public const uint Vignette = 32;
+
+    /// <summary>Apply the 3D colour lookup table after tone mapping and sRGB encoding.</summary>
+    public const uint Lut = 64;
+
+    /// <summary>Apply per-frame film grain after tone mapping and sRGB encoding.</summary>
+    public const uint Grain = 128;
+
+    /// <summary>All stages applied to the linear HDR colour before tone mapping.</summary>
+    public const uint LinearMask = WhiteBalance | Contrast | LiftGain | Gamma | Saturation | Vignette;
+
+    /// <summary>All stages applied to the sRGB-encoded colour after tone mapping.</summary>
+    public const uint DisplayMask = Lut | Grain;
+}
+
+/// <summary>Per-frame colour grading parameters read by <c>tonemap.slang</c> (<c>TonemapGrading</c>), 112 bytes (seven 16-byte rows).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuTonemapGrading
+{
+    /// <summary>xyz: row 0 of the linear Rec.709 white-balance matrix; w: contrast exponent (<c>max(1 + Contrast, 0.01)</c>).</summary>
+    public Vector4 WhiteBalance0;
+
+    /// <summary>xyz: row 1 of the linear Rec.709 white-balance matrix; w: saturation factor (<c>1 + Saturation</c>).</summary>
+    public Vector4 WhiteBalance1;
+
+    /// <summary>xyz: row 2 of the linear Rec.709 white-balance matrix; w: vignette strength in [0, 1].</summary>
+    public Vector4 WhiteBalance2;
+
+    /// <summary>xyz: per-channel lift in [-1, 1]; w: vignette softness in [0.01, 1].</summary>
+    public Vector4 Lift;
+
+    /// <summary>xyz: per-channel gain factor (<c>1 + Gain</c>); w: LUT fade in [0, 1] (0 is full LUT, 1 leaves the picture as it was).</summary>
+    public Vector4 Gain;
+
+    /// <summary>xyz: inverse gamma exponent (<c>1 / max(1 + Gamma, 0.1)</c>); w: film grain strength in [0, 1].</summary>
+    public Vector4 InvGamma;
+
+    /// <summary>x: bindless LUT texture index; y: linear clamp sampler index; z: LUT size (16 or 32); w: frame index for film grain.</summary>
+    public UInt4 Lut;
+}
+
+/// <summary>Push constants for the final tone-mapping, bloom composite and colour-grading pass (<c>tonemap.slang</c>), 40 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuTonemapPush
 {
@@ -537,8 +597,15 @@ public struct GpuTonemapPush
 
     /// <summary>Linear multiplier applied to the bloom contribution before tone mapping.</summary>
     public float BloomIntensity;
-    public uint Unused0;
-    public uint Unused1;
+
+    /// <summary>Active grading stage bits (<see cref="GpuTonemapGradingFlags"/>); 0 skips all grading and does not read <see cref="Grading"/>.</summary>
+    public uint GradeFlags;
+
+    /// <summary>Padding so <see cref="Grading"/> is 8-byte aligned.</summary>
+    public uint Pad0;
+
+    /// <summary>Device address of this frame's <see cref="GpuTonemapGrading"/> record (only read when <see cref="GradeFlags"/> is non-zero).</summary>
+    public ulong Grading;
 }
 
 /// <summary>Push constants for Ground-Truth Ambient Occlusion and its bilateral spatial denoise (<c>gtao.slang</c>).</summary>

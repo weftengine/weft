@@ -89,13 +89,14 @@ public sealed partial class ScriptSession : IDisposable
         new HostGlobal("loc", "LocalizationLibrary", "Runtime localization and string tables: `loc:tr(id)`, `loc:tr_plural(id, count)`, `loc:tr_format(id, key, value)`, and `loc.language`."),
         new HostGlobal("saves", "SaveSystem", "Save-game slots (`.wsav`): `saves:set(key, val)`, `saves:get(key)`, `saves:save(slot, title)`, `saves:load(slot)`, and slot metadata queries."),
         new HostGlobal("environments", "EnvironmentLibrary", "The environment maps of skies: `environments:load(path)` returns the id to put in the `map` field of a `SkyEnvironment` component with `source` 1 (the same id for the same path, 0 means none). A `SkyEnvironment` with `source` 0 is the atmosphere, coloured by the sun."),
+        new HostGlobal("textures", "TextureLibrary", "The textures components name directly (such as the `lut` colour lookup table on `PostProcess`): `textures:load(path)` returns the id to put in a texture field (the same id for the same path, 0 means none)."),
         new HostGlobal("ui", "UiSystem", "The game's user interface: `ui:load_document(path)` loads RML from a file, `ui:create_document()` makes an empty one; documents can carry `<script>`s, `on*` attributes and data models (`ui:open_data_model`); elements are `UiElement`s you make, move and listen to. It is sized to the screen, fed the player's input, and drawn over the picture."),
         new HostGlobal("input", "InputActionRouter", "The player's input as actions: define them on `input.map`, set `input.contexts` each frame, read `input:get_strength(action)` and connect `input.action_fired`."),
         new HostGlobal("settings", "Settings", "The player's settings, kept in `user://settings.xml`: `settings:define(key, spec)` the ones your game or mod needs, `settings:get` and `settings:set` them, and connect `settings.changed`. The engine's own (`window.*`, `graphics.vsync`, `audio.volume`) are defined; a mod can change only `mod.<its id>.*`."),
     ];
 
     /// <summary>A scene holds a model's or an environment map's path and UID, not its number in this run's library; and a physics body only exists in the run that made it (scripts make them again).</summary>
-    private static void RegisterSceneSupport(World world, VirtualFileSystem files, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, EffectLibrary effects, TerrainLibrary terrain, NavigationSystem navigation, AssetDatabase assets)
+    private static void RegisterSceneSupport(World world, VirtualFileSystem files, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, TextureLibrary textures, EffectLibrary effects, TerrainLibrary terrain, NavigationSystem navigation, AssetDatabase assets)
     {
         world.Files = files;
         world.Assets = assets;
@@ -105,6 +106,7 @@ public sealed partial class ScriptSession : IDisposable
         world.RegisterAssetType("joint", id => models.Joints.NameOf(id) is { } name && AssetRef.TryParse("#" + name, out AssetRef named) ? named : null, reference => reference.HasPath && reference.Path[0] == '#' ? models.Joints.IdOf(reference.Path[1..]) : 0);
         world.RegisterAssetType("material", id => materials.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? materials.Load(path) : 0);
         world.RegisterAssetType("environment", id => environments.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? environments.Load(path) : 0);
+        world.RegisterAssetType("texture", id => textures.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? textures.Load(path) : 0);
         world.RegisterAssetType("effect", id => effects.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? effects.Load(path) : 0);
         world.RegisterAssetType("terrain", id => terrain.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? terrain.Load(path) : 0);
         world.RegisterAssetType("navmesh", id => navigation.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? navigation.Load(path) : 0);
@@ -128,7 +130,7 @@ public sealed partial class ScriptSession : IDisposable
         var editing = new World();
         try
         {
-            RegisterSceneSupport(editing, World.Files!, Models, Materials, Environments, Effects, Terrain, Navigation, World.Assets!);
+            RegisterSceneSupport(editing, World.Files!, Models, Materials, Environments, Textures, Effects, Terrain, Navigation, World.Assets!);
             Assets.RegisterPhysicsMaterialType(editing);
             editing.Prefabs = World.Prefabs;
         }
@@ -213,6 +215,7 @@ public sealed partial class ScriptSession : IDisposable
         public ModelLibrary? Models;
         public MaterialLibrary? Materials;
         public EnvironmentLibrary? Environments;
+        public TextureLibrary? Textures;
         public LocalizationLibrary? Localization;
         public SaveSystem? Saves;
         public AssetLibrary? Assets;
@@ -240,6 +243,7 @@ public sealed partial class ScriptSession : IDisposable
             Models?.Dispose();
             Materials?.Dispose();
             Environments?.Dispose();
+            Textures?.Dispose();
             Localization?.Destroy();
             Saves?.Destroy();
             Assets?.Destroy();
@@ -263,6 +267,7 @@ public sealed partial class ScriptSession : IDisposable
         Models = parts.Models!;
         Materials = parts.Materials!;
         Environments = parts.Environments!;
+        Textures = parts.Textures!;
         Animation = parts.Animation!;
         Effects = parts.Effects!;
         Terrain = parts.Terrain!;
@@ -431,6 +436,18 @@ public sealed partial class ScriptSession : IDisposable
         environments.Adopt();
         vm.SetGlobal("environments", environments);
         return environments;
+    }
+
+    /// <summary>The textures components name directly (such as <see cref="PostProcess.Lut"/>), the scripts' <c>textures</c> global.</summary>
+    public TextureLibrary Textures { get; }
+
+    /// <summary>Makes the library scripts see as <c>textures</c> (the engine owns it: it lives until the session ends).</summary>
+    private static TextureLibrary InstallTextures(LuauVm vm, VirtualFileSystem files, ContentLoader content)
+    {
+        var textures = new TextureLibrary(files, content);
+        textures.Adopt();
+        vm.SetGlobal("textures", textures);
+        return textures;
     }
 
     /// <summary>The game's Steam connection, the scripts' <c>steam</c> global; inactive when Steam is not running or this run does not use it.</summary>
@@ -765,13 +782,14 @@ public sealed partial class ScriptSession : IDisposable
             NavigationSystem navigation = parts.Navigation = InstallNavigation(vm, world, physics, nothing, nothingContent);
             ModelLibrary models = parts.Models = InstallModels(vm, nothing, nothingContent);
             EnvironmentLibrary environments = parts.Environments = InstallEnvironments(vm, nothing, nothingContent);
+            TextureLibrary textures = parts.Textures = InstallTextures(vm, nothing, nothingContent);
             MaterialLibrary materials = parts.Materials = InstallMaterials(vm, nothing, nothingContent);
             AnimationSystem animation = parts.Animation = InstallAnimation(vm, world, models);
             EffectLibrary effects = parts.Effects = InstallEffects(vm, nothing, nothingContent);
             TerrainLibrary terrain = parts.Terrain = InstallTerrain(vm, world, nothing, nothingContent);
             ParticleSystem particles = parts.Particles = InstallParticles(world, effects);
             parts.Ui = InstallUi(vm, nothing, nothingContent);
-            RegisterSceneSupport(world, nothing, models, materials, environments, effects, terrain, navigation, nothingContent.Assets);
+            RegisterSceneSupport(world, nothing, models, materials, environments, textures, effects, terrain, navigation, nothingContent.Assets);
             AssetLibrary assets = parts.Assets = InstallAssets(vm, nothingContent);
             InstallPhysicsAssets(world, physics, navigation, models, assets, animation);
             parts.Localization = InstallLocalization(vm, new StringTables());
@@ -967,13 +985,14 @@ public sealed partial class ScriptSession : IDisposable
             audio.Content = content; // a sound loads from its imported artifact when it has one
             ModelLibrary models = parts.Models = InstallModels(vm, files, content);
             EnvironmentLibrary environments = parts.Environments = InstallEnvironments(vm, files, content);
+            TextureLibrary textures = parts.Textures = InstallTextures(vm, files, content);
             MaterialLibrary materials = parts.Materials = InstallMaterials(vm, files, content);
             AnimationSystem animation = parts.Animation = InstallAnimation(vm, world, models);
             EffectLibrary effects = parts.Effects = InstallEffects(vm, files, content);
             TerrainLibrary terrain = parts.Terrain = InstallTerrain(vm, world, files, content);
             ParticleSystem particles = parts.Particles = InstallParticles(world, effects);
             parts.Ui = InstallUi(vm, files, content);
-            RegisterSceneSupport(world, files, models, materials, environments, effects, terrain, navigation, content.Assets);
+            RegisterSceneSupport(world, files, models, materials, environments, textures, effects, terrain, navigation, content.Assets);
             AssetLibrary assets = parts.Assets = InstallAssets(vm, content, packages);
             InstallPhysicsAssets(world, physics, navigation, models, assets, animation);
             parts.Localization = InstallLocalization(vm, StringTables.Load(files, packages));
@@ -1082,6 +1101,18 @@ public sealed partial class ScriptSession : IDisposable
                         catch (Exception e) when (e is not OutOfMemoryException)
                         {
                             Log.Error("HotReload", $"environment map {changed} not reloaded, the old one stays: {e.Message}");
+                        }
+
+                        try
+                        {
+                            if (textures.Reload(changed))
+                            {
+                                Log.Info("HotReload", $"texture {changed} reloaded");
+                            }
+                        }
+                        catch (Exception e) when (e is not OutOfMemoryException)
+                        {
+                            Log.Error("HotReload", $"texture {changed} not reloaded, the old one stays: {e.Message}");
                         }
 
                         ReloadEffect(effects, changed);

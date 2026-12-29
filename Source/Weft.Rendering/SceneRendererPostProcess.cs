@@ -39,6 +39,21 @@ public sealed unsafe partial class SceneRenderer
     private bool _exposureValid;
     private long _lastExposureTicks;
 
+    // The colour LUT currently uploaded to the GPU; replaced and deferred on the frame whenever RenderSettings.Lut changes.
+    private ColorLutData? _lutData;
+    private GpuImage? _lutImage;
+    private uint _lutIndex;
+    private uint _gradeFrameIndex;
+
+    private sealed class RetiredLut(GraphicsDevice device, GpuImage image, uint index) : IDisposable
+    {
+        public void Dispose()
+        {
+            device.Bindless.RemoveSampledImage(index);
+            image.Dispose();
+        }
+    }
+
     /// <summary>The auto-exposure's two compute passes: the luminance histogram of the HDR image, and the exposure it leads to.</summary>
     private sealed record ExposurePipelines(Pipeline Histogram, Pipeline Resolve);
 
@@ -503,11 +518,22 @@ public sealed unsafe partial class SceneRenderer
         });
     }
 
-    /// <summary>The tone mapping of <paramref name="hdr"/>, with the first level of <paramref name="bloom"/> added when there is one, into <paramref name="output"/>.</summary>
-    private void AddTonemap(RenderGraph graph, RenderSettings settings, ImageHandle hdr, ImageHandle bloom, ImageHandle output, PixelFormat format)
+    /// <summary>The tone mapping and colour grading of <paramref name="hdr"/>, with the first level of <paramref name="bloom"/> added when there is one, into <paramref name="output"/>.</summary>
+    private void AddTonemap(RenderGraph graph, Frame frame, RenderSettings settings, ImageHandle hdr, ImageHandle bloom, ImageHandle output, PixelFormat format)
     {
         bool hasBloom = bloom.IsValid;
         float bloomIntensity = hasBloom ? MathF.Max(settings.BloomIntensity, 0f) : 0f;   // finite: AddBloom made the image only for a positive intensity
+        uint gradeFrame = _gradeFrameIndex++;
+        uint lutIndex = EnsureLut(frame, settings.Lut);
+        uint gradeFlags = ColorGradingMath.Prepare(settings, lutIndex, _linearClampSamplerIndex, gradeFrame, out GpuTonemapGrading grading);
+        ulong gradingAddress = 0;
+        if (gradeFlags != 0)
+        {
+            FrameAllocation allocation = frame.Allocate(sizeof(GpuTonemapGrading), 16);
+            *(GpuTonemapGrading*)allocation.Memory = grading;
+            gradingAddress = allocation.Address;
+        }
+
         graph.AddPass("Tonemap", PassType.Graphics, pass =>
         {
             pass.ReadSampled(hdr);
@@ -528,10 +554,51 @@ public sealed unsafe partial class SceneRenderer
                     BloomTexture = hasBloom ? context.Image(bloom, SubresourceRange.Mip(0)).SampledIndex : 0u,
                     BloomSampler = _linearClampSamplerIndex,
                     BloomIntensity = bloomIntensity,
+                    GradeFlags = gradeFlags,
+                    Grading = gradingAddress,
                 });
                 context.Recorder.Draw(3);
             });
         });
+    }
+
+    private uint EnsureLut(Frame frame, ColorLutData? lut)
+    {
+        if (ReferenceEquals(_lutData, lut))
+        {
+            return _lutIndex;
+        }
+
+        if (_lutImage is not null)
+        {
+            frame.Defer(new RetiredLut(_device, _lutImage, _lutIndex));
+            _lutImage = null;
+            _lutIndex = 0;
+        }
+
+        _lutData = lut;
+        if (lut is null)
+        {
+            return 0;
+        }
+
+        GpuImage image = _device.CreateImage(
+            new ImageDescription(PixelFormat.R8G8B8A8Unorm, (uint)lut.Width, (uint)lut.Height, ImageUsage.Sampled, MipLevels: 1),
+            $"Color LUT ({lut.Name})");
+        try
+        {
+            _device.UploadImage(image, lut.Pixels.Span, [new ImageRegion(0, 0, 0, (uint)lut.Width, (uint)lut.Height)], ImageState.ShaderRead);
+            uint index = _device.Bindless.AddSampledImage(image);
+            _lutImage = image;
+            _lutIndex = index;
+            return index;
+        }
+        catch
+        {
+            image.Dispose();
+            _lutData = null;
+            throw;
+        }
     }
 
     private Pipeline TonemapPipeline(PixelFormat format)

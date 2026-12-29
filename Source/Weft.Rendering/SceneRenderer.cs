@@ -803,7 +803,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             AddDebugDraw(graph, frame, settings, debug, camera.Position, frameAddress, depth, taa.Tonemap);   // over the lit scene
         }
 
-        AddTonemap(graph, settings, taa.Tonemap, bloom, output, target.Format);
+        AddTonemap(graph, frame, settings, taa.Tonemap, bloom, output, target.Format);
         overlay?.AddPasses(graph, output, frame);
         graph.Execute(frame);
         if (giPlan is not null)
@@ -1036,6 +1036,15 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _histogram.Dispose();
         _debugDraw.Dispose();
         _sky?.Dispose();
+        if (_lutImage is not null)
+        {
+            _device.Bindless.RemoveSampledImage(_lutIndex);
+            _lutImage.Dispose();
+            _lutImage = null;
+            _lutIndex = 0;
+            _lutData = null;
+        }
+
         for (int i = 0; i < 2; i++)
         {
             _taaHistory[i]?.Dispose();

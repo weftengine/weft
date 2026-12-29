@@ -540,10 +540,9 @@ public struct CameraComponent
 public struct MainCamera;
 
 /// <summary>
-/// Scene post-processing and camera settings: exposure, tone mapping, GTAO, TAA and Bloom. When present in a world, the first entity found supplies the frame's
-/// settings; player settings (<c>graphics.gtao</c>, <c>graphics.taa</c>, <c>graphics.bloom</c>) still gate each effect off when disabled. The exposure and the tone mapper are the scene's own and no player
-/// setting gates them. A field a scene file leaves out is 0, so for the exposure fields 0 is what a scene that says nothing gets: automatic exposure, no compensation, the GT7 tone mapper, and (for the
-/// numbers where 0 makes no sense) the engine's default. See <c>Docs/manual/graphics/tone-mapping.md</c>.
+/// Scene post-processing and camera settings: exposure, tone mapping, colour grading, GTAO, TAA and Bloom. When present in a world, the first entity found supplies the frame's
+/// settings; player settings (<c>graphics.gtao</c>, <c>graphics.taa</c>, <c>graphics.bloom</c>) still gate each effect off when disabled. Exposure, tone mapping and colour grading are the scene's own and no player
+/// setting gates them. A field a scene file leaves out is 0, so for every exposure and colour-grading field 0 is neutral or the engine's default. See <c>Docs/manual/graphics/post-processing.md</c> and <c>Docs/manual/graphics/tone-mapping.md</c>.
 /// </summary>
 [Component(Local = true)]
 public struct PostProcess
@@ -630,6 +629,54 @@ public struct PostProcess
     /// <summary>The tone mapper, a <see cref="Weft.Rendering.Tonemapper"/>: 0 <c>gt7</c> (the default) or 1 <c>pbr_neutral</c>.</summary>
     [Property(Min = 0, Max = 1, Category = "Tone mapping", Enum = typeof(Weft.Rendering.Tonemapper))]
     public byte Tonemapper;
+
+    /// <summary>White-balance colour temperature in [-1, 1]: positive warms the picture, negative cools it, 0 is neutral.</summary>
+    [Property(Min = -1, Max = 1, Step = 0.01, Category = "Color grading")]
+    public float Temperature;
+
+    /// <summary>White-balance tint in [-1, 1]: positive shifts towards magenta, negative towards green, 0 is neutral.</summary>
+    [Property(Min = -1, Max = 1, Step = 0.01, Category = "Color grading")]
+    public float Tint;
+
+    /// <summary>Contrast around mid grey (0.18) in [-1, 1]: exponent is <c>1 + Contrast</c> (at least 0.01); 0 is neutral.</summary>
+    [Property(Min = -1, Max = 1, Step = 0.01, Category = "Color grading")]
+    public float Contrast;
+
+    /// <summary>Per-channel shadow lift in [-1, 1] added in linear light (<c>0.18 * Lift</c>); zero is neutral.</summary>
+    [Property(Min = -1, Max = 1, Step = 0.01, Category = "Color grading")]
+    public Vector3 Lift;
+
+    /// <summary>Per-channel midtone gamma in [-1, 1]: applied as <c>pow(c, 1 / (1 + Gamma))</c> with <c>1 + Gamma</c> at least 0.1; zero is neutral.</summary>
+    [Property(Min = -1, Max = 1, Step = 0.01, Category = "Color grading")]
+    public Vector3 Gamma;
+
+    /// <summary>Per-channel highlight gain in [-1, 1]: multiplies linear light by <c>1 + Gain</c>; zero is neutral.</summary>
+    [Property(Min = -1, Max = 1, Step = 0.01, Category = "Color grading")]
+    public Vector3 Gain;
+
+    /// <summary>Colour saturation in [-1, 1]: blends from Rec.709 luminance by <c>1 + Saturation</c>; -1 is black and white, 0 is neutral.</summary>
+    [Property(Min = -1, Max = 1, Step = 0.01, Category = "Color grading")]
+    public float Saturation;
+
+    /// <summary>Corner darkening strength in [0, 1], following the shape of the picture: 0 is off, 1 makes the corners black.</summary>
+    [Property(Min = 0, Max = 1, Step = 0.01, Category = "Color grading")]
+    public float Vignette;
+
+    /// <summary>Width of the vignette falloff in [0, 1]: 0 uses the default (0.5), larger values give a wider, softer fade.</summary>
+    [Property(Min = 0, Max = 1, Step = 0.01, Category = "Color grading")]
+    public float VignetteSoftness;
+
+    /// <summary>Id from <c>textures:load(path)</c> of a colour lookup table strip (256 x 16 or 1024 x 32); 0 applies no LUT.</summary>
+    [Property(Category = "Color grading", Asset = "texture")]
+    public uint Lut;
+
+    /// <summary>Blends out <see cref="Lut"/> in [0, 1]: 0 applies the LUT in full, 1 leaves the picture as it was.</summary>
+    [Property(Min = 0, Max = 1, Step = 0.01, Category = "Color grading")]
+    public float LutFade;
+
+    /// <summary>Per-frame film grain strength in [0, 1], applied after tone mapping and sRGB encoding and weaker in bright areas; 0 is off.</summary>
+    [Property(Min = 0, Max = 1, Step = 0.01, Category = "Color grading")]
+    public float Grain;
 
     /// <summary>Recommended default post-processing settings (GTAO, TAA, and Bloom all enabled, automatic exposure and the GT7 tone mapper).</summary>
     public static PostProcess Default => new()

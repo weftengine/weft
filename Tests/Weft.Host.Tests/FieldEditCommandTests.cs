@@ -236,12 +236,24 @@ public sealed class ComponentDefaultsTests
         Assert.Equal(80f, point.Intensity);
         Assert.Equal((byte)Weft.Content.LightKind.Point, point.Kind);
 
-        // A new PostProcess starts with the effects on, automatic exposure, no compensation and the GT7 tone mapper (a zero for the numbers whose default the renderer picks).
+        // A new PostProcess starts with the effects on, automatic exposure, no compensation, neutral colour grading and the GT7 tone mapper (a zero for the numbers whose default the renderer picks).
         Assert.True(ComponentDefaults.TryGet(nameof(Weft.Rendering.PostProcess), out ReadOnlySpan<byte> post));
         Weft.Rendering.PostProcess made = System.Runtime.InteropServices.MemoryMarshal.Read<Weft.Rendering.PostProcess>(post);
         Assert.True(made.Gtao && made.Taa && made.Bloom);
         Assert.Equal((byte)Weft.Rendering.ExposureMode.Auto, made.ExposureMode);
         Assert.Equal(0f, made.ExposureCompensation);
         Assert.Equal((byte)Weft.Rendering.Tonemapper.Gt7, made.Tonemapper);
+        Assert.Equal(0f, made.Temperature);
+        Assert.Equal(0f, made.Tint);
+        Assert.Equal(0f, made.Contrast);
+        Assert.Equal(Vector3.Zero, made.Lift);
+        Assert.Equal(Vector3.Zero, made.Gamma);
+        Assert.Equal(Vector3.Zero, made.Gain);
+        Assert.Equal(0f, made.Saturation);
+        Assert.Equal(0f, made.Vignette);
+        Assert.Equal(0f, made.VignetteSoftness);
+        Assert.Equal(0u, made.Lut);
+        Assert.Equal(0f, made.LutFade);
+        Assert.Equal(0f, made.Grain);
     }
 }

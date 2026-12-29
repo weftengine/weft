@@ -38,7 +38,16 @@ public class LayoutAndMathTests
         Assert.Equal(48, Unsafe.SizeOf<GpuSkyPush>());
         Assert.Equal(16, Unsafe.SizeOf<GpuDrawPush>());
         Assert.Equal(8, (int)Marshal.OffsetOf<GpuDrawPush>(nameof(GpuDrawPush.Commands)));
-        Assert.Equal(32, Unsafe.SizeOf<GpuTonemapPush>());
+        Assert.Equal(40, Unsafe.SizeOf<GpuTonemapPush>());
+        Assert.Equal(24, (int)Marshal.OffsetOf<GpuTonemapPush>(nameof(GpuTonemapPush.GradeFlags)));
+        Assert.Equal(32, (int)Marshal.OffsetOf<GpuTonemapPush>(nameof(GpuTonemapPush.Grading)));
+        Assert.Equal(112, Unsafe.SizeOf<GpuTonemapGrading>());
+        Assert.Equal(16, (int)Marshal.OffsetOf<GpuTonemapGrading>(nameof(GpuTonemapGrading.WhiteBalance1)));
+        Assert.Equal(32, (int)Marshal.OffsetOf<GpuTonemapGrading>(nameof(GpuTonemapGrading.WhiteBalance2)));
+        Assert.Equal(48, (int)Marshal.OffsetOf<GpuTonemapGrading>(nameof(GpuTonemapGrading.Lift)));
+        Assert.Equal(64, (int)Marshal.OffsetOf<GpuTonemapGrading>(nameof(GpuTonemapGrading.Gain)));
+        Assert.Equal(80, (int)Marshal.OffsetOf<GpuTonemapGrading>(nameof(GpuTonemapGrading.InvGamma)));
+        Assert.Equal(96, (int)Marshal.OffsetOf<GpuTonemapGrading>(nameof(GpuTonemapGrading.Lut)));
         Assert.Equal(80, Unsafe.SizeOf<GpuExposurePush>());
         Assert.Equal(40, Unsafe.SizeOf<GpuGtaoPush>());
         Assert.Equal(48, Unsafe.SizeOf<GpuRtAoPush>());   // rt_ao.slang's RtAoPush: two addresses, then eight 4-byte words

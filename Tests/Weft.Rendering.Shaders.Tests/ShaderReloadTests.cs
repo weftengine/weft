@@ -127,7 +127,7 @@ public sealed class ShaderReloadTests : GpuTest, IDisposable
         return sum / (a.Length / 4 * 3);
     }
 
-    private const string TonemapReturn = "return float4(linearToSrgb(display), 1.0);";
+    private const string TonemapReturn = "return float4(srgb, 1.0);";
 
     [Fact]
     public void AnEditToTheToneMapperChangesTheNextImageAndRebuildsOnlyItsPipelines()

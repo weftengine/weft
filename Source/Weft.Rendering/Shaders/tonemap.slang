@@ -6,6 +6,29 @@
 // Weft.Rendering/Gt7ToneMapping.cs is its twin on the CPU and the tests compare the two. The functions keep the original's names and order.
 #include "common.slang"
 
+static const uint GRADE_WHITE_BALANCE = 1;
+static const uint GRADE_CONTRAST = 2;
+static const uint GRADE_LIFT_GAIN = 4;
+static const uint GRADE_GAMMA = 8;
+static const uint GRADE_SATURATION = 16;
+static const uint GRADE_VIGNETTE = 32;
+static const uint GRADE_LUT = 64;
+static const uint GRADE_GRAIN = 128;
+static const uint GRADE_LINEAR_MASK = GRADE_WHITE_BALANCE | GRADE_CONTRAST | GRADE_LIFT_GAIN | GRADE_GAMMA | GRADE_SATURATION | GRADE_VIGNETTE;
+static const uint GRADE_DISPLAY_MASK = GRADE_LUT | GRADE_GRAIN;
+
+// Per-frame colour grading parameters (GpuTonemapGrading in GpuStructs.cs, 112 bytes: seven 16-byte rows).
+struct TonemapGrading
+{
+    float4 whiteBalance0;   // xyz: row 0 of white balance matrix; w: contrast exponent
+    float4 whiteBalance1;   // xyz: row 1 of white balance matrix; w: saturation factor (1 + saturation)
+    float4 whiteBalance2;   // xyz: row 2 of white balance matrix; w: vignette strength
+    float4 lift;            // xyz: lift (-1..1); w: vignette softness (0.01..1)
+    float4 gain;            // xyz: 1 + gain; w: LUT fade (0..1)
+    float4 invGamma;        // xyz: 1 / max(1 + gamma, 0.1); w: grain strength (0..1)
+    uint4 lut;              // x: LUT bindless texture index; y: linear clamp sampler index; z: LUT size (16 or 32); w: frame index for grain
+};
+
 struct TonemapPush
 {
     uint texture;
@@ -14,8 +37,9 @@ struct TonemapPush
     uint bloomTexture;
     uint bloomSampler;
     float bloomIntensity;
-    uint unused0;
-    uint unused1;
+    uint gradeFlags;    // GRADE_* bits; 0 skips all grading and does not read grading
+    uint pad0;
+    TonemapGrading* grading;
 };
 [[vk::push_constant]] ConstantBuffer<TonemapPush> push PUSH_SLOT;
 
@@ -241,6 +265,121 @@ float3 linearToSrgb(float3 c)
     return float3(c.r <= 0.0031308 ? low.r : high.r, c.g <= 0.0031308 ? low.g : high.g, c.b <= 0.0031308 ? low.b : high.b);
 }
 
+// ---- Colour grading (Weft.Rendering/ColorGradingMath.cs is the CPU twin) -----------------------------------------------------------
+
+float safePow(float x, float exponent)
+{
+    return x > 0.0 ? pow(x, exponent) : 0.0;
+}
+
+float3 applyLinearGrading(float3 color, float2 uv, uint gradeFlags, TonemapGrading* grading)
+{
+    if ((gradeFlags & GRADE_WHITE_BALANCE) != 0)
+    {
+        color = max(float3(
+            dot(grading->whiteBalance0.xyz, color),
+            dot(grading->whiteBalance1.xyz, color),
+            dot(grading->whiteBalance2.xyz, color)), float3(0.0, 0.0, 0.0));
+    }
+
+    if ((gradeFlags & GRADE_CONTRAST) != 0)
+    {
+        float exponent = grading->whiteBalance0.w;
+        color = float3(
+            safePow(color.r / 0.18, exponent),
+            safePow(color.g / 0.18, exponent),
+            safePow(color.b / 0.18, exponent)) * 0.18;
+    }
+
+    if ((gradeFlags & GRADE_LIFT_GAIN) != 0)
+    {
+        color = max(color * grading->gain.xyz + 0.18 * grading->lift.xyz, float3(0.0, 0.0, 0.0));
+    }
+
+    if ((gradeFlags & GRADE_GAMMA) != 0)
+    {
+        float3 invGamma = grading->invGamma.xyz;
+        color = float3(safePow(color.r, invGamma.x), safePow(color.g, invGamma.y), safePow(color.b, invGamma.z));
+    }
+
+    if ((gradeFlags & GRADE_SATURATION) != 0)
+    {
+        float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
+        color = max(lerp(float3(luma, luma, luma), color, grading->whiteBalance1.w), float3(0.0, 0.0, 0.0));
+    }
+
+    if ((gradeFlags & GRADE_VIGNETTE) != 0)
+    {
+        float2 d = uv * 2.0 - 1.0;
+        float r = length(d) * 0.70710678;
+        float softness = grading->lift.w;
+        float t = saturate((r - (1.0 - softness)) / max(softness, 1e-4));
+        float mask = t * t * (3.0 - 2.0 * t);
+        color *= 1.0 - grading->whiteBalance2.w * mask;
+    }
+
+    return float3(gtSanitize(color.r), gtSanitize(color.g), gtSanitize(color.b));
+}
+
+// Trilinear lookup into a 2D strip of N slices of N x N pixels (red right within a slice, green down, blue across slices).
+float3 sampleLut(uint textureIndex, uint samplerIndex, uint size, float3 srgb)
+{
+    float3 c = saturate(srgb);
+    float n = float(size);
+    float maxIndex = n - 1.0;
+    float blue = c.b * maxIndex;
+    float slice0 = floor(blue);
+    float slice1 = min(slice0 + 1.0, maxIndex);
+    float fracB = blue - slice0;
+
+    float rCoord = c.r * maxIndex + 0.5;
+    float v = (c.g * maxIndex + 0.5) / n;
+    float invWidth = 1.0 / (n * n);
+    float u0 = (slice0 * n + rCoord) * invWidth;
+    float u1 = (slice1 * n + rCoord) * invWidth;
+
+    float3 sample0 = gTextures[textureIndex].SampleLevel(gSamplers[samplerIndex], float2(u0, v), 0).rgb;
+    float3 sample1 = gTextures[textureIndex].SampleLevel(gSamplers[samplerIndex], float2(u1, v), 0).rgb;
+    return lerp(sample0, sample1, fracB);
+}
+
+uint gradePcg(uint v)
+{
+    uint state = v * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+// Zero-mean triangular noise in (-1, 1) from two independent hashes so average brightness does not shift.
+float grainNoise(uint2 pixel, uint frameIndex)
+{
+    uint h0 = gradePcg(pixel.x + gradePcg(pixel.y + gradePcg(frameIndex * 2u + 1u)));
+    uint h1 = gradePcg(h0 ^ 0x9E3779B9u);
+    float u0 = float(h0 >> 8u) * (1.0 / 16777216.0);
+    float u1 = float(h1 >> 8u) * (1.0 / 16777216.0);
+    return u0 - u1;
+}
+
+float3 applyDisplayGrading(float3 srgb, uint2 pixel, uint gradeFlags, TonemapGrading* grading)
+{
+    if ((gradeFlags & GRADE_LUT) != 0)
+    {
+        float3 graded = sampleLut(grading->lut.x, grading->lut.y, grading->lut.z, srgb);
+        srgb = lerp(graded, srgb, grading->gain.w);
+    }
+
+    if ((gradeFlags & GRADE_GRAIN) != 0)
+    {
+        float luma = dot(srgb, float3(0.2126, 0.7152, 0.0722));
+        float highlightWeight = 1.0 - luma * luma;
+        float shadowWeight = saturate(luma * 4.0);
+        float amplitude = 0.12 * grading->invGamma.w * highlightWeight * shadowWeight;
+        srgb = saturate(srgb + grainNoise(pixel, grading->lut.w) * amplitude);
+    }
+
+    return srgb;
+}
+
 [shader("fragment")]
 float4 tonemapFs(FullscreenOutput input) : SV_Target
 {
@@ -254,6 +393,17 @@ float4 tonemapFs(FullscreenOutput input) : SV_Target
         hdr = float3(gtSanitize(hdr.r), gtSanitize(hdr.g), gtSanitize(hdr.b));
     }
 
+    if ((push.gradeFlags & GRADE_LINEAR_MASK) != 0)
+    {
+        hdr = applyLinearGrading(hdr, input.uv, push.gradeFlags, push.grading);
+    }
+
     float3 display = push.tonemapper == 0 ? gt7Display(hdr) : saturate(neutralTonemap(hdr));
-    return float4(linearToSrgb(display), 1.0);
+    float3 srgb = linearToSrgb(display);
+    if ((push.gradeFlags & GRADE_DISPLAY_MASK) != 0)
+    {
+        srgb = applyDisplayGrading(srgb, uint2(input.position.xy), push.gradeFlags, push.grading);
+    }
+
+    return float4(srgb, 1.0);
 }
