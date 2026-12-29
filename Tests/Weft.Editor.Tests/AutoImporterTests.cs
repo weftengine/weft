@@ -332,13 +332,18 @@ public sealed class AutoImporterTests
         File.WriteAllBytes(Path.Combine(Game(rig), "b.png"), TestAssets.Png(20));
         EditorProject project = rig.Project;
         Assert.Empty(new AssetImporter(project.Session.Files!, project.Importers).Run().Failed);
+        string imported = Path.Combine(Game(rig), AssetImporter.LoadIndex(project.Session.Files!).Single(e => e.Source == "b.png").Artifact);
+        DateTime before = DateTime.UtcNow.AddDays(-1);
+        File.SetLastWriteTimeUtc(imported, before);
         var heard = new List<string>();
         project.Session.Reloader!.AssetsChanged += heard.AddRange;
 
+        // Only that one is imported. What is heard does not say so: the watcher may still report the first write of the other.
         Assert.True(project.TryStartReimport("res://a.png", out string? problem), problem);
         Settle(project);
         Assert.Contains("res://a.png", heard);
-        Assert.DoesNotContain("res://b.png", heard);
+        Assert.Equal(before, File.GetLastWriteTimeUtc(imported), TimeSpan.FromSeconds(3));
+        heard.Clear();
 
         // The editor's own write, which the import takes before the file watcher has seen it.
         File.WriteAllBytes(Path.Combine(Game(rig), "b.png"), TestAssets.Png(30));
