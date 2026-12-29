@@ -1,0 +1,17 @@
+tinyexr: only Clang is asked about the clang::suppress attribute
+
+Microsoft's compiler has __has_c_attribute too, and stops at a name with a scope in it (C2278), also in an #if that would have been false.
+
+diff --git a/src/safec.h b/src/safec.h
+--- a/src/safec.h
++++ b/src/safec.h
+@@ -228,7 +228,8 @@
+    held to its signature); a function whose body would pass them is rejected,
+    so the lines that need it go in an `__unsafe { }` block instead. Elsewhere
+    it expands to nothing, and `__unsafe { ... }` is an ordinary block. */
+-#if defined(__has_c_attribute) && !defined(__SAFEC_EDITOR)
++/* Microsoft's compiler has __has_c_attribute and rejects a name with a scope in it, so only Clang is asked. */
++#if defined(__clang__) && defined(__has_c_attribute) && !defined(__SAFEC_EDITOR)
+ #if __has_c_attribute(clang::suppress)
+ #define __unsafe [[clang::suppress("safe-c")]]
+ #endif

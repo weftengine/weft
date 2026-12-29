@@ -129,7 +129,7 @@ Exr.Close(file);
 
 - **Memory lifetime:** The file reads from the caller's bytes until `Exr.Close`.
 - **Limits:** `Exr.Open` reads headers only. Look at `ExPart.Data` before `Exr.Read`, which allocates room for every channel of the part, 1 GiB at most.
-- **Damaged files:** TinyEXR's fast inflate loop could write past its output; the check is a patch in `Native/exr/patches/`. Two more patches are for Microsoft's compiler.
+- **Damaged files:** TinyEXR's fast inflate loop could write past its output; the check is a patch in `Native/exr/patches/`. The other patches are for Microsoft's compiler.
 
 ## stb_image (`Weft.Native.Stb`)
 
