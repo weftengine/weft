@@ -66,7 +66,7 @@ Every document is read this way. What differs from a browser:
 - **Not read:** `<svg>`, `<math>` and `<template>`, and a `<link>` that is not a style sheet.
 - **A slash does not close a tag:** `<div/>` is an open `<div>`, as in a browser. Write `<div></div>`.
 - **In `{{ }}`**, put spaces around `<`, or the parser takes it for the start of a tag.
-- **Limits**, so that a mod cannot use up the machine: 1 MiB a page, 256 elements nested, 512 attributes on a tag. A page over them is not loaded, and the log says why.
+- **Limits**, so that a mod cannot use up the machine: 1 MiB a page, 256 elements nested, 512 attributes on a tag. A page over them is not loaded, and the log says why. Text is drawn at 800 px at most, and all large text together (over 64 px) has a memory limit of 256 MB: past it letters are left out, until the memory is released a few seconds later at most. A text effect has an outline of 32 px and a blur of 100 px at most, and is left out where it would take too long to draw.
 
 ## Menus: gamepad and keyboard
 

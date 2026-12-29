@@ -21,6 +21,7 @@
 #include <RmlUi/Core/EventListenerInstancer.h>
 #include <RmlUi/Core/Factory.h>
 #include <RmlUi/Debugger.h>
+#include "Core/FontEngineDefault/FontProvider.h"
 
 // The values the header promises are the ones RmlUi has.
 static_assert(sizeof(ArVertex) == sizeof(Rml::Vertex), "Rml::Vertex is 20 bytes");
@@ -1215,10 +1216,23 @@ extern "C"
 
     WEFT_RMLUI_API void ar_context_set_density(ArContext* context, float pixelsPerDp) { ContextOf(context)->SetDensityIndependentPixelRatio(pixelsPerDp); }
 
+    // Text sizes that were drawn once (a title that grows, a window that is resized) are kept, up to a limit (patches/0011): past it they are released, and what is on screen is drawn again.
+    // Not more often than every few seconds: a page that shows more than the limit all the time lacks some letters instead of being drawn again every frame.
+    static void ReleaseFontsWhenFull()
+    {
+        static std::chrono::steady_clock::time_point last;
+        const auto now = std::chrono::steady_clock::now();
+        if (!Rml::FontProvider::IsFull() || now - last < std::chrono::seconds(5))
+            return;
+        last = now;
+        Rml::ReleaseFontResources();
+    }
+
     WEFT_RMLUI_API bool ar_context_update(ArContext* context)
     {
         if (g_scriptsOnStack > 0)
             return false;
+        ReleaseFontsWhenFull();
         bool changed = ContextOf(context)->Update();
         RunAfterScripts();
         return changed;

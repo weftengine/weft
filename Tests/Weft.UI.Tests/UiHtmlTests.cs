@@ -436,4 +436,100 @@ public sealed class UiHtmlTests
 
         rig.Frame();
     }
+
+    [Fact]
+    public void TextOfAnySizeTakesLittleMemory()
+    {
+        using var rig = new ScriptedRig();
+        long before = Environment.WorkingSet;
+
+        // 40000px took 38 GB: every letter of the font was drawn that large, used or not.
+        UiElement document = Load(rig, """
+            <!DOCTYPE html><style>span { font-family: inter }</style>
+            <span id="huge" style="font-size: 40000px">Hi</span><br>
+            <span id="most" style="font-size: 800px">Hi</span><br>
+            <span id="more" style="font-size: 1e30px">Hi</span><br>
+            <span id="half" style="font-size: 400px">Hi</span>
+            """);
+        rig.Ui.RenderContext();
+
+        float most = document.ById("most")!.Rect().Width;
+        Assert.InRange(most, 400, 2400);
+        Assert.Equal(most, document.ById("huge")!.Rect().Width);
+        Assert.Equal(most, document.ById("more")!.Rect().Width);
+        Assert.InRange(document.ById("half")!.Rect().Width, most * 0.49f, most * 0.51f);
+        Assert.InRange(Environment.WorkingSet - before, long.MinValue, 400L << 20);
+    }
+
+    /// <summary>The glyphs are released when they are over the limit. What is outside of the documents then (the copy that follows a drag, an element that was taken out) still draws with its font afterwards.</summary>
+    [Fact]
+    public void ManyLargeSizesOfTextShareALimitAndTextIsRightAgainAfterwards()
+    {
+        using var rig = new ScriptedRig();
+        UiElement large = Load(rig, """
+            <!DOCTYPE html><style>* { font-family: inter }</style>
+            <div id="dragged" style="drag: clone; width: 60px; height: 40px; font-size: 21px; font-effect: glow(2px red)">Drag</div>
+            <div id="host"><p id="out" style="font-size: 22px; font-effect: outline(2px red)">Out</p></div>
+            <span id="small" style="font-size: 20px">Hi</span><br><span id="large" style="font-size: 300px"></span>
+            """, "ui/large.html");
+        rig.Ui.MouseMove(10, 10);
+        rig.Frame();
+        rig.Ui.MouseButton(0, true);
+        rig.Ui.MouseMove(30, 20);
+        rig.Frame();
+        rig.Ui.RenderContext();
+        UiElement taken = large.ById("out")!;
+        Assert.True(large.ById("host")!.Remove(taken));
+
+        long before = Environment.WorkingSet;
+        string spans = string.Concat(Enumerable.Range(200, 600).Select(size => $"<div style=\"font-size: {size}px\">ABCDEFGHIJKLMNOPQRSTUVWXYZ</div>"));
+        UiElement many = Load(rig, "<!DOCTYPE html><style>div { font-family: inter }</style>" + spans, "ui/many.html");
+        rig.Ui.RenderContext();
+        Assert.InRange(Environment.WorkingSet - before, long.MinValue, 1200L << 20);
+
+        // Small text has room of its own while the large sizes are over the limit. Once they are gone a new large size is drawn as asked.
+        large.ById("large")!.InnerHtml = "Hi";
+        rig.Frame();
+        float small = large.ById("small")!.Rect().Width;
+        Assert.InRange(small, 10, 40);
+        Assert.InRange(large.ById("large")!.Rect().Width, 0, small * 14);
+        many.Close();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (large.ById("large")!.Rect().Width < small * 14 && clock.Elapsed.TotalSeconds < 20)
+        {
+            rig.Frame();
+            rig.Ui.RenderContext();
+            System.Threading.Thread.Sleep(10);
+        }
+
+        Assert.InRange(large.ById("large")!.Rect().Width, small * 14, small * 16);
+        Assert.True(large.ById("host")!.Append(taken));
+        rig.Ui.RenderContext();
+        rig.Frame();
+        rig.Ui.RenderContext();
+        Assert.InRange(taken.Rect().Height, 10, 60);
+    }
+
+    [Theory]
+    [InlineData("glow(20000px 20000px 0px 0px red)", 16)]
+    [InlineData("glow(32px 100px 0px 0px red)", 600)]
+    [InlineData("outline(20000px red)", 96)]
+    [InlineData("blur(20000px red)", 300)]
+    [InlineData("MANY", 16)]
+    public void AnEffectOnTextDoesNotStopTheGame(string effect, int size)
+    {
+        using var rig = new ScriptedRig();
+        if (effect == "MANY")
+        {
+            effect = string.Join(", ", Enumerable.Repeat("shadow(1px 1px red)", 5000));
+        }
+
+        long before = Environment.WorkingSet;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Load(rig, $"<!DOCTYPE html><div style=\"font-family: inter; font-size: {size}px; font-effect: {effect}\">ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789</div>");
+        rig.Ui.RenderContext();
+
+        Assert.InRange(clock.Elapsed.TotalSeconds, 0, 10); // it was minutes
+        Assert.InRange(Environment.WorkingSet - before, long.MinValue, 500L << 20);
+    }
 }

@@ -1,0 +1,535 @@
+Text of any size was drawn, whole alphabet and all: one "font-size: 40000px" in a page took 38 GB. Text is drawn at 800 px at most (wider letters do not fit in a texture, and took the whole text with them), large sizes only have the letters that are used, all glyphs and text effects together have a memory limit, and an effect that takes too long is left out. Releasing the glyphs keeps the handles, which elements outside of the documents still hold.
+
+--- a/Include/RmlUi/Core/FontEffect.h
++++ b/Include/RmlUi/Core/FontEffect.h
+@@ -17,6 +17,9 @@ public:
+ 	/// @return True if the effect generates its own textures, false if not. The default implementation returns false.
+ 	virtual bool HasUniqueTexture() const;
+ 
++	/// How many samples of the glyph the effect takes for each pixel of its own texture: what its texture costs in time.
++	virtual int GetSamplesPerPixel() const { return 1; }
++
+ 	/// Requests the effect for a size and position of a single glyph's bitmap.
+ 	/// @param[out] origin The desired origin of the effect's glyph bitmap, as a pixel offset from its original origin. This defaults to (0, 0).
+ 	/// @param[out] dimensions The desired dimensions of the effect's glyph bitmap, in pixels. This defaults to the dimensions of the glyph's original
+--- a/Source/Core/DecoratorText.cpp
++++ b/Source/Core/DecoratorText.cpp
+@@ -29,6 +29,7 @@ DecoratorDataHandle DecoratorText::GenerateElementData(Element* element, BoxArea
+ 	if (!GenerateGeometry(element, *data))
+ 	{
+ 		Log::Message(Log::LT_WARNING, "Could not construct text decorator with text %s on element %s", text.c_str(), element->GetAddress().c_str());
++		delete data;
+ 		return {};
+ 	}
+ 
+--- a/Source/Core/ElementStyle.cpp
++++ b/Source/Core/ElementStyle.cpp
+@@ -997,7 +997,8 @@ PropertyIdSet ElementStyle::ComputeValues(Style::ComputedValues& values, const S
+ 	{
+ 		RMLUI_ZoneScopedN("FontFaceHandle");
+ 		values.font_face_handle(
+-			GetFontEngineInterface()->GetFontFaceHandle(values.font_family(), values.font_style(), values.font_weight(), (int)values.font_size()));
++			GetFontEngineInterface()->GetFontFaceHandle(values.font_family(), values.font_style(), values.font_weight(),
++				values.font_size() > 0.f ? (int)Math::Min(values.font_size(), 10000.f) : 0)); // more than an int holds is not a size
+ 	}
+ 
+ 	// Next, pass inheritable dirty properties onto our children
+--- a/Source/Core/FontEffectBlur.cpp
++++ b/Source/Core/FontEffectBlur.cpp
+@@ -1,4 +1,5 @@
+ #include "FontEffectBlur.h"
++#include "../../Include/RmlUi/Core/Math.h"
+ #include "../../Include/RmlUi/Core/PropertyDefinition.h"
+ #include "Memory.h"
+ 
+@@ -22,7 +23,7 @@ bool FontEffectBlur::Initialise(int _width)
+ 	if (_width <= 0)
+ 		return false;
+ 
+-	width = _width;
++	width = Math::Min(_width, 100);
+ 
+ 	const float std_dev = .4f * float(width);
+ 	const float two_variance = 2.f * std_dev * std_dev;
+@@ -101,7 +102,7 @@ SharedPtr<FontEffect> FontEffectBlurInstancer::InstanceFontEffect(const String&
+ 	Colourb color = properties.GetProperty(id_color)->Get<Colourb>();
+ 
+ 	auto font_effect = MakeShared<FontEffectBlur>();
+-	if (font_effect->Initialise(int(width)))
++	if (font_effect->Initialise(int(Math::Min(width, 1000.f))))
+ 	{
+ 		font_effect->SetColour(color);
+ 		return font_effect;
+--- a/Source/Core/FontEffectBlur.h
++++ b/Source/Core/FontEffectBlur.h
+@@ -18,6 +18,7 @@ public:
+ 	bool Initialise(int width);
+ 
+ 	bool HasUniqueTexture() const override;
++	int GetSamplesPerPixel() const override { return 2 * (2 * width + 1); }
+ 
+ 	bool GetGlyphMetrics(Vector2i& origin, Vector2i& dimensions, const FontGlyph& glyph) const override;
+ 
+--- a/Source/Core/FontEffectGlow.cpp
++++ b/Source/Core/FontEffectGlow.cpp
+@@ -1,4 +1,5 @@
+ #include "FontEffectGlow.h"
++#include "../../Include/RmlUi/Core/Math.h"
+ #include "../../Include/RmlUi/Core/PropertyDefinition.h"
+ #include "Memory.h"
+ 
+@@ -24,8 +25,8 @@ bool FontEffectGlow::Initialise(int _width_outline, int _width_blur, Vector2i _o
+ 	if (_width_outline < 0 || _width_blur < 0)
+ 		return false;
+ 
+-	width_outline = _width_outline;
+-	width_blur = _width_blur;
++	width_outline = Math::Min(_width_outline, 32);
++	width_blur = Math::Min(_width_blur, 100);
+ 	combined_width = width_blur + width_outline;
+ 	offset = _offset;
+ 
+--- a/Source/Core/FontEffectGlow.h
++++ b/Source/Core/FontEffectGlow.h
+@@ -21,6 +21,7 @@ public:
+ 	bool Initialise(int width_outline, int width_blur, Vector2i offset);
+ 
+ 	bool HasUniqueTexture() const override;
++	int GetSamplesPerPixel() const override { return (2 * width_outline + 1) * (2 * width_outline + 1) + 2 * (2 * width_blur + 1); }
+ 
+ 	bool GetGlyphMetrics(Vector2i& origin, Vector2i& dimensions, const FontGlyph& glyph) const override;
+ 
+--- a/Source/Core/FontEffectOutline.cpp
++++ b/Source/Core/FontEffectOutline.cpp
+@@ -1,4 +1,5 @@
+ #include "FontEffectOutline.h"
++#include "../../Include/RmlUi/Core/Math.h"
+ #include "../../Include/RmlUi/Core/PropertyDefinition.h"
+ 
+ namespace Rml {
+@@ -21,7 +22,7 @@ bool FontEffectOutline::Initialise(int _width)
+ 	if (_width <= 0)
+ 		return false;
+ 
+-	width = _width;
++	width = Math::Min(_width, 32);
+ 
+ 	filter.Initialise(width, FilterOperation::Dilation);
+ 	for (int x = -width; x <= width; ++x)
+@@ -84,7 +85,7 @@ SharedPtr<FontEffect> FontEffectOutlineInstancer::InstanceFontEffect(const Strin
+ 	Colourb color = properties.GetProperty(id_color)->Get<Colourb>();
+ 
+ 	auto font_effect = MakeShared<FontEffectOutline>();
+-	if (font_effect->Initialise(int(width)))
++	if (font_effect->Initialise(int(Math::Min(width, 1000.f))))
+ 	{
+ 		font_effect->SetColour(color);
+ 		return font_effect;
+--- a/Source/Core/FontEffectOutline.h
++++ b/Source/Core/FontEffectOutline.h
+@@ -18,6 +18,7 @@ public:
+ 	bool Initialise(int width);
+ 
+ 	bool HasUniqueTexture() const override;
++	int GetSamplesPerPixel() const override { return (2 * width + 1) * (2 * width + 1); }
+ 
+ 	bool GetGlyphMetrics(Vector2i& origin, Vector2i& dimensions, const FontGlyph& glyph) const override;
+ 
+--- a/Source/Core/FontEngineDefault/FontFace.cpp
++++ b/Source/Core/FontEngineDefault/FontFace.cpp
+@@ -1,6 +1,7 @@
+ #include "FontFace.h"
+ #include "../../../Include/RmlUi/Core/Log.h"
+ #include "FontFaceHandleDefault.h"
++#include "FontProvider.h"
+ #include "FreeTypeInterface.h"
+ 
+ namespace Rml {
+@@ -41,6 +42,9 @@ FontFaceHandleDefault* FontFace::GetHandle(int size, bool load_default_glyphs)
+ 		return nullptr;
+ 	}
+ 
++	if (size > FontProvider::MaxSizeOfDefaultGlyphs)
++		load_default_glyphs = false;
++
+ 	// Construct and initialise the new handle.
+ 	auto handle = MakeUnique<FontFaceHandleDefault>();
+ 	if (!handle->Initialize(face, size, load_default_glyphs))
+@@ -59,7 +63,11 @@ FontFaceHandleDefault* FontFace::GetHandle(int size, bool load_default_glyphs)
+ 
+ void FontFace::ReleaseFontResources()
+ {
+-	HandleMap().swap(handles);
++	for (auto& pair : handles)
++	{
++		if (pair.second)
++			pair.second->ReleaseGlyphs();
++	}
+ }
+ 
+ } // namespace Rml
+--- a/Source/Core/FontEngineDefault/FontFaceHandleDefault.cpp
++++ b/Source/Core/FontEngineDefault/FontFaceHandleDefault.cpp
+@@ -30,6 +30,7 @@ FontFaceHandleDefault::~FontFaceHandleDefault()
+ bool FontFaceHandleDefault::Initialize(FontFaceHandleFreetype face, int font_size, bool load_default_glyphs)
+ {
+ 	ft_face = face;
++	has_default_glyphs = load_default_glyphs;
+ 
+ 	RMLUI_ASSERTMSG(layer_configurations.empty(), "Initialize must only be called once.");
+ 
+@@ -46,6 +47,21 @@ bool FontFaceHandleDefault::Initialize(FontFaceHandleFreetype face, int font_siz
+ 	return true;
+ }
+ 
++void FontFaceHandleDefault::ReleaseGlyphs()
++{
++	// The geometry of any text made before this has another version, and is made again before it is drawn.
++	++version;
++	is_layers_dirty = false;
++	layer_configurations.clear();
++	layer_cache.clear();
++	layers.clear();
++	glyphs.clear();
++
++	FreeType::InitialiseFaceHandle(ft_face, metrics.size, glyphs, metrics, has_default_glyphs);
++	base_layer = GetOrCreateLayer(nullptr);
++	layer_configurations.push_back(LayerConfiguration{base_layer});
++}
++
+ const FontMetrics& FontFaceHandleDefault::GetFontMetrics() const
+ {
+ 	return metrics;
+@@ -123,6 +139,17 @@ int FontFaceHandleDefault::GenerateLayerConfiguration(const FontEffectList& font
+ 			return configuration_index;
+ 	}
+ 
++	// Every style that is parsed makes effects of its own, so a page can make any number of them: past these limits the text has none.
++	constexpr size_t max_effects = 16;
++	constexpr size_t max_layers = 1024;
++	if (font_effects.size() > max_effects)
++		return 0;
++	if (layers.size() > max_layers)
++	{
++		FontProvider::HasRoom(metrics.size, SIZE_MAX / 2); // there will be room when the layers that nothing uses any more are released
++		return 0;
++	}
++
+ 	// No match, so we have to generate a new layer configuration.
+ 	layer_configurations.push_back(LayerConfiguration());
+ 	LayerConfiguration& layer_configuration = layer_configurations.back();
+@@ -169,10 +196,11 @@ bool FontFaceHandleDefault::GenerateLayerTexture(Vector<byte>& texture_data, Vec
+ }
+ 
+ int FontFaceHandleDefault::GenerateString(RenderManager& render_manager, TexturedMeshList& mesh_list, StringView string, const Vector2f position,
+-	const ColourbPremultiplied colour, const float opacity, const TextShapingContext& text_shaping_context, const int layer_configuration_index)
++	const ColourbPremultiplied colour, const float opacity, const TextShapingContext& text_shaping_context, int layer_configuration_index)
+ {
+-	RMLUI_ASSERT(layer_configuration_index >= 0);
+-	RMLUI_ASSERT(layer_configuration_index < (int)layer_configurations.size());
++	// An element that was in no document when the glyphs were released still has the index from before.
++	if (layer_configuration_index < 0 || layer_configuration_index >= (int)layer_configurations.size())
++		layer_configuration_index = 0;
+ 
+ 	int geometry_index = 0;
+ 	int line_width = 0;
+@@ -349,6 +377,10 @@ const FontGlyph* FontFaceHandleDefault::GetOrAppendGlyph(Character& character, b
+ 	auto it_glyph = glyphs.find(character);
+ 	if (it_glyph == glyphs.end())
+ 	{
++		// Left out, until the memory is released.
++		if (!FontProvider::HasRoom(metrics.size))
++			return nullptr;
++
+ 		bool result = AppendGlyph(character);
+ 
+ 		if (result)
+@@ -387,6 +419,11 @@ const FontGlyph* FontFaceHandleDefault::GetOrAppendGlyph(Character& character, b
+ 			if (it_glyph == glyphs.end())
+ 			{
+ 				character = Character::Replacement;
++				if (glyphs.find(character) == glyphs.end())
++				{
++					FreeType::AppendReplacementGlyph(metrics.size, glyphs);
++					is_layers_dirty = true;
++				}
+ 				it_glyph = glyphs.find(character);
+ 				if (it_glyph == glyphs.end())
+ 					return nullptr;
+--- a/Source/Core/FontEngineDefault/FontFaceHandleDefault.h
++++ b/Source/Core/FontEngineDefault/FontFaceHandleDefault.h
+@@ -20,6 +20,9 @@ public:
+ 
+ 	bool Initialize(FontFaceHandleFreetype face, int font_size, bool load_default_glyphs);
+ 
++	/// Gives back the memory of the glyphs, their textures and the font effects, and starts again.
++	void ReleaseGlyphs();
++
+ 	const FontMetrics& GetFontMetrics() const;
+ 
+ 	const FontGlyphMap& GetGlyphs() const;
+@@ -112,6 +115,7 @@ private:
+ 	using KerningPairs = UnorderedMap<AsciiPair, KerningIntType>;
+ 	KerningPairs kerning_pair_cache;
+ 
++	bool has_default_glyphs = false;
+ 	bool has_kerning = false;
+ 	bool is_layers_dirty = false;
+ 	int version = 0;
+--- a/Source/Core/FontEngineDefault/FontFaceLayer.cpp
++++ b/Source/Core/FontEngineDefault/FontFaceLayer.cpp
+@@ -1,6 +1,9 @@
+ #include "FontFaceLayer.h"
++#include "../../../Include/RmlUi/Core/Log.h"
++#include "../../../Include/RmlUi/Core/Math.h"
+ #include "../../../Include/RmlUi/Core/RenderManager.h"
+ #include "FontFaceHandleDefault.h"
++#include "FontProvider.h"
+ #include <string.h>
+ #include <type_traits>
+ 
+@@ -25,6 +28,8 @@ bool FontFaceLayer::Generate(const FontFaceHandleDefault* handle, const FontFace
+ 		character_boxes.clear();
+ 		textures_owned.clear();
+ 		textures_ptr = &textures_owned;
++		FontProvider::AddMemory(0, memory);
++		memory = 0;
+ 	}
+ 
+ 	const FontGlyphMap& glyphs = handle->GetGlyphs();
+@@ -70,6 +75,7 @@ bool FontFaceLayer::Generate(const FontFaceHandleDefault* handle, const FontFace
+ 	{
+ 		// Initialise the texture layout for the glyphs.
+ 		character_boxes.reserve(glyphs.size());
++		size_t effect_pixels = 0;
+ 		for (auto& pair : glyphs)
+ 		{
+ 			Character character = pair.first;
+@@ -95,6 +101,26 @@ bool FontFaceLayer::Generate(const FontFaceHandleDefault* handle, const FontFace
+ 
+ 			// Add the character's dimensions into the texture layout engine.
+ 			texture_layout.AddRectangle((int)character, glyph_dimensions);
++			effect_pixels += size_t(glyph_dimensions.x) * size_t(glyph_dimensions.y);
++		}
++
++		// The textures of an effect: their memory, and the time they take, which counts as memory. Too much of either, and the text is drawn without the effect.
++		// (Those of the letters themselves are counted with each glyph.)
++		if (effect)
++		{
++			constexpr size_t max_samples = 500 * 1000 * 1000;
++			const size_t samples = effect_pixels * size_t(effect->GetSamplesPerPixel());
++			const size_t needed = Math::Max(effect_pixels * 6, samples / 4);
++			if (samples > max_samples || !FontProvider::HasRoom(handle->GetFontMetrics().size, needed))
++			{
++				if (samples > max_samples)
++					Log::Message(Log::LT_WARNING, "A font effect is too wide for text of %d px, and is not drawn.", handle->GetFontMetrics().size);
++				character_boxes.clear();
++				texture_layout = TextureLayout{};
++				return false;
++			}
++			memory = needed;
++			FontProvider::AddMemory(memory);
+ 		}
+ 
+ 		constexpr int max_texture_dimensions = 1024;
+--- a/Source/Core/FontEngineDefault/FontFaceLayer.h
++++ b/Source/Core/FontEngineDefault/FontFaceLayer.h
+@@ -88,6 +88,7 @@ private:
+ 
+ 	TextureList textures_owned;
+ 	TextureList* textures_ptr = &textures_owned;
++	size_t memory = 0;
+ 
+ 	TextureLayout texture_layout;
+ 	CharacterMap character_boxes;
+--- a/Source/Core/FontEngineDefault/FontProvider.cpp
++++ b/Source/Core/FontEngineDefault/FontProvider.cpp
+@@ -57,7 +57,7 @@ FontFaceHandleDefault* FontProvider::GetFontFaceHandle(const String& family, Sty
+ 	if (it == families.end())
+ 		return nullptr;
+ 
+-	return it->second->GetFaceHandle(style, weight, size);
++	return it->second->GetFaceHandle(style, weight, Math::Clamp(size, 1, MaxFontSize));
+ }
+ 
+ int FontProvider::CountFallbackFontFaces()
+@@ -78,10 +78,36 @@ FontFaceHandleDefault* FontProvider::GetFallbackFontFace(int index, int font_siz
+ void FontProvider::ReleaseFontResources()
+ {
+ 	RMLUI_ASSERT(g_font_provider);
++	g_font_provider->memory = 0;
++	g_font_provider->full = false;
+ 	for (auto& name_family : g_font_provider->font_families)
+ 		name_family.second->ReleaseFontResources();
+ }
+ 
++bool FontProvider::HasRoom(int font_size, size_t bytes)
++{
++	constexpr int small_text = 64;
++	constexpr size_t megabyte = 1024 * 1024;
++
++	FontProvider& provider = Get();
++	if (provider.memory + bytes < (font_size > small_text ? 256 : 512) * megabyte)
++		return true;
++	provider.full = true;
++	return false;
++}
++
++void FontProvider::AddMemory(size_t added, size_t removed)
++{
++	size_t& memory = Get().memory;
++	memory -= Math::Min(memory, removed);
++	memory += added;
++}
++
++bool FontProvider::IsFull()
++{
++	return g_font_provider && g_font_provider->full;
++}
++
+ bool FontProvider::LoadFontFace(const String& file_name, int face_index, bool fallback_face, Style::FontWeight weight)
+ {
+ 	return LoadFontFace(file_name, face_index, {}, Style::FontStyle::Normal, weight, fallback_face);
+--- a/Source/Core/FontEngineDefault/FontProvider.h
++++ b/Source/Core/FontEngineDefault/FontProvider.h
+@@ -52,9 +52,22 @@ public:
+ 	/// Return a font face handle with the given index, at the given font size.
+ 	static FontFaceHandleDefault* GetFallbackFontFace(int index, int font_size);
+ 
+-	/// Releases resources owned by sized font faces, including their textures and rendered glyphs.
++	/// Releases resources owned by sized font faces, including their textures and rendered glyphs. The handles stay valid, and draw their glyphs again
++	/// when they are asked for: elements outside of the documents (a dragged copy, one that a script has taken out) may hold them.
+ 	static void ReleaseFontResources();
+ 
++	/// The largest size text is drawn at: the widest letters still fit in a texture (FontFaceLayer.cpp).
++	static constexpr int MaxFontSize = 800;
++	/// Up to this size a handle starts with all common letters. A larger one only gets those that are used.
++	static constexpr int MaxSizeOfDefaultGlyphs = 96;
++
++	/// Whether there is memory for more glyphs of this size. Small text has a reserve of its own, so that large text cannot use it up.
++	static bool HasRoom(int font_size, size_t bytes = 0);
++	/// Counts the memory that glyphs and textures take, or give back.
++	static void AddMemory(size_t added, size_t removed = 0);
++	/// Whether something was left out for lack of memory since the last ReleaseFontResources(), which makes room again.
++	static bool IsFull();
++
+ private:
+ 	FontProvider();
+ 	~FontProvider();
+@@ -73,6 +86,9 @@ private:
+ 	FontFamilyMap font_families;
+ 	FontFaceList fallback_font_faces;
+ 
++	size_t memory = 0;
++	bool full = false;
++
+ 	static const String debugger_font_family_name;
+ };
+ 
+--- a/Source/Core/FontEngineDefault/FreeTypeInterface.cpp
++++ b/Source/Core/FontEngineDefault/FreeTypeInterface.cpp
+@@ -1,4 +1,5 @@
+ #include "FreeTypeInterface.h"
++#include "FontProvider.h"
+ #include "../../../Include/RmlUi/Core/ComputedValues.h"
+ #include "../../../Include/RmlUi/Core/FontMetrics.h"
+ #include "../../../Include/RmlUi/Core/Log.h"
+@@ -8,6 +9,7 @@
+ #include <string.h>
+ #include FT_FREETYPE_H
+ #include FT_MULTIPLE_MASTERS_H
++#include FT_OUTLINE_H
+ #include FT_TRUETYPE_TABLES_H
+ 
+ namespace Rml {
+@@ -21,6 +23,14 @@ static bool SetFontSize(FT_Face ft_face, int font_size, float& out_bitmap_scalin
+ static void BitmapDownscale(byte* bitmap_new, int new_width, int new_height, const byte* bitmap_source, int width, int height, int pitch,
+ 	ColorFormat color_format);
+ 
++// The bitmap of a glyph and its place in the texture that is made of it when it is drawn, 1024 by 1024 at most: from half of that on, a letter has one of its own.
++static size_t MemoryOf(Rml::Vector2i dimensions, int bytes_per_pixel)
++{
++	const size_t pixels = size_t(dimensions.x) * size_t(dimensions.y);
++	const bool alone = dimensions.x > 510 || dimensions.y > 510;
++	return pixels * size_t(bytes_per_pixel) + (alone ? size_t(4 * 1024 * 1024) : pixels * 6);
++}
++
+ static int ConvertFixed16_16ToInt(int32_t fx)
+ {
+ 	return fx / 0x10000;
+@@ -255,11 +265,13 @@ static void BuildGlyphMap(FT_Face ft_face, int size, FontGlyphMap& glyphs, const
+ 		FT_ULong code_min = 32;
+ 		FT_ULong code_max = 126;
+ 
+-		for (FT_ULong character_code = code_min; character_code <= code_max; ++character_code)
++		for (FT_ULong character_code = code_min; character_code <= code_max && FontProvider::HasRoom(size); ++character_code)
+ 			BuildGlyph(ft_face, (Character)character_code, glyphs, bitmap_scaling_factor);
+ 	}
++}
+ 
+-	// Add a replacement character for rendering unknown characters.
++void FreeType::AppendReplacementGlyph(int size, FontGlyphMap& glyphs)
++{
+ 	Character replacement_character = Character::Replacement;
+ 	auto it = glyphs.find(replacement_character);
+ 	if (it == glyphs.end())
+@@ -271,6 +283,7 @@ static void BuildGlyphMap(FT_Face ft_face, int size, FontGlyphMap& glyphs, const
+ 
+ 		glyph.bitmap_owned_data.reset(new byte[glyph.bitmap_dimensions.x * glyph.bitmap_dimensions.y]);
+ 		glyph.bitmap_data = glyph.bitmap_owned_data.get();
++		FontProvider::AddMemory(MemoryOf(glyph.bitmap_dimensions, 1));
+ 
+ 		for (int y = 0; y < glyph.bitmap_dimensions.y; y++)
+ 		{
+@@ -304,6 +317,17 @@ static bool BuildGlyph(FT_Face ft_face, const Character character, FontGlyphMap&
+ 		Rml::Log::Message(Rml::Log::LT_WARNING, "Unable to load glyph at index '%u' in font face '%s %s'; FreeType error 0x%x.",
+ 			(unsigned int)index, ft_face->family_name, ft_face->style_name, error);
+ #endif
++		return false;
++	}
++
++	// A font may hold glyphs of any size, however small the text is. What does not fit in a texture (FontFaceLayer.cpp) would take the other letters with it.
++	constexpr int max_dimension = 1022;
++	if (ft_face->glyph->format == FT_GLYPH_FORMAT_OUTLINE)
++	{
++		FT_BBox box;
++		FT_Outline_Get_CBox(&ft_face->glyph->outline, &box);
++		if ((box.xMax - box.xMin) / 64 > max_dimension || (box.yMax - box.yMin) / 64 > max_dimension)
++			return false;
+ 	}
+ 
+ 	error = FT_Render_Glyph(ft_face->glyph, FT_RENDER_MODE_NORMAL);
+@@ -317,8 +341,13 @@ static bool BuildGlyph(FT_Face ft_face, const Character character, FontGlyphMap&
+ 		Rml::Log::Message(Rml::Log::LT_WARNING, "Unable to render glyph at index '%u' in font face '%s %s'; FreeType error 0x%x.",
+ 			(unsigned int)index, ft_face->family_name, ft_face->style_name, error);
+ #endif
++		return false;
+ 	}
+ 
++	if (float(ft_face->glyph->bitmap.width) * bitmap_scaling_factor > float(max_dimension) ||
++		float(ft_face->glyph->bitmap.rows) * bitmap_scaling_factor > float(max_dimension))
++		return false;
++
+ 	auto result = glyphs.emplace(character, FontGlyph{});
+ 	if (!result.second)
+ 	{
+@@ -368,6 +397,7 @@ static bool BuildGlyph(FT_Face ft_face, const Character character, FontGlyphMap&
+ 
+ 			glyph.bitmap_owned_data.reset(new byte[glyph.bitmap_dimensions.x * glyph.bitmap_dimensions.y * num_bytes_per_pixel]);
+ 			glyph.bitmap_data = glyph.bitmap_owned_data.get();
++			FontProvider::AddMemory(MemoryOf(glyph.bitmap_dimensions, num_bytes_per_pixel));
+ 			byte* destination_bitmap = glyph.bitmap_owned_data.get();
+ 			const byte* source_bitmap = ft_glyph->bitmap.buffer;
+ 
+--- a/Source/Core/FontEngineDefault/FreeTypeInterface.h
++++ b/Source/Core/FontEngineDefault/FreeTypeInterface.h
+@@ -30,6 +30,9 @@ namespace FreeType {
+ 	// Build a new glyph representing the given code point and append to 'glyphs'.
+ 	bool AppendGlyph(FontFaceHandleFreetype face, int font_size, Character character, FontGlyphMap& glyphs);
+ 
++	// Adds the box that stands for a character no font has.
++	void AppendReplacementGlyph(int font_size, FontGlyphMap& glyphs);
++
+ 	// Returns the kerning between two characters.
+ 	// 'font_size' value of zero assumes the font size is already set on the face, and skips this step for performance reasons.
+ 	int GetKerning(FontFaceHandleFreetype face, int font_size, Character lhs, Character rhs);
