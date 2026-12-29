@@ -169,6 +169,102 @@ public struct NavObstacle
     public static NavObstacle Default => new() { Radius = DefaultRadius, Height = DefaultHeight, Size = DefaultSize };
 }
 
+/// <summary>How agents are moved over a <see cref="NavLink"/>. Walk is 0 so that a scene file that leaves it out gets it.</summary>
+public enum NavLinkMotion : byte
+{
+    /// <summary>In a straight line from one end to the other: a ladder, a plank, a gap in the mesh.</summary>
+    Walk = 0,
+
+    /// <summary>In an arc that rises <see cref="NavLink.JumpHeight"/> above the higher end: a jump over a gap, up a ledge or down from it.</summary>
+    Jump = 1,
+
+    /// <summary>
+    /// Not at all: a script moves the entity (a lift, a climbing animation, a teleporter), from <c>navigation.link_started</c> until the entity is at the other end or the script calls <c>navigation:finish_link</c>.
+    /// </summary>
+    Manual = 2,
+}
+
+/// <summary>
+/// A way from one place of the navigation mesh to another that is not ground: a jump over a gap, a ladder, a drop from a ledge, a teleporter. It starts at the entity and leads to <see cref="Target"/> or <see cref="End"/>; paths go
+/// through it, and a <see cref="NavAgent"/> that comes to it is moved over (<see cref="Motion"/>). It works in every volume that its start is in, dynamic or not, <b>at once and without a bake</b>: it can be added, moved and
+/// switched off while the game runs. Each end is moved to the ground near it (about twice the agent's radius away at most, so an end can be put right at a ledge), and a link reaches no further than the next tile of the mesh.
+/// </summary>
+[Component(Local = true)]
+public struct NavLink
+{
+    /// <summary>The entity the link leads to: its position is the other end. None (0) is <see cref="End"/>.</summary>
+    [Property(Category = "Link")]
+    public Entity Target;
+
+    /// <summary>The other end in the entity's own space (turned and scaled with it), when there is no <see cref="Target"/>. 0 is 3 metres forward (+Z).</summary>
+    [Property(Step = 0.1, Category = "Link")]
+    public Vector3 End;
+
+    /// <summary>The link can only be crossed from the entity to the other end (a drop from a ledge, a slide).</summary>
+    [Property(Category = "Link")]
+    public bool OneWay;
+
+    /// <summary>How agents are moved over the link: in a straight line, in an arc, or by a script.</summary>
+    [Property(Category = "Movement")]
+    public NavLinkMotion Motion;
+
+    /// <summary>How fast agents cross the link, in metres per second along it. 0 is the agent's own top speed.</summary>
+    [Property(Min = 0, Step = 0.1, Category = "Movement")]
+    public float Speed;
+
+    /// <summary>How far a <see cref="NavLinkMotion.Jump"/> rises above the higher end, in metres. 0 is 0.5.</summary>
+    [Property(Min = 0, Step = 0.1, Category = "Movement")]
+    public float JumpHeight;
+
+    /// <summary>The area the link counts as for queries, which can leave it out or give it a cost, as they do the area of a <see cref="NavArea"/>. 0 is 1, plain ground.</summary>
+    [Property(Min = 0, Max = 63, Step = 1, Category = "Path")]
+    public byte Area;
+
+    /// <summary>
+    /// What it costs to cross, as a multiple of the same distance on plain ground: more makes agents prefer to walk round. It is the cost of the <see cref="Area"/>'s number, everywhere in the volume, so it counts only for an area of
+    /// its own (2 to 63). 0 is 1.
+    /// </summary>
+    [Property(Min = 0, Step = 0.1, Category = "Path")]
+    public float Cost;
+
+    /// <summary>True switches the link off: no path goes through it (a locked door, a broken ladder). An agent that is on it crosses it to the end.</summary>
+    [Property(Category = "Link")]
+    public bool Disabled;
+
+    /// <summary>The other end that a zero <see cref="End"/> stands for.</summary>
+    public static readonly Vector3 DefaultEnd = new(0, 0, 3);
+
+    /// <summary>The jump height that 0 stands for.</summary>
+    public const float DefaultJumpHeight = 0.5f;
+
+    /// <summary>The other end as the system uses it: a zero or not finite <see cref="End"/> is <see cref="DefaultEnd"/>.</summary>
+    public readonly Vector3 ResolvedEnd => End != default && float.IsFinite(End.LengthSquared()) ? End : DefaultEnd;
+
+    /// <summary>The jump height as the system uses it: 0, a negative number or one that is not finite is <see cref="DefaultJumpHeight"/>.</summary>
+    public readonly float ResolvedJumpHeight => float.IsFinite(JumpHeight) && JumpHeight > 0 ? JumpHeight : DefaultJumpHeight;
+
+    /// <summary>The usual link with its numbers written out: 3 metres forward, both ways, crossed in a straight line.</summary>
+    public static NavLink Default => new() { End = DefaultEnd, JumpHeight = DefaultJumpHeight };
+
+    /// <summary>
+    /// A point of the way over a link, for <paramref name="t"/> from 0 (<paramref name="start"/>) to 1 (<paramref name="end"/>): on the straight line for every motion but <see cref="NavLinkMotion.Jump"/>, whose arc is highest
+    /// <paramref name="jumpHeight"/> above the higher end.
+    /// </summary>
+    public static Vector3 PointOn(NavLinkMotion motion, Vector3 start, Vector3 end, float jumpHeight, float t)
+    {
+        Vector3 point = Vector3.Lerp(start, end, t);
+        if (motion == NavLinkMotion.Jump)
+        {
+            // y = the line + 4 h t (1 - t), with the h whose highest point is the jump height above the higher end.
+            float rise = MathF.Abs(end.Y - start.Y);
+            float h = (rise + (2 * jumpHeight) + (2 * MathF.Sqrt(jumpHeight * (rise + jumpHeight)))) / 4;
+            point.Y += 4 * h * t * (1 - t);
+        }
+
+        return point;
+    }
+}
+
 /// <summary>How hard an agent works to keep out of the way of other agents and obstacles it meets; a better quality looks at more directions to step to and costs more time for each agent. Medium is 0 so that a scene file that leaves it out gets it.</summary>
 public enum NavAvoidance : byte
 {

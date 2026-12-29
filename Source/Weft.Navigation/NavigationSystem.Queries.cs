@@ -47,7 +47,7 @@ public sealed partial class NavigationSystem
 
     private static Double3 World(VolumeState state, Vector3 local) => state.Centre + local;
 
-    // The areas' costs of every volume, from the NavArea components as they are now; they are looked at once for each frame.
+    // The areas' costs of every volume, from the NavArea and NavLink components as they are now; they are looked at once for each frame.
     private void RefreshCosts()
     {
         if (!_costsDirty)
@@ -66,22 +66,36 @@ public sealed partial class NavigationSystem
             Vector3 half = state.Settings.Size / 2;
             foreach ((NavArea area, Double3 position) in _foundAreas)
             {
-                if (area.Area == 0 || !(area.Cost > 0) || !float.IsFinite(area.Cost) || area.Area >= state.Costs.Length)
-                {
-                    continue;
-                }
+                AddCost(state, set, area.Area, area.Cost, position, half);
+            }
 
-                var at = (Vector3)(position - state.Centre);
-                if (MathF.Abs(at.X) > half.X || MathF.Abs(at.Y) > half.Y || MathF.Abs(at.Z) > half.Z)
+            foreach (FoundLink link in _foundLinks)
+            {
+                // Plain ground has no cost of a link's: it would be the cost of all of it.
+                if (link.Link.Area > 1)
                 {
-                    continue;
+                    AddCost(state, set, link.Link.Area, link.Link.Cost, link.Start, half);
                 }
-
-                // Two boxes of one area with different costs: the dearer wins, whichever was found first.
-                state.Costs[area.Area] = set[area.Area] ? MathF.Max(state.Costs[area.Area], area.Cost) : area.Cost;
-                set[area.Area] = true;
             }
         }
+    }
+
+    private static void AddCost(VolumeState state, Span<bool> set, byte area, float cost, Double3 position, Vector3 half)
+    {
+        if (area == 0 || !(cost > 0) || !float.IsFinite(cost) || area >= state.Costs.Length)
+        {
+            return;
+        }
+
+        var at = (Vector3)(position - state.Centre);
+        if (MathF.Abs(at.X) > half.X || MathF.Abs(at.Y) > half.Y || MathF.Abs(at.Z) > half.Z)
+        {
+            return;
+        }
+
+        // Two of one area with different costs: the dearer wins, whichever was found first.
+        state.Costs[area] = set[area] ? MathF.Max(state.Costs[area], cost) : cost;
+        set[area] = true;
     }
 
     private NvFilter FilterOf(VolumeState state, NavQueryOptions? options)

@@ -6,13 +6,13 @@
 
 | Type | Responsibility |
 |---|---|
-| `NavMeshVolume`, `NavArea`, `NavObstacle`, `NavAgent` | ECS data components (`Components.cs`). |
+| `NavMeshVolume`, `NavArea`, `NavObstacle`, `NavLink`, `NavAgent` | ECS data components (`Components.cs`). |
 | `NavBakeSettings` | Resolves zero defaults (`Resolve`), computes effective tile size, validates box bounds. |
 | `NavMeshBaker` | Static pipeline: `Gather` (main thread) and `Bake` (worker threads); usable without a session. |
 | `NavMeshData` | Immutable managed `.wnav` payload (`Parse`, `ToBytes`), holding static tiles or dynamic tile-cache layers. |
 | `NavMeshInstance` | Owns native `NvNavmesh`, `NvQuery`, and (when dynamic) tile cache + `NavCrowd` (disposed before mesh). |
 | `NavCrowd` | Managed wrapper around one `dtCrowd` (agent CRUD, targets, `Update`, snapshots, path corners). |
-| `NavigationSystem` | `[WeftClass]` exposed as Luau `navigation` (volumes, async bakes, `.wnav` loading, queries, `Baked` signal, `.Agents.cs`, `.Obstacles.cs`, `.Debug.cs`). |
+| `NavigationSystem` | `[WeftClass]` exposed as Luau `navigation` (volumes, async bakes, `.wnav` loading, queries, `Baked` signal, `.Agents.cs`, `.Obstacles.cs`, `.Links.cs`, `.Debug.cs`). |
 
 `ScriptSession` creates `NavigationSystem` and calls `Update` **after physics and before ECS world progress** (disposed before `PhysicsWorld`). Standalone scripts may also construct `NavigationSystem.create(world, physics)` without VFS access.
 
@@ -43,6 +43,15 @@ Dynamic volumes (`NavMeshVolume.Dynamic`) bake tile heightfield layers (`nv_bake
 - **`SyncObstacles`:** Tracks `NavObstacle` poses inside each dynamic volume (dirty threshold: >0.1 m position or >3° yaw) and queues add/move (remove+add)/remove `ObstacleOp`s. Shapes extend downward by two cell heights to ensure floor cutting; yaw matches `NavArea`'s Y-rotation convention. Static volumes ignore obstacles (logged once per obstacle).
 - **Queue & budget:** Detour caps pending requests at 64 (`NV_ERR_FULL` triggers one `nv_tilecache_update(1)` retry, deferring overflow to next frame; exceeding 1024 obstacles logs an error and drops). Each update executes up to `TilesPerUpdate` (default 4, min 1) `nv_tilecache_update(1)` calls per dynamic volume (`TilesRebuilt` records the max). Rebuilt tiles replace in place; active crowd agents automatically re-plan invalidated corridors.
 
+## Links
+
+`NavLink`s are Detour off-mesh connections that are put into the live mesh, never into a file: a bake knows nothing of them, and links work on static and dynamic volumes alike.
+
+- **`nv_navmesh_set_links`:** Takes the whole set, finds what changed by ID, and puts only the tiles with an end of a changed link in again (`Weave`: the ground is copied, and what Detour's builder adds for connections is added). The tile cache's build callback gives a rebuilt tile the same links. `nv_navmesh_serialize` and `nv_navmesh_poly_count` leave links out, and the same mesh is always the same bytes.
+- **`SyncLinks`:** Each `Update` (and `Refresh`, in the editor) resolves both ends and snaps them to the mesh. `WhyNotConnected` says what is wrong with a link that has no ground at an end or reaches past the next tile (Detour connects neighbours only).
+- **Crossing:** `Native/recast/patches/0004-connections-by-the-host.patch` makes the crowd hold an agent at a connection until the host ends it, in place of Detour's fixed animation. `UpdateAgents` moves it (`NavLink.PointOn`) with `nv_crowd_place_on_link` and `nv_crowd_leave_link`. A crossing outlives its link, a crowd that grows and a mesh that is replaced. `LinkStarted` and `LinkEnded` are emitted after all writes.
+- **Costs:** A link's area takes part in the per-frame area costs with the `NavArea`s, for areas `>= 2`.
+
 ## Queries and debug drawing
 
 - **Queries:** Single-threaded per `NavMeshInstance` (2048 nodes, 256 path polys), converting world `Double3` <-> volume-local `float3`. `NearestPoint` clamps Detour hits to the requested extents box. Random queries use the system's owned `System.Random` (`Seed`).
@@ -70,8 +79,8 @@ Little-endian binary file (`AssetFormats.NavMesh`, `AssetFormKind.Plain`—commi
 | 72 | `u32` mesh byte length + `NVMS` payload ([Recast](native/native-libraries.md#recast-navigation-weftnativerecast)); may be `0` in v2 |
 | After mesh | *(v2 only)* `u32` layer count, then `count * (u32 size, layer bytes)` for `nv_tilecache_add_layer` |
 
-`NavMeshData.Parse` validates magic, version (`1..2`), lengths, finite settings, and layer framing (`ContentException` on error); `nv_navmesh_deserialize` and `nv_tilecache_add_layer` validate the contents (every index, count, coordinate and cell connection: Detour uses them unchecked, and the file may be a mod's) and refuse the file with `NV_ERR_DATA`. Off-mesh connections are refused: no bake makes them. Static volumes still write v1; mismatched volume settings log a warning once and still load the file.
+`NavMeshData.Parse` validates magic, version (`1..2`), lengths, finite settings, and layer framing (`ContentException` on error); `nv_navmesh_deserialize` and `nv_tilecache_add_layer` validate the contents (every index, count, coordinate and cell connection: Detour uses them unchecked, and the file may be a mod's) and refuse the file with `NV_ERR_DATA`. Off-mesh connections are refused: no bake makes them, and links are put in at run time. Static volumes still write v1; mismatched volume settings log a warning once and still load the file.
 
 ## Tests
 
-`Tests/Weft.Navigation.Tests` (baking, determinism, precision at 1e6 m, `.wnav` v1/v2, crowds, dynamic obstacles, `DrawDebug`), `Tests/Weft.Host.Tests/NavigationScriptTests`, `Tests/Luau/navigation.test.luau`, `Tests/Weft.Native.Tests` (`aj_body_get_triangles`), and `Tests/Weft.Editor.Tests/NavigationEditorTests`.
+`Tests/Weft.Navigation.Tests` (baking, determinism, precision at 1e6 m, `.wnav` v1/v2, crowds, dynamic obstacles, links, `DrawDebug`), `Tests/Weft.Host.Tests/NavigationScriptTests`, `Tests/Luau/navigation.test.luau`, `Tests/Weft.Native.Tests` (`aj_body_get_triangles`), and `Tests/Weft.Editor.Tests/NavigationEditorTests`.

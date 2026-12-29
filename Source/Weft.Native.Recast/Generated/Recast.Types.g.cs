@@ -41,6 +41,15 @@ public enum NvTargetState : uint
     Velocity = 6,
 }
 
+/// <summary>The link that an agent in the state NV_AGENT_OFFMESH is on.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct NvAgentLink
+{
+    public uint Id;
+    public NvVec3 Start;
+    public NvVec3 End;
+}
+
 [StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct NvAgentParams
 {
@@ -172,6 +181,19 @@ public unsafe partial struct NvGeometry
     public int* Indices;
     public uint TriangleCount;
     public byte* Areas;
+}
+
+/// <summary>A link: a way from one place of the navmesh to another that is not ground (a jump, a ladder, a door between two floors). Paths go through it and agents stop at it to be moved over (see NvAgentLink). Both ends should be on the navmesh (nv_query_nearest_point): an end is connected to the ground within `radius` of it on the ground plane and the agent's climb in height.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct NvLink
+{
+    public NvVec3 Start;
+    public NvVec3 End;
+    public float Radius;
+    public uint Id;
+    public ushort Flags;
+    public byte Area;
+    public CBool Bidirectional;
 }
 
 [StructLayout(LayoutKind.Sequential)]

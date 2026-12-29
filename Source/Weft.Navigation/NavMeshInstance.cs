@@ -184,6 +184,20 @@ internal sealed unsafe class NavMeshInstance : IDisposable
         return upToDate;
     }
 
+    // ---- Links -----------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Makes <paramref name="links"/> the links of the mesh; the tiles where one came, went or changed are put in again. The status is <see cref="NvStatus"/>.</summary>
+    public int SetLinks(ReadOnlySpan<NvLink> links)
+    {
+        fixed (NvLink* at = links)
+        {
+            return RecastApi.NavmeshSetLinks(_mesh, at, (uint)links.Length);
+        }
+    }
+
+    /// <summary>Whether the link with that id has ground at both ends now.</summary>
+    public bool IsLinkConnected(uint id) => RecastApi.NavmeshLinkConnected(_mesh, id);
+
     // ---- Debug -----------------------------------------------------------------------------------------------------------------------
 
     /// <summary>Counts the times the tile cache was asked to rebuild tiles: what a drawing of the mesh made earlier is checked against.</summary>

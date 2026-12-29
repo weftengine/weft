@@ -329,14 +329,52 @@ struct IdentityCompressor : dtTileCacheCompressor
 
 IdentityCompressor g_identity;
 
-// Gives each polygon the flags of its area when the tile cache builds a tile.
+// The links of a navmesh, and the same as the arrays that Detour's tile builder takes.
+struct LinkSet
+{
+    std::vector<NvLink> links;
+    std::vector<float> verts;
+    std::vector<float> radii;
+    std::vector<unsigned short> flags;
+    std::vector<unsigned char> areas;
+    std::vector<unsigned char> directions;
+    std::vector<unsigned int> ids;
+
+    void Set(std::vector<NvLink>&& value)
+    {
+        LinkSet made;
+        for (const NvLink& link : value)
+        {
+            made.verts.insert(made.verts.end(), {link.start.x, link.start.y, link.start.z, link.end.x, link.end.y, link.end.z});
+            made.radii.push_back(link.radius);
+            made.flags.push_back(link.flags);
+            made.areas.push_back(link.area);
+            made.directions.push_back(link.bidirectional ? DT_OFFMESH_CON_BIDIR : 0);
+            made.ids.push_back(link.id);
+        }
+        made.links = std::move(value);
+        *this = std::move(made);
+    }
+};
+
+// Gives each polygon the flags of its area when the tile cache builds a tile, and the tile the links that start in it.
 struct AreaFlagsProcess : dtTileCacheMeshProcess
 {
     uint16_t flags[NV_AREA_COUNT];
+    const LinkSet* links = nullptr;
     void process(dtNavMeshCreateParams* params, unsigned char* polyAreas, unsigned short* polyFlags) override
     {
         for (int i = 0; i < params->polyCount; i++)
             polyFlags[i] = flags[polyAreas[i] & 63];
+        if (!links || links->links.empty())
+            return;
+        params->offMeshConVerts = links->verts.data();
+        params->offMeshConRad = links->radii.data();
+        params->offMeshConFlags = links->flags.data();
+        params->offMeshConAreas = links->areas.data();
+        params->offMeshConDir = links->directions.data();
+        params->offMeshConUserID = links->ids.data();
+        params->offMeshConCount = static_cast<int>(links->links.size());
     }
 };
 
@@ -358,6 +396,7 @@ struct NvBlobList
 struct NvNavMesh
 {
     dtNavMesh* mesh = nullptr;
+    LinkSet links;
     ~NvNavMesh() { dtFreeNavMesh(mesh); }
 };
 
@@ -724,7 +763,7 @@ bool TileDataValid(const uint8_t* data, size_t size, dtMeshHeader& copy)
 }
 
 // Detour uses the indices in a tile as they are, and a tile may come from the file of a mod: every index has to be inside the array it is for. `data` is aligned and TileDataValid.
-// Off-mesh connections are refused: no bake of ours makes them.
+// Off-mesh connections are refused: no bake of ours makes them, links are put in by nv_navmesh_set_links.
 bool TileContentValid(const uint8_t* data, const dtMeshHeader& h)
 {
     if (h.polyCount < 1 || h.maxLinkCount < 1 || h.offMeshConCount != 0 || h.detailMeshCount != h.polyCount)
@@ -821,6 +860,142 @@ int32_t AddTileData(dtNavMesh* mesh, const uint8_t* data, size_t size)
         return NV_ERR_DATA;
     }
     return NV_OK;
+}
+
+// Which tile, of the 3 by 3 round a box, a point is in, as Detour's builder has it: 0xff is the box itself (its low borders count as in it, its high ones do not).
+unsigned char SideOf(const NvVec3& p, const dtMeshHeader& h)
+{
+    const int x = p.x >= h.bmax[0] ? 1 : p.x < h.bmin[0] ? -1 : 0;
+    const int z = p.z >= h.bmax[2] ? 1 : p.z < h.bmin[2] ? -1 : 0;
+    if (x == 0 && z == 0)
+        return 0xff;
+    if (x > 0)
+        return z == 0 ? 0 : z > 0 ? 1 : 7;
+    if (x < 0)
+        return z == 0 ? 4 : z > 0 ? 3 : 5;
+    return z > 0 ? 2 : 6;
+}
+
+// Whether a link that starts at `p` is stored in the tile.
+bool StartsIn(const NvLink& link, const dtMeshHeader& h)
+{
+    return SideOf(link.start, h) == 0xff && link.start.y >= h.bmin[1] - h.walkableClimb && link.start.y <= h.bmax[1] + h.walkableClimb;
+}
+
+// The data of a tile with `links` in place of the off-mesh connections it has: the ground is copied, and what Detour's builder adds for connections (two vertices, a polygon and the connection for each that starts
+// in the tile, and room for the links of both ends) is added again. A buffer of dtAlloc; null when there is no memory or no room for the polygons.
+DtBuffer Weave(const dtMeshTile& tile, const std::vector<NvLink>& links, int& outSize)
+{
+    const dtMeshHeader& h = *tile.header;
+    const int groundPolys = h.offMeshBase, groundVerts = h.vertCount - 2 * h.offMeshConCount;
+    std::vector<const NvLink*> stored;
+    int ends = 0;
+    for (const NvLink& link : links)
+    {
+        if (StartsIn(link, h))
+        {
+            stored.push_back(&link);
+            ends++;
+        }
+        if (SideOf(link.end, h) == 0xff)
+            ends++;
+    }
+    const int count = static_cast<int>(stored.size());
+    if (groundVerts + 2 * count >= 0xffff || groundPolys + count >= 0xffff)
+        return nullptr;
+
+    // The room for the links of the ground is a link for each edge and two more for one on the border of the tile.
+    int maxLinks = 2 * ends;
+    for (int i = 0; i < groundPolys; i++)
+        for (int j = 0; j < tile.polys[i].vertCount; j++)
+            maxLinks += (tile.polys[i].neis[j] & DT_EXT_LINK) ? 3 : 1;
+
+    dtMeshHeader made = h;
+    made.polyCount = groundPolys + count;
+    made.vertCount = groundVerts + 2 * count;
+    made.maxLinkCount = maxLinks;
+    made.offMeshConCount = count;
+    const size_t sizes[] = {sizeof(dtMeshHeader), sizeof(float) * 3 * made.vertCount, sizeof(dtPoly) * made.polyCount, sizeof(dtLink) * made.maxLinkCount, sizeof(dtPolyDetail) * made.detailMeshCount,
+                            sizeof(float) * 3 * made.detailVertCount, size_t{4} * made.detailTriCount, sizeof(dtBVNode) * made.bvNodeCount, sizeof(dtOffMeshConnection) * made.offMeshConCount};
+    size_t total = 0;
+    for (size_t size : sizes)
+        total += (size + 3) & ~size_t{3};
+    if (total > static_cast<size_t>(INT_MAX))
+        return nullptr;
+    DtBuffer data(static_cast<unsigned char*>(dtAlloc(total, DT_ALLOC_PERM)));
+    if (!data)
+        return nullptr;
+    std::memset(data.get(), 0, total);
+
+    unsigned char* parts[9];
+    size_t at = 0;
+    for (int i = 0; i < 9; i++)
+    {
+        parts[i] = data.get() + at;
+        at += (sizes[i] + 3) & ~size_t{3};
+    }
+    auto copy = [](void* to, const void* from, size_t bytes) {
+        if (bytes > 0)
+            std::memcpy(to, from, bytes);
+    };
+    float* verts = reinterpret_cast<float*>(parts[1]);
+    dtPoly* polys = reinterpret_cast<dtPoly*>(parts[2]);
+    dtOffMeshConnection* connections = reinterpret_cast<dtOffMeshConnection*>(parts[8]);
+    copy(parts[0], &made, sizeof(made));
+    copy(verts, tile.verts, sizeof(float) * 3 * groundVerts);
+    copy(polys, tile.polys, sizeof(dtPoly) * groundPolys);
+    copy(parts[4], tile.detailMeshes, sizes[4]);
+    copy(parts[5], tile.detailVerts, sizes[5]);
+    copy(parts[6], tile.detailTris, sizes[6]);
+    copy(parts[7], tile.bvTree, sizes[7]);
+    for (int i = 0; i < groundPolys; i++)
+        polys[i].firstLink = 0; // Detour writes it when the tile is added; 0 is what the builder leaves
+    for (int i = 0; i < count; i++)
+    {
+        const NvLink& link = *stored[i];
+        float* ends3 = &verts[(groundVerts + 2 * i) * 3];
+        dtVcopy(ends3, P(link.start));
+        dtVcopy(ends3 + 3, P(link.end));
+        dtPoly& poly = polys[groundPolys + i];
+        poly.vertCount = 2;
+        poly.verts[0] = static_cast<unsigned short>(groundVerts + 2 * i);
+        poly.verts[1] = static_cast<unsigned short>(groundVerts + 2 * i + 1);
+        poly.flags = link.flags;
+        poly.setArea(link.area);
+        poly.setType(DT_POLYTYPE_OFFMESH_CONNECTION);
+        dtOffMeshConnection& connection = connections[i];
+        dtVcopy(connection.pos, P(link.start));
+        dtVcopy(connection.pos + 3, P(link.end));
+        connection.rad = link.radius;
+        connection.poly = static_cast<unsigned short>(groundPolys + i);
+        connection.flags = link.bidirectional ? DT_OFFMESH_CON_BIDIR : 0;
+        connection.side = SideOf(link.end, h);
+        connection.userId = link.id;
+    }
+    outSize = static_cast<int>(total);
+    return data;
+}
+
+// Puts a tile in again with the links it should have.
+int32_t Reweave(dtNavMesh* mesh, const dtMeshTile* tile, const std::vector<NvLink>& links)
+{
+    int size = 0;
+    DtBuffer data = Weave(*tile, links, size);
+    if (!data)
+        return NV_ERR_MEMORY;
+    if (reinterpret_cast<const dtMeshHeader*>(data.get())->polyCount > mesh->getParams()->maxPolys)
+        return NV_ERR_FULL; // the tile stays as it is
+    mesh->removeTile(mesh->getTileRef(tile), nullptr, nullptr);
+    if (dtStatusFailed(mesh->addTile(data.get(), size, DT_TILE_FREE_DATA, 0, nullptr)))
+        return NV_ERR_FULL;
+    data.release();
+    return NV_OK;
+}
+
+bool SameLink(const NvLink& a, const NvLink& b)
+{
+    return a.id == b.id && a.radius == b.radius && a.flags == b.flags && a.area == b.area && a.bidirectional == b.bidirectional &&
+           std::memcmp(&a.start, &b.start, sizeof(NvVec3)) == 0 && std::memcmp(&a.end, &b.end, sizeof(NvVec3)) == 0;
 }
 
 // The tiles in the order that they are listed and saved: by layer, then z, then x.
@@ -990,7 +1165,101 @@ int32_t nv_navmesh_add_tile(NvNavMesh* mesh, const uint8_t* data, uint32_t size)
 {
     if (!mesh)
         return NV_ERR_ARGUMENT;
-    return AddTileData(mesh->mesh, data, size);
+    if (int32_t status = AddTileData(mesh->mesh, data, size); status < 0)
+        return status;
+    if (!mesh->links.links.empty())
+    {
+        dtMeshHeader header;
+        std::memcpy(&header, data, sizeof(header));
+        return Reweave(mesh->mesh, mesh->mesh->getTileAt(header.x, header.y, header.layer), mesh->links.links);
+    }
+    return NV_OK;
+}
+
+int32_t nv_navmesh_set_links(NvNavMesh* mesh, const NvLink* links, uint32_t count)
+{
+    if (!mesh || (count > 0 && !links) || count > 65535)
+        return NV_ERR_ARGUMENT;
+    try
+    {
+        auto byId = [](const NvLink& a, const NvLink& b) { return a.id < b.id; };
+        std::vector<NvLink> next(links, links + count);
+        std::sort(next.begin(), next.end(), byId);
+        for (size_t i = 0; i < next.size(); i++)
+        {
+            const NvLink& link = next[i];
+            if (!Coordinates(&link.start.x, 3) || !Coordinates(&link.end.x, 3) || !(link.radius > 0.0f && link.radius <= kMaxCoordinate) || link.area >= NV_AREA_COUNT || (i > 0 && next[i - 1].id == link.id))
+                return NV_ERR_ARGUMENT;
+        }
+
+        // The links that came, went or changed (both ways they were), and the tiles that have an end of one.
+        std::vector<NvLink> changed;
+        const std::vector<NvLink>& now = mesh->links.links;
+        for (size_t a = 0, b = 0; a < now.size() || b < next.size();)
+        {
+            if (b == next.size() || (a < now.size() && now[a].id < next[b].id))
+                changed.push_back(now[a++]);
+            else if (a == now.size() || next[b].id < now[a].id)
+                changed.push_back(next[b++]);
+            else
+            {
+                if (!SameLink(now[a], next[b]))
+                {
+                    changed.push_back(now[a]);
+                    changed.push_back(next[b]);
+                }
+                a++;
+                b++;
+            }
+        }
+        if (changed.empty())
+            return NV_OK;
+
+        std::vector<dtTileRef> touched;
+        for (const dtMeshTile* tile : OrderedTiles(mesh->mesh))
+            for (const NvLink& link : changed)
+                if (StartsIn(link, *tile->header) || SideOf(link.end, *tile->header) == 0xff)
+                {
+                    touched.push_back(mesh->mesh->getTileRef(tile));
+                    break;
+                }
+        mesh->links.Set(std::move(next));
+        int32_t result = NV_OK;
+        for (dtTileRef ref : touched)
+            if (int32_t status = Reweave(mesh->mesh, mesh->mesh->getTileByRef(ref), mesh->links.links); status < 0)
+                result = status;
+        return result;
+    }
+    catch (const std::bad_alloc&)
+    {
+        return NV_ERR_MEMORY;
+    }
+}
+
+bool nv_navmesh_link_connected(const NvNavMesh* mesh, uint32_t id)
+{
+    if (!mesh)
+        return false;
+    const dtNavMesh* nav = mesh->mesh;
+    for (int i = 0; i < nav->getMaxTiles(); i++)
+    {
+        const dtMeshTile* tile = nav->getTile(i);
+        if (!tile || !tile->header)
+            continue;
+        for (int k = 0; k < tile->header->offMeshConCount; k++)
+        {
+            const dtOffMeshConnection& connection = tile->offMeshCons[k];
+            if (connection.userId != id)
+                continue;
+            bool ends[2] = {false, false};
+            for (unsigned int l = tile->polys[connection.poly].firstLink; l != DT_NULL_LINK; l = tile->links[l].next)
+                if (tile->links[l].edge < 2)
+                    ends[tile->links[l].edge] = true;
+            if (ends[0] && ends[1])
+                return true; // a tile of several levels has it once in each: one of them is enough
+        }
+    }
+    return false;
 }
 
 int32_t nv_navmesh_remove_tile(NvNavMesh* mesh, int32_t tx, int32_t ty, int32_t layer)
@@ -1011,7 +1280,7 @@ uint32_t nv_navmesh_poly_count(const NvNavMesh* mesh)
     uint32_t count = 0;
     if (mesh)
         for (const dtMeshTile* tile : OrderedTiles(mesh->mesh))
-            count += static_cast<uint32_t>(tile->header->polyCount);
+            count += static_cast<uint32_t>(tile->header->offMeshBase);
     return count;
 }
 
@@ -1096,8 +1365,13 @@ NvBlob* nv_navmesh_serialize(const NvNavMesh* mesh)
         w.U32(static_cast<uint32_t>(tiles.size()));
         for (const dtMeshTile* tile : tiles)
         {
-            w.U32(static_cast<uint32_t>(tile->dataSize));
-            w.Raw(tile->data, static_cast<size_t>(tile->dataSize));
+            // Without the links, and without what Detour wrote in the tile while it was in use: the same mesh is always the same bytes.
+            int size = 0;
+            const DtBuffer ground = Weave(*tile, {}, size);
+            if (!ground)
+                return nullptr;
+            w.U32(static_cast<uint32_t>(size));
+            w.Raw(ground.get(), static_cast<size_t>(size));
         }
         return blob.release();
     }
@@ -1653,6 +1927,53 @@ uint32_t nv_crowd_get_corners(const NvCrowd* crowd, int32_t agent, NvVec3* out, 
     return count;
 }
 
+int32_t nv_crowd_get_link(const NvCrowd* crowd, int32_t agent, NvAgentLink* out)
+{
+    if (!crowd || !out)
+        return NV_ERR_ARGUMENT;
+    *out = NvAgentLink{};
+    const dtCrowdAgent* a = ActiveAgent(crowd, agent);
+    if (!a || a->state != DT_CROWDAGENT_STATE_OFFMESH)
+        return NV_ERR_NOT_FOUND;
+    // The crowd stops an agent at the last corner of its path, which is the first that has the flag of a connection (what is behind it is left over from earlier); the path begins after the connection then.
+    for (int i = 0; i < DT_CROWDAGENT_MAX_CORNERS; i++)
+    {
+        if (!(a->cornerFlags[i] & DT_STRAIGHTPATH_OFFMESH_CONNECTION))
+            continue;
+        const dtOffMeshConnection* connection = crowd->crowd->getNavMeshQuery()->getAttachedNavMesh()->getOffMeshConnectionByRef(a->cornerPolys[i]);
+        if (!connection)
+            return NV_ERR_NOT_FOUND; // the tile was replaced since
+        out->id = connection->userId;
+        out->start = V(&a->cornerVerts[i * 3]);
+        out->end = V(a->corridor.getPos());
+        return NV_OK;
+    }
+    return NV_ERR_NOT_FOUND;
+}
+
+int32_t nv_crowd_place_on_link(NvCrowd* crowd, int32_t agent, NvVec3 position)
+{
+    if (!crowd || !Coordinates(&position.x, 3))
+        return NV_ERR_ARGUMENT;
+    if (!ActiveAgent(crowd, agent) || crowd->crowd->getAgent(agent)->state != DT_CROWDAGENT_STATE_OFFMESH)
+        return NV_ERR_NOT_FOUND;
+    dtVcopy(crowd->crowd->getEditableAgent(agent)->npos, P(position));
+    return NV_OK;
+}
+
+int32_t nv_crowd_leave_link(NvCrowd* crowd, int32_t agent)
+{
+    if (!crowd)
+        return NV_ERR_ARGUMENT;
+    if (!ActiveAgent(crowd, agent) || crowd->crowd->getAgent(agent)->state != DT_CROWDAGENT_STATE_OFFMESH)
+        return NV_ERR_NOT_FOUND;
+    dtCrowdAgent* a = crowd->crowd->getEditableAgent(agent);
+    dtVcopy(a->npos, a->corridor.getPos());
+    dtVset(a->vel, 0, 0, 0);
+    a->state = DT_CROWDAGENT_STATE_WALKING;
+    return NV_OK;
+}
+
 uint32_t nv_crowd_capacity(const NvCrowd* crowd) { return crowd ? crowd->capacity : 0; }
 
 } // extern "C"
@@ -1790,6 +2111,7 @@ int32_t nv_tilecache_build_tile(NvTileCache* cache, NvNavMesh* mesh, int32_t tx,
         return NV_ERR_NOT_FOUND;
     int removed = 0;
     RemoveNavMeshTilesAt(mesh->mesh, tx, ty, removed);
+    cache->process.links = &mesh->links;
     return dtStatusSucceed(cache->cache->buildNavMeshTilesAt(tx, ty, mesh->mesh)) ? NV_OK : NV_ERR_BUILD;
 }
 
@@ -1856,6 +2178,7 @@ int32_t nv_tilecache_update(NvTileCache* cache, NvNavMesh* mesh, uint32_t maxTil
         return NV_ERR_ARGUMENT;
     bool done = false;
     uint32_t rebuilt = 0;
+    cache->process.links = &mesh->links;
     do
     {
         // Each call takes the waiting requests, then rebuilds one tile.

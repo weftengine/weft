@@ -123,9 +123,47 @@ Add **`NavObstacle`** inside a `Dynamic` volume to carve holes at runtime (ignor
 
 Centered on the entity; updates when moved > 10 cm or turned > 3°, rebuilding up to **`navigation.tiles_per_update`** tiles/frame (default `4`; read `navigation.tiles_rebuilt`) while walking agents re-plan.
 
+## Links: jumps, ladders, drops
+
+Add **`NavLink`** where agents can cross what is not walkable ground: a gap to jump, a ladder, a ledge to drop from, a teleporter. It starts at its entity and leads to `Target` (another entity) or `End`. Paths use it at once, **without baking**, in every volume its start is in; it can be added, moved and switched off while the game runs.
+
+| Property | Default | Description |
+|---|---|---|
+| `Target` | none | The entity the link leads to. |
+| `End` | `0 0 3` | The other end in the entity's own space, when there is no `Target`. |
+| `OneWay` | `false` | Can only be crossed from the entity to the other end. |
+| `Motion` | `0` | `0` Walk (a straight line), `1` Jump (an arc), `2` Manual (a script moves the agent). |
+| `Speed` | `0` | Metres per second along the link; `0` is the agent's `MaxSpeed`. |
+| `JumpHeight` | `0.5` | How far a jump rises above the higher end (m). |
+| `Area`, `Cost` | `1`, `1` | Area ID for `exclude` and `costs`; `Cost` makes agents prefer to walk round, and needs an area of its own (`2`–`63`: it is the cost of that area everywhere in the volume). |
+| `Disabled` | `false` | No path goes through it; an agent that is on it crosses to the end. |
+
+| API | Description |
+|---|---|
+| `navigation.link_started` / `link_ended` | Signals `(agent, link)`: play the jump or the climb here. |
+| `is_link_connected(link)` | `true` while paths can go through it: it is on, with ground near both ends. |
+| `get_link(agent)` | The link the agent is crossing, or `0`. |
+| `finish_link(agent)` | Ends a crossing: the agent walks on from the link's end. |
+
+With `Manual`, the agent waits where the link starts. Move its entity yourself; the crossing ends when it is at the other end, or when you call `finish_link`:
+
+```lua
+navigation.link_started:connect(function(agent, link)
+	if world:get_name(link) == "lift" then
+		task.delay(2, function() -- the doors close, the lift goes up
+			if world:is_alive(agent) then
+				navigation:finish_link(agent)
+			end
+		end)
+	end
+end)
+```
+
+Each end is moved to walkable ground near it (about two agent radii away at most), so an end can be put right at a ledge.
+
 ## Debug drawing
 
-Enable `navigation.debug_draw = true` (or **Navigation** in the dev overlay) to draw area-colored polygons, yellow tile borders, agent cylinders/velocities (green walking, cyan arrived, grey off/disabled), magenta path corners, and orange obstacles.
+Enable `navigation.debug_draw = true` (or **Navigation** in the dev overlay) to draw area-colored polygons, yellow tile borders, agent cylinders/velocities (green walking, cyan arrived, grey off/disabled), magenta path corners, orange obstacles, and links (green connected, red not).
 
 ![Five walkers on a blue navigation mesh with walls and blocks, each with a cylinder, a yellow arrow for its velocity and a magenta line for its path](../../assets/screenshots/navigation/agents-walking.gif){ width="560" }
 
@@ -133,7 +171,8 @@ Enable `navigation.debug_draw = true` (or **Navigation** in the dev overlay) to 
 
 ## In the editor
 
-- **Creating**: **+ > Navigation** (Hierarchy) or **Add > Navigation** (Inspector) for volumes, areas, obstacles, and agents.
+- **Creating**: **+ > Navigation** (Hierarchy) or **Add > Navigation** (Inspector) for volumes, areas, obstacles, links, and agents.
+- **Links**: **+ > Navigation > Navigation link** makes the link and a child *Link end* that it leads to: move either in the Viewport. The Inspector says whether paths go through the link, and if not, why.
 - **Fit to model bounds**: Wraps all scene static colliders plus `AgentHeight` (undoable).
 - **Baking**: **Bake** (or **Bake N volumes** / **Navigation > Bake all volumes** / **Cancel baking**) bakes unsaved scene edits on worker threads, saves `<scene>.<volume>.wnav` + `.wimp` beside the saved scene, and sets `NavMesh` (undoable). Requires a saved scene outside prefabs and Play mode; red warning flags stale settings.
 - **Viewport display**: **Show > Navigation meshes** in the bar of the Viewport, or the **Navigation** menu, chooses *None*, *Of what is selected* or *All* for meshes and volume/area/obstacle wireframes.
@@ -151,4 +190,5 @@ Enable `navigation.debug_draw = true` (or **Navigation** in the dev overlay) to 
 - Exclusions support areas `1`–`15`; custom costs support `1`–`63`.
 - Runtime carving requires `Dynamic` volumes + `NavObstacle`; static edits require rebaking.
 - Per-volume caps: `1024` agents, `1024` obstacles (max `8` tiles each; > 64 changes/frame queue across frames), `4 km` side, `16384` tiles, max `255` cells/dynamic tile.
+- A link reaches no further than the next tile of the mesh (`TileSize` × `CellSize`: 12.8 m with the defaults). For a longer one, bake with a bigger `TileSize`.
 - Main-thread queries cap at `2048` nodes / `256` polygons (returning `partial`); points beyond `extents` return empty/`nil`/`false`.

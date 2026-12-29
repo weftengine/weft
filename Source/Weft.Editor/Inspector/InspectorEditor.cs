@@ -229,9 +229,9 @@ public sealed unsafe class InspectorEditor(EditorProject project)
     public sealed record NavigationEntry(string Label, bool Enabled, Func<bool> Add);
 
     /// <summary>The components the <i>Navigation</i> menu adds by itself, so that the flat list of every component does not show them twice (it still does when the person searches).</summary>
-    public static bool IsNavigationComponent(string name) => name is nameof(NavMeshVolume) or nameof(NavArea) or nameof(NavObstacle) or nameof(NavAgent);
+    public static bool IsNavigationComponent(string name) => name is nameof(NavMeshVolume) or nameof(NavArea) or nameof(NavObstacle) or nameof(NavLink) or nameof(NavAgent);
 
-    /// <summary>The entries of the <i>Navigation</i> menu of Add Component for <paramref name="targets"/>: a volume (which is baked into a mesh), an area, an obstacle and an agent.</summary>
+    /// <summary>The entries of the <i>Navigation</i> menu of Add Component for <paramref name="targets"/>: a volume (which is baked into a mesh), an area, an obstacle, a link and an agent.</summary>
     public IReadOnlyList<NavigationEntry> NavigationMenu(IReadOnlyList<Entity> targets)
     {
         World world = project.World;
@@ -244,6 +244,7 @@ public sealed unsafe class InspectorEditor(EditorProject project)
             Entry<NavMeshVolume>("Navigation volume"),
             Entry<NavArea>("Navigation area"),
             Entry<NavObstacle>("Navigation obstacle"),
+            Entry<NavLink>("Navigation link"),
             Entry<NavAgent>("Navigation agent"),
         ];
     }

@@ -544,6 +544,11 @@ public sealed unsafe class HierarchyPanel
                 chosen = () => project.CreateNavigationObstacle(parent);
             }
 
+            if (IconUi.MenuItem(icons, IconId.NavLink, "Navigation link"))
+            {
+                chosen = () => project.CreateNavigationLink(parent);
+            }
+
             Gui.EndMenu();
         }
 

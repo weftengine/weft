@@ -118,17 +118,17 @@ test.describe("a baked volume", function()
 	end)
 end)
 
+local function agent(world: World, position: vector, name: string): number
+	local entity = place(world, world:component("Transform"), position, name)
+	world:set(entity, world:component("NavAgent"), {})
+	return entity
+end
+
+local function position(world: World, entity: number): vector
+	return world:get(entity, world:component("Transform")).Position
+end
+
 test.describe("agents", function()
-	local function agent(world: World, position: vector, name: string): number
-		local entity = place(world, world:component("Transform"), position, name)
-		world:set(entity, world:component("NavAgent"), {})
-		return entity
-	end
-
-	local function position(world: World, entity: number): vector
-		return world:get(entity, world:component("Transform")).Position
-	end
-
 	test.it("walks to a destination round the wall and says when it arrived", function()
 		local world, physics, navigation, volume = level()
 		bake(world, physics, navigation, volume)
@@ -196,5 +196,83 @@ test.describe("agents", function()
 		test.expect(function()
 			navigation:set_destination(plain, Vector3(8, 0, 8))
 		end).toThrow("NavAgent")
+	end)
+end)
+
+test.describe("a navigation link", function()
+	-- A way through the wall of the level, whose end is an entity of its own.
+	local function door(world: World, motion: number): (number, number, any)
+		local Transform, NavLink = world:component("Transform"), world:component("NavLink")
+		local target = place(world, Transform, Vector3(2, 0, -2), "other side")
+		local link = place(world, Transform, Vector3(-2, 0, -2), "door")
+		world:set(link, NavLink, { Target = target, Motion = motion })
+		return link, target, NavLink
+	end
+
+	local function length(path: { vector }): number
+		local sum = 0
+		for i = 2, #path do
+			sum += vector.magnitude(path[i] - path[i - 1])
+		end
+		return sum
+	end
+
+	test.it("is a way for paths at once, until it is switched off", function()
+		local world, physics, navigation, volume = level()
+		bake(world, physics, navigation, volume)
+		local from, to = Vector3(-6, 0, -2), Vector3(6, 0, -2)
+		local round = length(navigation:find_path(from, to))
+		local link, target, NavLink = door(world, 0)
+		frame(world, physics, navigation)
+		test.expect(navigation:is_link_connected(link)).toBe(true)
+		test.expect(length(navigation:find_path(from, to)) < round - 1).toBe(true)
+
+		world:set(link, NavLink, { Target = target, Disabled = true })
+		frame(world, physics, navigation)
+		test.expect(navigation:is_link_connected(link)).toBe(false)
+		test.expect(math.abs(length(navigation:find_path(from, to)) - round) < 0.01).toBe(true)
+	end)
+
+	test.it("is crossed by a script when its motion is manual", function()
+		local world, physics, navigation, volume = level()
+		bake(world, physics, navigation, volume)
+		local link = door(world, 2)
+		local walker = agent(world, Vector3(-6, 0, -2), "walker")
+		local started, ended = 0, 0
+		navigation.link_started:connect(function(who, which)
+			started += 1
+			test.expect(who).toBe(walker)
+			test.expect(which).toBe(link)
+			test.expect(navigation:get_link(walker)).toBe(link)
+		end)
+		navigation.link_ended:connect(function()
+			ended += 1
+		end)
+		frame(world, physics, navigation)
+		test.expect(navigation:finish_link(walker)).toBe(false)
+		test.expect(navigation:set_destination(walker, Vector3(6, 0, -2))).toBe(true)
+		for _ = 1, 64 * 10 do
+			frame(world, physics, navigation)
+			if started > 0 then
+				break
+			end
+		end
+		test.expect(started).toBe(1)
+
+		-- It waits where the link starts, for as long as the script takes.
+		for _ = 1, 64 do
+			frame(world, physics, navigation)
+		end
+		test.expect(position(world, walker).x < -1).toBe(true)
+		test.expect(ended).toBe(0)
+		test.expect(navigation:finish_link(walker)).toBe(true)
+		for _ = 1, 64 * 10 do
+			frame(world, physics, navigation)
+			if navigation:has_arrived(walker) then
+				break
+			end
+		end
+		test.expect(ended).toBe(1)
+		test.expect(position(world, walker).x > 5).toBe(true)
 	end)
 end)

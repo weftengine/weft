@@ -63,6 +63,9 @@ public sealed partial class NavigationSystem
         public Walk Walk;
         public Double3 Destination;
         public Vector3 Velocity;
+
+        /// <summary>The link it is being moved over, if any.</summary>
+        public Crossing? Crossing;
     }
 
     /// <summary>How many agents are in a crowd now, in all volumes.</summary>
@@ -248,6 +251,7 @@ public sealed partial class NavigationSystem
             }
         }
 
+        EmitLinks();
         if (arrived is null)
         {
             return;
@@ -307,7 +311,8 @@ public sealed partial class NavigationSystem
             }
 
             Double3 at = _ecs.ComputeWorldTransform(entity).Position;
-            if (state.Index >= 0 && (state.Mesh != state.Volume!.Mesh || Distance(at, state.Expected) > TeleportDistance))
+            bool byOthers = state.Crossing is { ByOthers: true }; // over a link it may be moved as far as the link goes
+            if (state.Index >= 0 && (state.Mesh != state.Volume!.Mesh || (!byOthers && Distance(at, state.Expected) > TeleportDistance)))
             {
                 // The mesh was replaced, or a script put the entity somewhere else: the crowd's own position is not where it is.
                 Leave(state);
@@ -317,7 +322,7 @@ public sealed partial class NavigationSystem
             {
                 Join(state, at);
             }
-            else if (agent.SteerOnly)
+            else if (agent.SteerOnly || byOthers)
             {
                 state.Expected = at;
             }
@@ -376,6 +381,7 @@ public sealed partial class NavigationSystem
         state.Volume = null;
         state.Mesh = null;
         state.Velocity = default;
+        state.Crossing = null;
     }
 
     // Puts an agent in the crowd of the first volume with a mesh that holds it and has ground under it. The mesh may reach past its volume's box (a big triangle is not clipped to it): ground that is
@@ -499,6 +505,14 @@ public sealed partial class NavigationSystem
             }
 
             NavAgentSnapshot now = old.Get(agent.Index);
+            if (agent.Crossing is { } crossing)
+            {
+                // The new crowd has no agent on a link: it goes on from the link's end.
+                now = now with { Position = crossing.End };
+                agent.Crossing = null;
+                _linkEnds.Add((agent.Entity, crossing.Link));
+            }
+
             int index = bigger.AddAgent(now.Position, ParamsOf(agent, volume));
             if (index < 0)
             {
@@ -585,6 +599,18 @@ public sealed partial class NavigationSystem
         NavCrowd crowd = state.Mesh!.Crowd!;
         NavAgentSnapshot now = crowd.Get(state.Index);
         VolumeState volume = state.Volume!;
+        if (now.OnLink)
+        {
+            if (state.Crossing is null && !StartCrossing(state, volume, crowd, now.Position))
+            {
+                Leave(state); // the link went as the agent came to it: it joins again from where it is
+                return false;
+            }
+
+            Cross(state, volume, crowd, state.Crossing!, time);
+            return false;
+        }
+
         if (!now.Active || !now.Walking)
         {
             return false;

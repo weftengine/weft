@@ -555,6 +555,117 @@ public unsafe class RecastSmokeTests
         }
     }
 
+    private static byte[] Saved(NvNavMesh* mesh)
+    {
+        NvBlob* blob = RecastApi.NavmeshSerialize(mesh);
+        Assert.True(blob != null);
+        byte[] bytes = new ReadOnlySpan<byte>(RecastApi.BlobData(blob), (int)RecastApi.BlobSize(blob)).ToArray();
+        RecastApi.BlobFree(blob);
+        return bytes;
+    }
+
+    private static NvLink Link(uint id, NvVec3 start, NvVec3 end) => new() { Id = id, Start = start, End = end, Radius = 0.5f, Flags = (ushort)RecastApi.FlagWalk, Area = 1, Bidirectional = true };
+
+    [Fact]
+    public void LinksLeadOverAWallAndAreNotInTheSavedBytes()
+    {
+        Require();
+        using Navigation nav = Navigation.From(Config(), new World().Box(-2, -10, 2, 10, 2)); // a wall from one side to the other
+        byte[] before = Saved(nav.Mesh);
+        uint polygons = RecastApi.NavmeshPolyCount(nav.Mesh);
+        Assert.Equal(NvStatus.Partial, nav.FindPath(Point(-8, 0), Point(8, 0), out _));
+
+        NvLink[] links = [Link(7, Point(-3, 1), Point(3, 1)), Link(9, Point(-3, -6), Point(3, -6)), Link(8, Point(-3, 1), new NvVec3 { X = 0, Y = 50, Z = 0 })];
+        fixed (NvLink* at = links)
+        {
+            Assert.Equal((int)NvStatus.Ok, RecastApi.NavmeshSetLinks(nav.Mesh, at, 3));
+            Assert.True(RecastApi.NavmeshLinkConnected(nav.Mesh, 7));
+            Assert.False(RecastApi.NavmeshLinkConnected(nav.Mesh, 8));
+            Assert.True(RecastApi.NavmeshLinkConnected(nav.Mesh, 9));
+            Assert.False(RecastApi.NavmeshLinkConnected(nav.Mesh, 10));
+            Assert.Equal(NvStatus.Ok, nav.FindPath(Point(-8, 0), Point(8, 0), out _));
+            Assert.Equal(polygons, RecastApi.NavmeshPolyCount(nav.Mesh));
+            Assert.Equal(before, Saved(nav.Mesh));
+
+            // Not valid: nothing changes.
+            NvLink[] bad = [links[0], links[0]];
+            fixed (NvLink* twice = bad)
+            {
+                Assert.Equal((int)NvStatus.ErrArgument, RecastApi.NavmeshSetLinks(nav.Mesh, twice, 2));
+                bad[0].Start.X = float.NaN;
+                Assert.Equal((int)NvStatus.ErrArgument, RecastApi.NavmeshSetLinks(nav.Mesh, twice, 1));
+                bad[0] = links[0] with { Area = 64 };
+                Assert.Equal((int)NvStatus.ErrArgument, RecastApi.NavmeshSetLinks(nav.Mesh, twice, 1));
+                bad[0] = links[0] with { Radius = 0 };
+                Assert.Equal((int)NvStatus.ErrArgument, RecastApi.NavmeshSetLinks(nav.Mesh, twice, 1));
+            }
+
+            Assert.Equal((int)NvStatus.ErrArgument, RecastApi.NavmeshSetLinks(nav.Mesh, null, 1));
+            Assert.True(RecastApi.NavmeshLinkConnected(nav.Mesh, 7));
+
+            // One goes, the other stays.
+            Assert.Equal((int)NvStatus.Ok, RecastApi.NavmeshSetLinks(nav.Mesh, at + 1, 1));
+            Assert.False(RecastApi.NavmeshLinkConnected(nav.Mesh, 7));
+            Assert.Equal(NvStatus.Ok, nav.FindPath(Point(-8, 0), Point(8, 0), out _));
+        }
+
+        Assert.Equal((int)NvStatus.Ok, RecastApi.NavmeshSetLinks(nav.Mesh, null, 0));
+        Assert.Equal(NvStatus.Partial, nav.FindPath(Point(-8, 0), Point(8, 0), out _));
+        Assert.Equal(before, Saved(nav.Mesh));
+    }
+
+    [Fact]
+    public void AnAgentWaitsAtALinkUntilItIsTakenOver()
+    {
+        Require();
+        using Navigation nav = Navigation.From(Config(), new World().Box(-2, -10, 2, 10, 2));
+        NvLink link = Link(7, Point(-3, 1), Point(3, 1));
+        Assert.Equal((int)NvStatus.Ok, RecastApi.NavmeshSetLinks(nav.Mesh, &link, 1));
+        NvCrowd* crowd = RecastApi.CrowdCreate(nav.Mesh, 8, 0.5f);
+        Assert.True(crowd != null);
+        try
+        {
+            NvAgentParams parameters = RecastApi.AgentParamsDefault();
+            int agent = RecastApi.CrowdAddAgent(crowd, Point(-8, 0), &parameters);
+            Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdSetTarget(crowd, agent, Point(8, 0), Extents));
+            NvAgentLink on;
+            Assert.Equal((int)NvStatus.ErrNotFound, RecastApi.CrowdGetLink(crowd, agent, &on));
+            Assert.Equal((int)NvStatus.ErrNotFound, RecastApi.CrowdLeaveLink(crowd, agent));
+            NvAgentState state = default;
+            for (int i = 0; i < 400; i++)
+            {
+                RecastApi.CrowdUpdate(crowd, 1f / 30f);
+            }
+
+            // It has stood at the link for a while by now.
+            Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdGetAgent(crowd, agent, &state));
+            Assert.Equal((int)NvAgentMode.Offmesh, state.State);
+            Assert.InRange(state.Position.X, -4.5f, -2.5f);
+            Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdGetLink(crowd, agent, &on));
+            Assert.Equal(7u, on.Id);
+            Assert.Equal(-3, on.Start.X, 0.1f);
+            Assert.Equal(3, on.End.X, 0.1f);
+
+            Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdPlaceOnLink(crowd, agent, new NvVec3 { X = 0, Y = 3, Z = 1 }));
+            RecastApi.CrowdUpdate(crowd, 1f / 30f);
+            Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdGetAgent(crowd, agent, &state));
+            Assert.Equal(3, state.Position.Y);
+            Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdLeaveLink(crowd, agent));
+            for (int i = 0; i < 200; i++)
+            {
+                RecastApi.CrowdUpdate(crowd, 1f / 30f);
+            }
+
+            Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdGetAgent(crowd, agent, &state));
+            Assert.Equal((int)NvAgentMode.Walking, state.State);
+            Assert.Equal(8, state.Position.X, 0.3f);
+        }
+        finally
+        {
+            RecastApi.CrowdDestroy(crowd);
+        }
+    }
+
     [Fact]
     public void AnObstacleInTheTileCacheMakesTheNextPathGoRound()
     {

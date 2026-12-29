@@ -203,7 +203,7 @@ WEFT_RECAST_API int32_t nv_navmesh_remove_tile(NvNavMesh* mesh, int32_t tx, int3
 
 WEFT_RECAST_API uint32_t nv_navmesh_tile_count(const NvNavMesh* mesh);
 
-/** The polygons of all tiles. */
+/** The polygons of all tiles (links are not counted). */
 WEFT_RECAST_API uint32_t nv_navmesh_poly_count(const NvNavMesh* mesh);
 
 typedef struct NvTileInfo
@@ -250,7 +250,38 @@ WEFT_RECAST_API uint32_t nv_navmesh_edge_count(const NvNavMesh* mesh, int32_t tx
 WEFT_RECAST_API uint32_t nv_navmesh_get_edges(const NvNavMesh* mesh, int32_t tx, int32_t ty, int32_t layer, NvDebugEdge* out, uint32_t capacity);
 
 /**
- * The whole navmesh as bytes (little-endian, ordered by tile so that the same tiles give the same bytes whatever order they were added in): the magic 'NVMS', a u32 version
+ * A link: a way from one place of the navmesh to another that is not ground (a jump, a ladder, a door between two floors). Paths go through it and agents stop at it to be moved over (see NvAgentLink).
+ * Both ends should be on the navmesh (nv_query_nearest_point): an end is connected to the ground within `radius` of it on the ground plane and the agent's climb in height.
+ */
+typedef struct NvLink
+{
+    NvVec3 start;
+    NvVec3 end;
+    float radius;
+    /** What tells the links of a mesh apart: every link has its own. */
+    uint32_t id;
+    /** The query flags (see NvFilter) and the area of the link: what filters let through and what it costs, as for a polygon. */
+    uint16_t flags;
+    uint8_t area;
+    /** Whether it can be crossed from the end to the start too. */
+    bool bidirectional;
+} NvLink;
+
+/**
+ * Makes `links` the links of the mesh, instead of the ones it had: the tiles that a link came to, left or changed in are put in again (what was found on them before is not valid any more, as after a tile was
+ * replaced), the others are not touched. Tiles that are added or rebuilt later get their links by themselves. The links are not part of the saved bytes.
+ * NV_ERR_ARGUMENT for a link that is not valid (not finite, an area above 63, two with one id): nothing is changed then.
+ */
+WEFT_RECAST_API int32_t nv_navmesh_set_links(NvNavMesh* mesh, const NvLink* links, uint32_t count);
+
+/**
+ * Whether the link with that id is connected at both ends now. It is not when an end has no ground near it (an obstacle can stand on it), or when the end is further than the tile next to the
+ * start's: a link reaches no further.
+ */
+WEFT_RECAST_API bool nv_navmesh_link_connected(const NvNavMesh* mesh, uint32_t id);
+
+/**
+ * The whole navmesh as bytes, without its links (little-endian, ordered by tile so that the same tiles give the same bytes whatever order they were added in): the magic 'NVMS', a u32 version
  * (1), the NvNavMeshDesc as 3 f32 origin, f32 tileWidth, f32 tileHeight, u32 maxTiles, u32 maxPolysPerTile, a u32 tile count, then each tile as a u32 size and Detour's tile data.
  */
 WEFT_RECAST_API NvBlob* nv_navmesh_serialize(const NvNavMesh* mesh);
@@ -459,6 +490,28 @@ WEFT_RECAST_API int32_t nv_crowd_get_agent(const NvCrowd* crowd, int32_t agent, 
  * returns how many the agent has (0 without a path, or for an agent that is not there).
  */
 WEFT_RECAST_API uint32_t nv_crowd_get_corners(const NvCrowd* crowd, int32_t agent, NvVec3* out, uint32_t capacity);
+
+/** The link that an agent in the state NV_AGENT_OFFMESH is on. */
+typedef struct NvAgentLink
+{
+    /** The id of the link (NvLink::id). */
+    uint32_t id;
+    /** Where on the navmesh the agent leaves it and where it comes back to it: the link's ends, in the order the agent crosses it. */
+    NvVec3 start;
+    NvVec3 end;
+} NvAgentLink;
+
+/**
+ * The link an agent is on. An agent whose path goes over a link stops when it is near its start, in the state NV_AGENT_OFFMESH, and stays there: the caller moves it (nv_crowd_place_on_link) and says when it is over
+ * (nv_crowd_leave_link). NV_ERR_NOT_FOUND when the agent is not on a link.
+ */
+WEFT_RECAST_API int32_t nv_crowd_get_link(const NvCrowd* crowd, int32_t agent, NvAgentLink* out);
+
+/** Says where an agent on a link is now, for the others that keep out of its way. */
+WEFT_RECAST_API int32_t nv_crowd_place_on_link(NvCrowd* crowd, int32_t agent, NvVec3 position);
+
+/** Puts an agent that is on a link at the link's end, from where it walks on. */
+WEFT_RECAST_API int32_t nv_crowd_leave_link(NvCrowd* crowd, int32_t agent);
 
 /** The most agents the crowd was made for. */
 WEFT_RECAST_API uint32_t nv_crowd_capacity(const NvCrowd* crowd);

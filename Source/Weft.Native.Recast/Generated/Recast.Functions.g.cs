@@ -81,9 +81,21 @@ public static unsafe partial class Recast
     [DllImport(LibraryName, EntryPoint = "nv_crowd_get_corners", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern uint CrowdGetCorners(NvCrowd* crowd, int agent, NvVec3* @out, uint capacity);
 
+    /// <summary>The link an agent is on. An agent whose path goes over a link stops when it is near its start, in the state NV_AGENT_OFFMESH, and stays there: the caller moves it (nv_crowd_place_on_link) and says when it is over (nv_crowd_leave_link). NV_ERR_NOT_FOUND when the agent is not on a link.</summary>
+    [DllImport(LibraryName, EntryPoint = "nv_crowd_get_link", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int CrowdGetLink(NvCrowd* crowd, int agent, NvAgentLink* @out);
+
+    /// <summary>Puts an agent that is on a link at the link's end, from where it walks on.</summary>
+    [DllImport(LibraryName, EntryPoint = "nv_crowd_leave_link", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int CrowdLeaveLink(NvCrowd* crowd, int agent);
+
     /// <summary>Moves an agent by `offset` along the surface of the navmesh at once, beside what the updates move it by: it stops at the edges, and keeps its path and its velocity. For small steps (a few metres). `outPosition` is where it is then. NV_ERR_ARGUMENT for an agent that is not walking (off the mesh).</summary>
     [DllImport(LibraryName, EntryPoint = "nv_crowd_move_agent", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int CrowdMoveAgent(NvCrowd* crowd, int agent, NvVec3 offset, NvVec3* outPosition);
+
+    /// <summary>Says where an agent on a link is now, for the others that keep out of its way.</summary>
+    [DllImport(LibraryName, EntryPoint = "nv_crowd_place_on_link", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int CrowdPlaceOnLink(NvCrowd* crowd, int agent, NvVec3 position);
 
     [DllImport(LibraryName, EntryPoint = "nv_crowd_remove_agent", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int CrowdRemoveAgent(NvCrowd* crowd, int agent);
@@ -154,7 +166,11 @@ public static unsafe partial class Recast
     [DllImport(LibraryName, EntryPoint = "nv_navmesh_get_triangles", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern uint NavmeshGetTriangles(NvNavMesh* mesh, int tx, int ty, int layer, NvDebugTriangle* @out, uint capacity);
 
-    /// <summary>The polygons of all tiles.</summary>
+    /// <summary>Whether the link with that id is connected at both ends now. It is not when an end has no ground near it (an obstacle can stand on it), or when the end is further than the tile next to the start's: a link reaches no further.</summary>
+    [DllImport(LibraryName, EntryPoint = "nv_navmesh_link_connected", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool NavmeshLinkConnected(NvNavMesh* mesh, uint id);
+
+    /// <summary>The polygons of all tiles (links are not counted).</summary>
     [DllImport(LibraryName, EntryPoint = "nv_navmesh_poly_count", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern uint NavmeshPolyCount(NvNavMesh* mesh);
 
@@ -162,9 +178,13 @@ public static unsafe partial class Recast
     [DllImport(LibraryName, EntryPoint = "nv_navmesh_remove_tile", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int NavmeshRemoveTile(NvNavMesh* mesh, int tx, int ty, int layer);
 
-    /// <summary>The whole navmesh as bytes (little-endian, ordered by tile so that the same tiles give the same bytes whatever order they were added in): the magic 'NVMS', a u32 version (1), the NvNavMeshDesc as 3 f32 origin, f32 tileWidth, f32 tileHeight, u32 maxTiles, u32 maxPolysPerTile, a u32 tile count, then each tile as a u32 size and Detour's tile data.</summary>
+    /// <summary>The whole navmesh as bytes, without its links (little-endian, ordered by tile so that the same tiles give the same bytes whatever order they were added in): the magic 'NVMS', a u32 version (1), the NvNavMeshDesc as 3 f32 origin, f32 tileWidth, f32 tileHeight, u32 maxTiles, u32 maxPolysPerTile, a u32 tile count, then each tile as a u32 size and Detour's tile data.</summary>
     [DllImport(LibraryName, EntryPoint = "nv_navmesh_serialize", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern NvBlob* NavmeshSerialize(NvNavMesh* mesh);
+
+    /// <summary>Makes `links` the links of the mesh, instead of the ones it had: the tiles that a link came to, left or changed in are put in again (what was found on them before is not valid any more, as after a tile was replaced), the others are not touched. Tiles that are added or rebuilt later get their links by themselves. The links are not part of the saved bytes. NV_ERR_ARGUMENT for a link that is not valid (not finite, an area above 63, two with one id): nothing is changed then.</summary>
+    [DllImport(LibraryName, EntryPoint = "nv_navmesh_set_links", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int NavmeshSetLinks(NvNavMesh* mesh, NvLink* links, uint count);
 
     [DllImport(LibraryName, EntryPoint = "nv_navmesh_tile_count", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern uint NavmeshTileCount(NvNavMesh* mesh);

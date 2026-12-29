@@ -20,7 +20,7 @@ namespace Weft.Navigation;
 /// </summary>
 /// <remarks>
 /// <see cref="Update"/> is called once a frame, after the physics world has stepped and before the ECS world progresses: it finds the volumes that appeared, changed or went, loads their meshes and swaps in the bakes that workers
-/// finished, carves the dynamic meshes with the obstacles, and moves the agents (their <see cref="Transform"/>s are written, and the ECS world's transform system composes them for the frame).
+/// finished, carves the dynamic meshes with the obstacles, puts the links in, and moves the agents (their <see cref="Transform"/>s are written, and the ECS world's transform system composes them for the frame).
 /// A bake reads the physics world on the thread that starts it and runs on worker threads; everything else, queries included, runs on the thread that calls <see cref="Update"/>. Positions are the world's doubles; a mesh is in
 /// floats relative to the centre of its volume, so a volume far from the origin keeps its precision. Dispose it before the ECS world and the physics world.
 /// </remarks>
@@ -37,6 +37,7 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
     private readonly Query<NavArea> _areaQuery;
     private readonly Query<NavObstacle> _obstacleQuery;
     private readonly Query<NavAgent> _agentQuery;
+    private readonly Query<NavLink> _linkQuery;
     private readonly Dictionary<ulong, VolumeState> _volumes = [];
     private readonly List<VolumeState> _ordered = [];
     private readonly Dictionary<string, uint> _idByPath = new(StringComparer.Ordinal);
@@ -48,11 +49,13 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
     private readonly List<(NavArea Area, Double3 Position)> _foundAreas = [];
     private readonly List<(Entity Entity, NavObstacle Obstacle, Trs World)> _foundObstacles = [];
     private readonly List<(Entity Entity, NavAgent Agent)> _foundAgents = [];
+    private readonly List<FoundLink> _foundLinks = [];
     private readonly HashSet<ulong> _seen = [];
     private readonly EachAction<NavMeshVolume> _findVolume;
     private readonly EachAction<NavArea> _findArea;
     private readonly EachAction<NavObstacle> _findObstacle;
     private readonly EachAction<NavAgent> _findAgent;
+    private readonly EachAction<NavLink> _findLink;
     private Random _random = new();
     private uint _nextId = 1;
     private bool _costsDirty = true;
@@ -95,6 +98,10 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
 
         /// <summary>Whether the tile cache has changes that it has not turned into tiles yet.</summary>
         public bool ObstaclesDirty;
+
+        /// <summary>The links that start in the volume, by the id they have in the mesh, and the mesh they were given to (one that was swapped in has none of them).</summary>
+        public readonly Dictionary<uint, LinkState> Links = [];
+        public NavMeshInstance? LinkMesh;
 
         /// <summary>The costs the crowd's filter was last given.</summary>
         public float[]? CrowdCosts;
@@ -143,10 +150,12 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
         _ecs.Component<NavArea>();
         _ecs.Component<NavObstacle>();
         _ecs.Component<NavAgent>();
+        _ecs.Component<NavLink>();
         _volumeQuery = _ecs.Query<NavMeshVolume>();
         _areaQuery = _ecs.Query<NavArea>();
         _obstacleQuery = _ecs.Query<NavObstacle>();
         _agentQuery = _ecs.Query<NavAgent>();
+        _linkQuery = _ecs.Query<NavLink>();
         _findVolume = (Entity entity, ref NavMeshVolume volume) =>
         {
             if (!volume.Disabled)
@@ -156,6 +165,7 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
         };
         _findArea = (Entity entity, ref NavArea area) => _foundAreas.Add((area, _ecs.ComputeWorldTransform(entity).Position));
         _findObstacle = (Entity entity, ref NavObstacle obstacle) => _foundObstacles.Add((entity, obstacle, _ecs.ComputeWorldTransform(entity)));
+        _findLink = FindLink;
         _findAgent = (Entity entity, ref NavAgent agent) =>
         {
             if (!agent.Disabled && _ecs.Has<Transform>(entity))
@@ -301,12 +311,13 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
 
         _costsDirty = true;
         SyncObstacles();
+        SyncLinks();
         UpdateAgents(scaledDelta);
         EmitBaked();
     }
 
     /// <summary>
-    /// Brings the volumes up to date without running the game: a volume that appeared, went or named another <c>.wnav</c> loads its mesh (and drops the old one), and a bake that finished is taken in. Agents do not move and
+    /// Brings the volumes up to date without running the game: a volume that appeared, went or named another <c>.wnav</c> loads its mesh (and drops the old one), and a bake that finished is taken in. The links are put in the meshes; agents do not move and
     /// obstacles carve nothing. An editor that only edits calls it each frame it draws the meshes (<see cref="DrawDebug"/>); a running game calls <see cref="Update"/>.
     /// </summary>
     public void Refresh()
@@ -314,6 +325,7 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
         ThrowIfDisposed();
         SyncVolumes();
         TakeBakes();
+        SyncLinks();
         EmitBaked();
     }
 

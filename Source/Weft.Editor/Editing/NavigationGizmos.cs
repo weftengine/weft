@@ -23,7 +23,7 @@ public enum NavigationGizmoMode
 }
 
 /// <summary>
-/// What the viewport draws of navigation: the boxes of <see cref="NavMeshVolume"/>, <see cref="NavArea"/> and <see cref="NavObstacle"/> (a selected one in the selection's colour, like a global-illumination volume's box,
+/// What the viewport draws of navigation: the boxes of <see cref="NavMeshVolume"/>, <see cref="NavArea"/> and <see cref="NavObstacle"/> and the way of a <see cref="NavLink"/> (a selected one in the selection's colour, like a global-illumination volume's box,
 /// and with <see cref="NavigationGizmoMode.All"/> every other one dimly), and the polygons of the baked meshes (<see cref="NavigationSystem.DrawDebug"/>) of the selected volumes or of all.
 /// </summary>
 public static class NavigationGizmos
@@ -37,17 +37,21 @@ public static class NavigationGizmos
     /// <summary>The colour of an obstacle's shape when it is not selected and all are shown.</summary>
     public static uint DimObstacleColor { get; } = DebugColor.Rgba(210, 130, 40, 170);
 
+    /// <summary>The colour of a link's way when it is not selected and all are shown.</summary>
+    public static uint DimLinkColor { get; } = DebugColor.Rgba(70, 170, 110, 170);
+
     /// <summary>Whether <paramref name="entity"/> has a component that this draws a shape for.</summary>
-    public static bool HasShape(World world, Entity entity) => world.Has<NavMeshVolume>(entity) || world.Has<NavArea>(entity) || world.Has<NavObstacle>(entity);
+    public static bool HasShape(World world, Entity entity) => world.Has<NavMeshVolume>(entity) || world.Has<NavArea>(entity) || world.Has<NavObstacle>(entity) || world.Has<NavLink>(entity);
 
     /// <summary>
     /// Outlines the navigation shapes of <paramref name="entity"/> at <paramref name="placement"/> in <paramref name="color"/>: the box of a volume (its size along the world's axes: the entity's turn and scale do not count),
-    /// the box of an area (turned by the entity's yaw, its scale multiplying the size) and the box or cylinder of an obstacle. Returns how many shapes were drawn.
+    /// the box of an area (turned by the entity's yaw, its scale multiplying the size), the box or cylinder of an obstacle and the way of a link (also when
+    /// <paramref name="entity"/> is the child that a link leads to, so that it is seen while its end is moved). Returns how many shapes were drawn.
     /// </summary>
     public static int DrawShapes(DebugDraw debug, World world, Entity entity, in Trs placement, uint color) =>
-        DrawShapes(debug, world, entity, placement, color, color, color);
+        DrawShapes(debug, world, entity, placement, color, color, color, color);
 
-    private static int DrawShapes(DebugDraw debug, World world, Entity entity, in Trs placement, uint volumeColor, uint areaColor, uint obstacleColor)
+    private static int DrawShapes(DebugDraw debug, World world, Entity entity, in Trs placement, uint volumeColor, uint areaColor, uint obstacleColor, uint linkColor)
     {
         ArgumentNullException.ThrowIfNull(debug);
         ArgumentNullException.ThrowIfNull(world);
@@ -80,7 +84,24 @@ public static class NavigationGizmos
             drawn++;
         }
 
+        if (world.TryGet(entity, out NavLink link))
+        {
+            DrawLink(debug, world, link, placement, linkColor);
+            drawn++;
+        }
+        else if (world.GetParent(entity) is { Id: not 0 } parent && world.TryGet(parent, out link) && link.Target == entity)
+        {
+            DrawLink(debug, world, link, world.ComputeWorldTransform(parent), linkColor);
+            drawn++;
+        }
+
         return drawn;
+    }
+
+    private static void DrawLink(DebugDraw debug, World world, in NavLink link, in Trs start, uint color)
+    {
+        Double3 end = link.Target.Id != 0 && world.IsAlive(link.Target) ? world.ComputeWorldTransform(link.Target).Position : start.TransformPoint(link.ResolvedEnd);
+        NavigationSystem.DrawLink(debug, start.Position, end, link, color);
     }
 
     // A cylinder standing on the up axis, centred on the point: two circles and four lines between them.
@@ -113,7 +134,7 @@ public static class NavigationGizmos
         {
             if (!chosen.Contains(entity) && (include is null || include(entity)) && HasShape(world, entity) && world.TryGet(entity, out WorldTransform placed))
             {
-                drawn += DrawShapes(debug, world, entity, placed.ToTrs(), DimVolumeColor, DimAreaColor, DimObstacleColor);
+                drawn += DrawShapes(debug, world, entity, placed.ToTrs(), DimVolumeColor, DimAreaColor, DimObstacleColor, DimLinkColor);
             }
         }
 

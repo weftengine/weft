@@ -30,6 +30,9 @@ public sealed record NavDebugOptions
     /// <summary>The shapes of the obstacles that carve dynamic meshes, in orange.</summary>
     public bool Obstacles { get; init; } = true;
 
+    /// <summary>The links of the meshes as lines with an arrow at each end they can be crossed to: green ones are connected, red ones are not (no ground near an end, or something stands on it).</summary>
+    public bool Links { get; init; } = true;
+
     /// <summary>The volumes to draw, by the id of their entity (<c>Entity.Id</c>), with their agents and obstacles: null draws every volume. A volume that is not in the set is left out whole.</summary>
     public IReadOnlySet<ulong>? Volumes { get; init; }
 
@@ -104,6 +107,11 @@ public sealed partial class NavigationSystem
             {
                 DrawObstacles(draw, volume);
             }
+
+            if (options.Links)
+            {
+                DrawLinks(draw, volume, mesh);
+            }
         }
 
         if (options.Agents || options.Paths)
@@ -153,6 +161,49 @@ public sealed partial class NavigationSystem
                 draw.Line(from, to, DebugColor.Magenta);
                 from = to;
             }
+        }
+    }
+
+    private static void DrawLinks(DebugDraw draw, VolumeState volume, NavMeshInstance mesh)
+    {
+        foreach ((uint id, LinkState link) in volume.Links)
+        {
+            bool placed = link.Problem == LinkProblem.None;
+            uint color = placed && mesh.IsLinkConnected(id) ? DebugColor.Green : DebugColor.Red;
+            DrawLink(draw, World(volume, placed ? link.Start : link.WantedStart), World(volume, placed ? link.End : link.WantedEnd), link.Link, color);
+        }
+    }
+
+    /// <summary>
+    /// Draws a link from <paramref name="start"/> to <paramref name="end"/> as agents cross it: a line, or the arc of a jump, with an arrow at each end it can be crossed to and a small circle at both. What
+    /// <see cref="DrawDebug"/> draws of a link, for an editor that shows the ones it has selected.
+    /// </summary>
+    public static void DrawLink(DebugDraw draw, Double3 start, Double3 end, in NavLink link, uint color)
+    {
+        ArgumentNullException.ThrowIfNull(draw);
+        const int Steps = 16;
+        var along = (Vector3)(end - start);
+        draw.Circle(start, Vector3.UnitX, Vector3.UnitZ, 0.2f, color, 12);
+        draw.Circle(end, Vector3.UnitX, Vector3.UnitZ, 0.2f, color, 12);
+        int steps = link.Motion == NavLinkMotion.Jump ? Steps : 3;
+        Double3 from = start;
+        for (int i = 1; i <= steps; i++)
+        {
+            Double3 to = start + NavLink.PointOn(link.Motion, default, along, link.ResolvedJumpHeight, (float)i / steps);
+            if (i == steps)
+            {
+                draw.Arrow(from, to, color);
+            }
+            else if (i == 1 && !link.OneWay)
+            {
+                draw.Arrow(to, from, color);
+            }
+            else
+            {
+                draw.Line(from, to, color);
+            }
+
+            from = to;
         }
     }
 

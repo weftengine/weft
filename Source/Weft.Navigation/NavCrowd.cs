@@ -6,7 +6,7 @@ using RecastApi = Weft.Native.Recast.Recast;
 namespace Weft.Navigation;
 
 /// <summary>What a <see cref="NavCrowd"/> says about one agent after an update.</summary>
-internal readonly record struct NavAgentSnapshot(bool Active, bool Walking, bool HasTarget, bool TargetFailed, bool Partial, Vector3 Position, Vector3 Velocity, float DistanceToTarget);
+internal readonly record struct NavAgentSnapshot(bool Active, bool Walking, bool HasTarget, bool TargetFailed, bool Partial, Vector3 Position, Vector3 Velocity, float DistanceToTarget, bool OnLink);
 
 /// <summary>
 /// The crowd of agents that walk one navigation mesh: Detour's crowd, which finds each agent's path, steers it along it and keeps it clear of the others. Positions are floats relative to the volume's centre, as the mesh's are.
@@ -103,8 +103,25 @@ internal sealed unsafe class NavCrowd : IDisposable
 
         var target = (NvTargetState)state.TargetState;
         bool hasTarget = target is NvTargetState.Valid or NvTargetState.Requesting or NvTargetState.WaitingForQueue or NvTargetState.WaitingForPath;
-        return new NavAgentSnapshot(true, state.State == (int)NvAgentMode.Walking, hasTarget, target == NvTargetState.Failed, state.Partial, FromNative(state.Position), FromNative(state.Velocity), hasTarget ? state.DistanceToTarget : -1f);
+        return new NavAgentSnapshot(true, state.State == (int)NvAgentMode.Walking, hasTarget, target == NvTargetState.Failed, state.Partial, FromNative(state.Position), FromNative(state.Velocity), hasTarget ? state.DistanceToTarget : -1f, state.State == (int)NvAgentMode.Offmesh);
     }
+
+    /// <summary>The link an agent stands at (<see cref="NavAgentSnapshot.OnLink"/>): its id and its ends, in the order the agent crosses it. False for an agent that is on none, or whose link is gone.</summary>
+    public bool GetLink(int index, out uint id, out Vector3 start, out Vector3 end)
+    {
+        NvAgentLink link;
+        bool found = RecastApi.CrowdGetLink(_crowd, index, &link) >= 0;
+        id = found ? link.Id : 0;
+        start = found ? FromNative(link.Start) : default;
+        end = found ? FromNative(link.End) : default;
+        return found;
+    }
+
+    /// <summary>Says where an agent on a link is, for the others.</summary>
+    public void PlaceOnLink(int index, Vector3 position) => _ = RecastApi.CrowdPlaceOnLink(_crowd, index, ToNative(position));
+
+    /// <summary>Puts an agent that is on a link at the link's end, from where it walks on.</summary>
+    public void LeaveLink(int index) => _ = RecastApi.CrowdLeaveLink(_crowd, index);
 
     /// <summary>The corners of the path an agent follows, from the next one on.</summary>
     public Vector3[] GetCorners(int index)

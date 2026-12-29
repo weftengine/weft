@@ -223,6 +223,8 @@ NvQuery* query = Recast.QueryCreate(mesh, 2048, 256);
 - **Crowds:** `CrowdCreate`/`CrowdAddAgent`/`CrowdUpdate` drive `dtCrowd` in fixed steps (1/30–1/60 s); caller applies resulting poses. Avoidance slots 0–3 hold `AvoidancePreset(0..3)` (5/5/7/9 divisions). **Caveat:** Detour leaves an avoidance sample uninitialized for even `AdaptiveDivs`, so `CrowdSetAvoidance` forces odd values.
 - **Tile cache:** `BakeTileLayers` + `TilecacheAddLayer` + `TilecacheBuildTile` (mesh needs `layersPerTile` 2–3). `TilecacheAddCylinder`/`AddBox`/`RemoveObstacle` queue requests processed incrementally by `TilecacheUpdate(maxTiles)`. Max 8 tiles/obstacle, 64 pending requests (`ErrFull`), uncompressed byte layers; add all layers before obstacles.
 
+- **Links:** `NavmeshSetLinks` puts the whole set of off-mesh connections into a live mesh (only the tiles they touch are put in again; saved bytes never have them), `NavmeshLinkConnected` tells whether both ends have ground. An agent that comes to one is held by the crowd until the caller ends it: `CrowdGetLink`, `CrowdPlaceOnLink`, `CrowdLeaveLink`.
+
 ## Tracy (`Weft.Native.Tracy`)
 
 Wraps the vendored Tracy 0.15.1 client (`ThirdParty/tracy`) behind `Native/tracy/weft_tracy.h` (class `Tracy`, `tr_` stripped) for [Profiling with Tracy](../core/tracy.md).

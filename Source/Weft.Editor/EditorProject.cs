@@ -1662,6 +1662,17 @@ public sealed class EditorProject : IDisposable
     public Entity CreateNavigationObstacle(Entity parent = default, Double3 at = default) =>
         Create("Create Navigation obstacle", "Navigation obstacle", parent, at, e => World.Set(e, Weft.Navigation.NavObstacle.Default));
 
+    /// <summary>
+    /// An entity with a <see cref="Weft.Navigation.NavLink"/> at <paramref name="at"/>, selected, and a child <i>Link end</i> 3 metres in front of it that the link leads to, as one step: both ends are moved in the viewport like
+    /// any other entity.
+    /// </summary>
+    public Entity CreateNavigationLink(Entity parent = default, Double3 at = default) =>
+        Create("Create Navigation link", "Navigation link", parent, at, e =>
+        {
+            Entity end = Make("Link end", e, (Double3)Weft.Navigation.NavLink.DefaultEnd);
+            World.Set(e, Weft.Navigation.NavLink.Default with { Target = end });
+        });
+
     /// <summary>The first particle effect (<c>.wfx</c> file) selected in the Assets panel, or null: what Create, Effects, Particle emitter plays.</summary>
     public string? SelectedEffectAsset => _browser?.Selected.FirstOrDefault(static path => AssetFormats.Effect.Matches(path));
 

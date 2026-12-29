@@ -1,0 +1,18 @@
+DetourCrowd: the host moves an agent over an off-mesh connection
+
+The crowd slid an agent over a connection in a straight line, in half the time its length on the ground plane takes at top speed: at once for a ladder. It now leaves the agent
+at the connection, in the state for it, until the C API takes it on (nv_crowd_leave_link).
+
+diff --git a/DetourCrowd/Source/DetourCrowd.cpp b/DetourCrowd/Source/DetourCrowd.cpp
+index d7cdae0b..62e89e08 100644
+--- a/DetourCrowd/Source/DetourCrowd.cpp
++++ b/DetourCrowd/Source/DetourCrowd.cpp
+@@ -1159,7 +1159,7 @@ void dtCrowd::update(const float dt, dtCrowdAgentDebugInfo* debug)
+ 			{
+ 				dtVcopy(anim->initPos, ag->npos);
+ 				anim->polyRef = refs[1];
+-				anim->active = true;
++				anim->active = false; // the host moves the agent over the connection and says when it is over
+ 				anim->t = 0.0f;
+ 				anim->tmax = (dtVdist2D(anim->startPos, anim->endPos) / ag->params.maxSpeed) * 0.5f;
+ 				

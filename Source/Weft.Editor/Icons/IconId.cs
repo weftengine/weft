@@ -276,6 +276,9 @@ public enum IconId
     /// <summary>A no-entry sign: what agents go around.</summary>
     NavObstacle,
 
+    /// <summary>An arrow that jumps from a point: a way over what is not ground.</summary>
+    NavLink,
+
     /// <summary>A runner: an animation clip.</summary>
     Animation,
 

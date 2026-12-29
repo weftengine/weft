@@ -10,6 +10,7 @@ using Weft.Core.Graphics;
 using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Editor.Editing;
+using Weft.Editor.Icons;
 using Weft.Editor.Inspector;
 using Weft.Host.Editing;
 using Weft.Navigation;
@@ -635,13 +636,107 @@ public sealed class NavigationEditorTests
     }
 
     [Fact]
+    public void ANavigationLinkIsMadeWithAnEndToMoveAsOneStep()
+    {
+        using var rig = new Rig();
+        Entity link = rig.Project.CreateNavigationLink(at: new Double3(1, 2, 3));
+        Assert.Equal("Navigation link", rig.World.GetName(link));
+        Assert.Equal(link, rig.Project.Selection);
+        Entity end = rig.World.Get<NavLink>(link).Target;
+        Assert.Equal("Link end", rig.World.GetName(end));
+        Assert.Equal(link, rig.World.GetParent(end));
+        Assert.Equal(new Double3(1, 2, 6), rig.World.ComputeWorldTransform(end).Position);
+        Assert.Equal(IconId.NavLink, IconCatalog.ForEntity(rig.World, link));
+
+        rig.Project.History.Undo();
+        Assert.False(rig.World.IsAlive(link));
+        Assert.False(rig.World.IsAlive(end));
+        rig.Project.History.Redo();
+        Assert.Equal(end, rig.World.Get<NavLink>(link).Target);
+        Assert.Equal(link, rig.World.GetParent(end));
+
+        // A copy leads to its own end.
+        Entity copy = rig.Project.Duplicate(link);
+        Assert.NotEqual(link, copy);
+        Entity copyEnd = rig.World.Get<NavLink>(copy).Target;
+        Assert.NotEqual(end, copyEnd);
+        Assert.Equal(copy, rig.World.GetParent(copyEnd));
+    }
+
+    [Fact]
+    public void ALinkIsDrawnWhenItOrItsEndIsSelected()
+    {
+        using var rig = new Rig();
+        Entity link = rig.Project.CreateNavigationLink(at: new Double3(5, 0, 0));
+        Entity end = rig.World.Get<NavLink>(link).Target;
+        rig.World.Set(end, Transform.At(new Double3(0, 0, 8)));
+        rig.World.PropagateTransforms();
+        foreach (Entity selected in new[] { link, end })
+        {
+            var debug = new DebugDraw();
+            Assert.Equal(1, NavigationGizmos.DrawShapes(debug, rig.World, selected, rig.World.ComputeWorldTransform(selected), DebugColor.Yellow));
+            Assert.Contains(debug.Lines.ToArray(), l => (l.To - new Double3(5, 0, 8)).Length() < 1e-4);
+            Assert.Contains(debug.Lines.ToArray(), l => (l.To - new Double3(5, 0, 0)).Length() < 1e-4);
+        }
+
+        var all = new DebugDraw();
+        Assert.Equal(1, NavigationGizmos.DrawAllShapes(all, rig.World, NavigationGizmoMode.All, []));
+
+        // With no target, the end is in the entity's own space.
+        rig.World.Set(link, new Transform(new Double3(5, 0, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2), Vector3.One));
+        rig.World.Set(link, new NavLink { End = new Vector3(0, 0, 4), OneWay = true });
+        var turned = new DebugDraw();
+        _ = NavigationGizmos.DrawShapes(turned, rig.World, link, rig.World.ComputeWorldTransform(link), DebugColor.Yellow);
+        Assert.Contains(turned.Lines.ToArray(), l => (l.To - new Double3(9, 0, 0)).Length() < 1e-4);
+    }
+
+    [Fact]
+    public void ALinkShowsTheRowsThatCountAndSaysWhetherPathsGoThroughIt()
+    {
+        using var rig = new Rig();
+        _ = rig.Floor();
+        Entity volume = rig.Volume();
+        Entity e = rig.World.CreateEntity("Jump");
+        rig.World.Set(e, Transform.At(new Double3(0, 0, 0)));
+        rig.World.Set(e, NavLink.Default);
+        rig.Select(e);
+        rig.Draw<NavLink>(e);
+        string[] walk = Labels(rig);
+        Assert.Contains("End", walk);
+        Assert.DoesNotContain("Jump height", walk);
+        Assert.DoesNotContain("Cost", walk);
+        Assert.Contains("No path goes through this link. The link does not start in a navigation volume that has a mesh.", rig.Ui.Texts);
+
+        rig.Save();
+        Assert.True(rig.Baker.StartAll() > 0);
+        rig.Finish();
+        Assert.NotEqual(0u, rig.Of(volume).NavMesh);
+        Entity end = rig.World.CreateEntity("End");
+        rig.World.Set(end, Transform.At(new Double3(3, 0, 0)));
+        rig.World.Set(e, new NavLink { Target = end, Motion = NavLinkMotion.Jump, Area = 4 });
+        rig.Ui.NextFrame();
+        rig.Draw<NavLink>(e);
+        string[] jump = Labels(rig);
+        Assert.DoesNotContain("End", jump);
+        Assert.Contains("Jump height", jump);
+        Assert.Contains("Cost", jump);
+        Assert.Contains("Connected: paths go through this link.", rig.Ui.Texts);
+
+        // Its end is moved off the ground: it says so at once.
+        rig.World.Set(end, Transform.At(new Double3(3, 30, 0)));
+        rig.Ui.NextFrame();
+        rig.Draw<NavLink>(e);
+        Assert.Contains("No path goes through this link. There is no walkable ground near the end of the link.", rig.Ui.Texts);
+    }
+
+    [Fact]
     public void AddComponentAndCreateHaveNavigationEntries()
     {
         using var rig = new Rig();
         Entity e = rig.World.CreateEntity("Thing");
         rig.Select(e);
         InspectorEditor.NavigationEntry[] entries = [.. rig.Editor.NavigationMenu([e])];
-        Assert.Equal(["Navigation volume", "Navigation area", "Navigation obstacle", "Navigation agent"], entries.Select(x => x.Label));
+        Assert.Equal(["Navigation volume", "Navigation area", "Navigation obstacle", "Navigation link", "Navigation agent"], entries.Select(x => x.Label));
         Assert.All(entries, x => Assert.True(x.Enabled));
         Assert.True(entries[0].Add());
         Assert.True(rig.World.Has<NavMeshVolume>(e));

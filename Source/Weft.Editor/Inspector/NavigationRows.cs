@@ -13,7 +13,8 @@ namespace Weft.Editor.Inspector;
 /// <summary>
 /// How the inspector draws the navigation components, past the generic rows. A <see cref="NavMeshVolume"/> has a <i>Fit to model bounds</i> button under its size (the box of every static collider of the scene, one step to
 /// undo), and under its mesh the <i>Bake</i> button, a progress bar and <i>Cancel</i> while it bakes, what the last bake said and a line when the file was baked with other settings than the volume has now. A
-/// <see cref="NavArea"/> says what its area number does (0 cuts a hole) and shows its cost only for a walkable area. A <see cref="NavObstacle"/> shows the radius and height of a cylinder or the size of a box, not both. Each row is
+/// <see cref="NavArea"/> says what its area number does (0 cuts a hole) and shows its cost only for a walkable area. A <see cref="NavObstacle"/> shows the radius and height of a cylinder or the size of a box, not both.
+/// A <see cref="NavLink"/> shows its end only when it leads to no entity, the jump height only of a jump and the cost only of an area of its own, and says why no path goes through it when none does. Each row is
 /// a field drawer or a visibility rule of <see cref="DrawerTable"/>, so prefab overrides, <i>Reset to default</i>, tooltips and undo are the generic ones.
 /// </summary>
 internal static class NavigationRows
@@ -21,6 +22,7 @@ internal static class NavigationRows
     private const string VolumeName = nameof(NavMeshVolume);
     private const string AreaName = nameof(NavArea);
     private const string ObstacleName = nameof(NavObstacle);
+    private const string LinkName = nameof(NavLink);
 
     /// <summary>Registers the visibility rules and the drawers of the navigation components in <paramref name="table"/>.</summary>
     public static void RegisterIn(DrawerTable table)
@@ -36,6 +38,11 @@ internal static class NavigationRows
         table.RegisterVisibility(ObstacleName, nameof(NavObstacle.Height), (project, entity) => ShapeOf(project, entity) == NavObstacleShape.Cylinder);
         table.RegisterVisibility(ObstacleName, nameof(NavObstacle.Size), (project, entity) => ShapeOf(project, entity) == NavObstacleShape.Box);
         table.RegisterField(ObstacleName, nameof(NavObstacle.Shape), DrawObstacleShape);
+
+        table.RegisterField(LinkName, nameof(NavLink.Target), DrawLinkTarget);
+        table.RegisterVisibility(LinkName, nameof(NavLink.End), (project, entity) => LinkOf(project, entity).Target.Id == 0);
+        table.RegisterVisibility(LinkName, nameof(NavLink.JumpHeight), (project, entity) => LinkOf(project, entity).Motion == NavLinkMotion.Jump);
+        table.RegisterVisibility(LinkName, nameof(NavLink.Cost), (project, entity) => LinkOf(project, entity).Area >= 2);
     }
 
     private static bool Alive(EditorProject project, Entity entity) => entity.Id != 0 && project.World.IsAlive(entity);
@@ -45,6 +52,9 @@ internal static class NavigationRows
 
     private static NavObstacleShape ShapeOf(EditorProject project, Entity entity) =>
         Alive(project, entity) && project.World.TryGet(entity, out NavObstacle obstacle) ? obstacle.Shape : NavObstacleShape.Cylinder;
+
+    private static NavLink LinkOf(EditorProject project, Entity entity) =>
+        Alive(project, entity) && project.World.TryGet(entity, out NavLink link) ? link : default;
 
     // ---- NavMeshVolume ------------------------------------------------------------------------------------------------------------
 
@@ -198,6 +208,27 @@ internal static class NavigationRows
             edit.Ui.Text("An obstacle only cuts a mesh that is baked as Dynamic (a volume's Dynamic box); the mesh follows it as it moves.");
         }
 
+        return changed;
+    }
+
+    // ---- NavLink ------------------------------------------------------------------------------------------------------------------
+
+    private static bool DrawLinkTarget(in FieldEdit edit)
+    {
+        bool changed = BuiltInDrawers.EntityReference(in edit);
+        EditorProject project = edit.Project;
+        if (edit.Mixed || project.InPrefabMode || !Alive(project, edit.Entity))
+        {
+            return changed;
+        }
+
+        // Editing runs nothing: the links are put in the meshes here. While the game plays, its own update has done it.
+        if (!project.IsPlaying)
+        {
+            project.Session.Navigation.Refresh();
+        }
+
+        edit.Ui.Text(project.Session.Navigation.WhyNotConnected(edit.Entity) is { } why ? "No path goes through this link. " + why : "Connected: paths go through this link.");
         return changed;
     }
 }
