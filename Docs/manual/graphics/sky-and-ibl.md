@@ -83,7 +83,7 @@ Surfaces evaluate multi-scattering split-sum IBL (prefiltered GGX specular cube 
 ## Limits
 
 - **Sky-only reflections by default:** Surfaces reflect the sky even indoors unless occluded; enable [ray-traced reflections](ray-traced-reflections.md) for local scene reflections (local probes and SSR are not supported).
-- **No aerial perspective** (distant geometry is not fogged by the atmosphere).
+- **Far hills are not hazy by themselves:** add a [`Fog`](fog.md) with a `Haze`.
 - **Dark below-horizon ground:** The atmosphere's synthetic ground is lit only by direct sunlight, not sky light; cover it with scene geometry.
 - **Single active sky:** No blending between multiple `SkyEnvironment` components.
 - **Avoid double suns:** Do not pair an `.hdr` containing a bright solar disk with a separate directional sun `Light` (very small bright spots in maps can also produce grainy rough reflections).

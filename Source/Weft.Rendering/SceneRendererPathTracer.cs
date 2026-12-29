@@ -58,7 +58,7 @@ public sealed unsafe partial class SceneRenderer
     /// </summary>
     private (GpuBuffer Buffer, uint SampleIndex, bool Add) PlanPathTracedFrame(
         Frame frame, ref PathTraceHash hash, RenderSettings settings, uint width, uint height, in Matrix4x4 view, in Matrix4x4 projection, Double3 cameraPosition, int instanceCount, ReadOnlySpan<GpuLight> lights,
-        Vector3 toSun, Vector3 sunColor, SkyLighting? lighting)
+        Vector3 toSun, Vector3 sunColor, SkyLighting? lighting, (Vector4 Density, Vector4 Color, Vector4 Air) fog)
     {
         hash.Add(width);
         hash.Add(height);
@@ -78,6 +78,9 @@ public sealed unsafe partial class SceneRenderer
         hash.Add(_gather.SunCastsShadows);
         hash.Add(_gather.AmbientSky);
         hash.Add(_gather.AmbientGround);
+        hash.Add(fog.Density);
+        hash.Add(fog.Color);
+        hash.Add(fog.Air);
         if (lighting is { } sky)
         {
             hash.Add(sky.Environment.X);

@@ -504,6 +504,11 @@ public sealed unsafe class HierarchyPanel
                 chosen = () => project.CreateSky(parent);
             }
 
+            if (IconUi.MenuItem(icons, IconId.Sky, "Fog"))
+            {
+                chosen = () => project.CreateFog(parent);
+            }
+
             Gui.EndMenu();
         }
 

@@ -34,7 +34,7 @@ Each active volume owns `GiVolumeState` with two persistent imported textures (o
 | Ray buffer | `float4` (`16 B/ray`) | Transient graph buffer sized `rays × updatedProbes × 16 B`. Holds `(radiance.rgb, signedDistance)`. |
 
 - **Memory:** `~2.1 KB/probe` for atlases (`GiMath.AtlasBytes`) + `16 B/probe` probe data (`~7.5 MB` for 3,588 probes). Storage images bind at `(2, 0)` as `[format("rgba16f")]` and `[format("rg16f")]` arrays.
-- **`GpuFrameData` (608 B):** `GiVolumes` (offset `592`, device address of `GpuGiVolume` array; **never null**—points to frame data when empty to prevent llvmpipe null-load crashes), `GiCount` (`600`), flags (`604`, `GiFrameFlags.NoVisibility`).
+- **`GpuFrameData` (656 B):** `GiVolumes` (offset `592`, device address of `GpuGiVolume` array; **never null**—points to frame data when empty to prevent llvmpipe null-load crashes), `GiCount` (`600`), flags (`604`, `GiFrameFlags.NoVisibility`).
 - **`GpuGiVolume` (112 B):** Camera-relative origin, spacing, probe counts, tiles/row, biases (m), hysteresis, max distance, atlas bindless indices/sizes, frame probe slice, flags, sampler, and probe-data pointer (`giProbeData()` casts inline; no shader stores buffer pointers in local variables).
 
 ## Pass pipeline and update schedule
@@ -105,4 +105,4 @@ Measured on RTX 4080 SUPER (1920×1080, Sponza, 3,588 probes × 128 rays = 459k 
 ## Tests
 
 - **GPU (`Weft.Rendering.RayTracing.Tests`):** `GlobalIlluminationTests` and `GlobalIlluminationProbesTests` (Cornell color bleed, sky/emission accuracy, path-tracer comparison within 0.75–1.25×, light-switch streak vs. stability, thin-wall Chebyshev occlusion, budget sweeps, relocation/reactivation, debug visualization, unsupported-GPU fallback).
-- **CPU / Host / Editor:** `GlobalIlluminationMathTests`, `LayoutAndMathTests` (`GpuFrameData` 608 B, `GpuGiVolume` 112 B), `ShaderCompilationTests`, `MetalShaderTests`, `GiVolumeScriptTests`, `GiVolumeGizmoTests`.
+- **CPU / Host / Editor:** `GlobalIlluminationMathTests`, `LayoutAndMathTests` (`GpuFrameData` 656 B, `GpuGiVolume` 112 B), `ShaderCompilationTests`, `MetalShaderTests`, `GiVolumeScriptTests`, `GiVolumeGizmoTests`.

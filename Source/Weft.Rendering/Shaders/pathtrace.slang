@@ -13,6 +13,7 @@
 #include "rt_material.slang"
 #include "environment.slang"
 #include "atmosphere_common.slang"
+#include "fog.slang"
 
 // Matches GpuPathTracePush in GpuStructs.cs (80 bytes).
 struct PathTracePush
@@ -320,10 +321,16 @@ float3 ptTrace(uint2 pixel)
     float spread = 2.0 * FRAME->screen.w / abs(FRAME->projScale.y);
     float bsdfPdfOfRay = 0.0;
     uint maxBounces = push.maxBounces;
+    FogResult fog;            // the air in front of what the camera sees: the light that bounces on is not dimmed by it
+    fog.transmittance = float3(1.0, 1.0, 1.0);
+    fog.light = float3(0.0, 0.0, 0.0);
 
     for (uint bounce = 0; bounce <= maxBounces; bounce++)
     {
         RtHit hit = ptClosest(origin, direction, bounce, pixel);
+        if (bounce == 0 && hasFog(FRAME))
+            fog = fogBetween(FRAME, origin, direction, hit.hit ? hit.t : FOG_FAR, hit.hit);
+
         if (!hit.hit)
         {
             radiance += throughput * ptEscape(direction, bsdfPdfOfRay);
@@ -377,7 +384,7 @@ float3 ptTrace(uint2 pixel)
         bsdfPdfOfRay = pdf;
     }
 
-    return radiance;
+    return radiance * fog.transmittance + fog.light;
 }
 
 [shader("compute")]

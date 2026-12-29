@@ -123,6 +123,7 @@ nav:
           - Global illumination: manual/graphics/global-illumination.md
           - Path tracer: manual/graphics/path-tracer.md
           - Sky and image-based lighting: manual/graphics/sky-and-ibl.md
+          - Fog and haze: manual/graphics/fog.md
           - Exposure and tone mapping: manual/graphics/tone-mapping.md
           - Post-processing: manual/graphics/post-processing.md
           - Debug drawing: manual/graphics/debug-drawing.md

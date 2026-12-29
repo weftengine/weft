@@ -9,6 +9,7 @@
 
 #include "rt_lighting.slang"
 #include "gi.slang"
+#include "fog.slang"
 
 static const uint RT_REFLECT_SUN_SHADOW = 1;      // FrameData::rayReflections.z: the sun casts a shadow on what a reflection shows
 static const uint RT_REFLECT_LOCAL_SHADOW = 2;    // the local lights that have a shadow (Light::spot.z not negative) cast it on what a reflection shows
@@ -75,6 +76,12 @@ float3 rtReflectionRadiance(FrameData* frame, uint2 pixel, float3 position, floa
     RtSurface h = rtLoadHit(frame, hit, direction, spread * (length(position) + hit.t));
     RtShading s = rtShade(frame, h);
     float3 radiance = rtShadeReflected(frame, pixel, h, s, -direction);
+    if (hasFog(frame))
+    {
+        // The air between the surface and what it reflects (the forward pass adds the air between the surface and the camera).
+        FogResult fog = fogBetween(frame, origin, direction, hit.t, true);
+        radiance = radiance * fog.transmittance + fog.light;
+    }
 
     // A radiance that is not a number (a degenerate triangle) is dark: it would spread through the later passes.
     float total = radiance.x + radiance.y + radiance.z;

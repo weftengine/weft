@@ -5,6 +5,7 @@
 // particles are not jittered and no history is blended into them: they are drawn with the projection that has no jitter.
 #include "particles_common.slang"
 #include "environment.slang"
+#include "fog.slang"
 #include "gi.slang"
 #include "shadows.slang"
 
@@ -15,6 +16,7 @@ struct ParticleOutput
     float4 color : TEXCOORD1;                    // the colour of the particle at its age (exposed), alpha included
     float viewDepth : TEXCOORD2;                 // its distance from the camera, along the view
     nointerpolation uint emitter : TEXCOORD3;
+    float3 fogLight : TEXCOORD4;                 // what the air in front of it adds (exposed), for a particle that hides what is behind it
 };
 
 // The light that reaches a particle's corner, as the factor its colour (an albedo) is multiplied by, in cd/m2 per unit of albedo: the ambient light (the volumes of light probes where the point is in one, else the environment
@@ -150,16 +152,25 @@ ParticleOutput particlesVs(uint vertexId : SV_VertexID)
 
     // The colour: the emitter's, times the gradient at the particle's age, exposed like the light a surface gives.
     float4 color = emitterRow(emitter, ROW_COLOR) * colorAt(emitter, t);
+    float3 cornerWorld = center + mul(frame->view, float4(cornerView - centerView, 0.0)).xyz;      // camera-relative, in the world's axes
     if ((asuint(emitterRow(emitter, ROW_MISC).z) & MISC_LIT) != 0u)
     {
-        // The colour is an albedo: the light of the corner (camera-relative, in the world's axes) lights it.
-        float3 cornerWorld = center + mul(frame->view, float4(cornerView - centerView, 0.0)).xyz;
+        // The colour is an albedo: the light of the corner lights it.
         float2 ndc = cornerView.xy * frame->projScale.xy / w;
         float2 pixel = clamp((ndc * 0.5 + 0.5) * frame->screen.xy, float2(0.0, 0.0), frame->screen.xy - 1.0);
         color.rgb *= particleLight(frame, cornerWorld, -cornerView.z, pixel);
     }
 
     output.color = float4(color.rgb * sceneExposure(frame), color.a);
+    output.fogLight = float3(0.0, 0.0, 0.0);
+    if (hasFog(frame))
+    {
+        float away = length(cornerWorld);
+        FogResult fog = fogBetween(frame, float3(0.0, 0.0, 0.0), cornerWorld / max(away, 1e-6), away, true);
+        output.color.rgb *= fog.transmittance;
+        output.fogLight = fog.light * sceneExposure(frame);
+    }
+
     output.emitter = emitter;
     return output;
 }
@@ -196,8 +207,8 @@ float4 particlesFs(ParticleOutput input) : SV_Target
     float alpha = input.color.a * fade;
     float3 base = input.color.rgb * texel.rgb;
     if (blend == BLEND_ALPHA)
-        return float4(finiteColor(base), texel.a * alpha);
+        return float4(finiteColor(base + input.fogLight), texel.a * alpha);
     if (blend == BLEND_PREMULTIPLIED)
-        return float4(finiteColor(base * alpha), texel.a * alpha);
+        return float4(finiteColor(base * alpha + input.fogLight * (texel.a * alpha)), texel.a * alpha);
     return float4(finiteColor(base * (texel.a * alpha)), 0.0);
 }

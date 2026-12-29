@@ -290,6 +290,9 @@ struct FrameData
     float4 rayReflections;    // ray-traced reflections (the same variant): x: 1 when they are traced, y: the roughness above which the prefiltered environment is kept, z: bits (1 the sun casts a shadow, 2 the lights with a shadow cast it), w: unused
     GiVolumeRecord* giVolumes; // the active light probe volumes, the lowest priority first (gi.slang), 0 for none
     uint2 giCounts;           // x: how many volumes; y: GI_FRAME_* bits
+    float4 fog0;              // the fog (fog.slang): x: density per metre, 0 for none, y: how fast it thins out above its height, z: the camera's height above that height, w: where it begins
+    float4 fog1;              // rgb: its colour, w: the most it hides
+    float4 fog2;              // x: its phase, y: the haze, in times the Earth's air, z: the camera's height above sea level (m), w: 1 when there is fog or haze
 };
 
 // The vertex shaders find their instance record by the draw's first instance (SV_VulkanInstanceID: exactly the first instance of an instance count of 1, on SPIR-V and, through Slang, on Metal, where

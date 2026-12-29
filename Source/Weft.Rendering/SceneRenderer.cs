@@ -49,6 +49,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
 
     // Every group of pipelines, which a shader change rebuilds: the frame applies what was rebuilt before it starts, and they go with the renderer.
     private readonly List<IPipelineGroup> _pipelineGroups;
+    private readonly ReloadablePipelines<FogPipelines> _fogBackground;
     private readonly DfgLut _dfg;
     private SkyRenderer? _sky; // made the first time a frame has a SkyEnvironment
     private readonly GpuSampler _clampSampler;
@@ -62,6 +63,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private readonly DeviceShared<TextureStreamer> _textures;
 
     // Each group is the pipelines of one shader module (the clusters of two), so a change to a shader rebuilds only the pipelines that use it. [Indexed by double sided: 0 culls back faces, 1 does not.]
+    private sealed record FogPipelines(Pipeline Background);
+
     private sealed record ClusterPipelines(Pipeline Build, Pipeline Cull);
 
     /// <summary>
@@ -235,6 +238,13 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             return new DebugPipelines(Make("lineVs", "Debug lines", true), Make("lineVs", "Debug lines (hidden)", false), Make("triangleVs", "Debug triangles", true));
         });
 
+        _fogBackground = new ReloadablePipelines<FogPipelines>(shaders, "Fog pipelines", ["shaders://fog_background.slang"], scope =>
+        {
+            CompiledShader fog = shaders.Load("shaders://fog_background.slang", backend: device.ShaderBackend);
+            return new FogPipelines(scope.Add(device.CreateGraphicsPipeline(
+                new GraphicsPipelineDescription(fog.Code("fogVs"), fog.Code("fogFs"), [PixelFormat.R16G16B16A16Sfloat], PixelFormat.D32Sfloat, CullMode: CullMode.None, DepthTest: true, Blend: BlendMode.Premultiplied), "Fog")));
+        });
+
         // The tone mapping pass reads the HDR image 1:1 (it has the output's size, each pixel samples its own texel's centre), so the nearest texel is exactly what linear filtering would give,
         // except that a linear filter also multiplies the neighbours by a weight of zero: an infinite pixel would make that 0 * Inf = NaN on a GPU that does not skip zero weights, and blacken the pixel beside it.
         _clampSampler = device.CreateSampler(SamplerDescription.NearestClamp, "HDR sampler");
@@ -242,7 +252,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _linearClampSampler = device.CreateSampler(SamplerDescription.LinearClamp, "Post-process sampler");
         _linearClampSamplerIndex = device.Bindless.AddSampler(_linearClampSampler);
 
-        _pipelineGroups = [_clusters, _cull, _hiz, _depth, _shadow, _forward, _forwardRt, _rtAo, _gi, _pathTracer, _customShaders, _tonemap, _exposure, _gtao, _taa, _bloom, _skinning, _debugPipelines, _particlePipelines, _terrainPipelines, _terrainRtPipelines, _terrainColorPipelines];
+        _pipelineGroups = [_clusters, _cull, _hiz, _depth, _shadow, _forward, _forwardRt, _rtAo, _gi, _pathTracer, _customShaders, _tonemap, _exposure, _gtao, _taa, _bloom, _skinning, _debugPipelines, _fogBackground, _particlePipelines, _terrainPipelines, _terrainRtPipelines, _terrainColorPipelines];
         if (_tlasInstances is not null)
         {
             _pipelineGroups.Add(_tlasInstances);
@@ -593,6 +603,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         Vector3 sunColor = lighting?.SunColor ?? _gather.SunColor;
         ShadowPlan shadows = PlanShadows(frame, settings, camera, width / (float)height, toSun, instances.TowardSun, sunColor, rayShadows || pathTracing, gpuLights, lightCount);
         int feedbackIds = FeedbackIds(pathTracing);
+        (Vector4 Density, Vector4 Color, Vector4 Air) fog = FogMath.Pack(_gather.Fog, camera.Position.Y);
 
         FrameAllocation dataMemory = frame.Allocate(sizeof(GpuFrameData), 16);
         var frameData = (GpuFrameData*)dataMemory.Memory;
@@ -647,6 +658,9 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             GiVolumes = giPlan?.RecordsAddress ?? frameAddress,
             GiCount = (uint)(giPlan?.Volumes.Count ?? 0),
             GiFlagBits = GiNoVisibility ? GiFrameFlags.NoVisibility : 0u,
+            Fog0 = fog.Density,
+            Fog1 = fog.Color,
+            Fog2 = fog.Air,
         };
         if (giPlan is not null)
         {
@@ -655,7 +669,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
 
         // The path tracer's sample of the frame: its sum starts again when anything that makes the picture is different from the last frame's.
         (GpuBuffer Buffer, uint SampleIndex, bool Add) pathSample = pathTracing
-            ? PlanPathTracedFrame(frame, ref pathHash, settings, width, height, view, unjitteredProjection, camera.Position, rayInstanceCount, new ReadOnlySpan<GpuLight>(gpuLights, lightCount), toSun, sunColor, lighting)
+            ? PlanPathTracedFrame(frame, ref pathHash, settings, width, height, view, unjitteredProjection, camera.Position, rayInstanceCount, new ReadOnlySpan<GpuLight>(gpuLights, lightCount), toSun, sunColor, lighting, fog)
             : default;
         PathTracedLastFrame = pathTracing;
 
@@ -759,7 +773,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         else
         {
             AddForwardPass(graph, settings, frameData, frameAddress, new ForwardInputs(
-                depth, hdr, clusterLists, feedback, skinnedVertices, adaptedExposure, cull, occlusion.TwoPhases, hasSky, sunShadowMap, localShadowAtlas, rayForward ? tlas : default, giPlan, ao));
+                depth, hdr, clusterLists, feedback, skinnedVertices, adaptedExposure, cull, occlusion.TwoPhases, hasSky, sunShadowMap, localShadowAtlas, rayForward ? tlas : default, giPlan, ao), background: fog.Density.X > 0f);
         }
 
         AddFeedbackReadback(graph, frame, slot, feedback, feedbackIds);
@@ -774,8 +788,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
 
         if (exposure.Auto)
         {
-            // The sky, and the path tracer, which has no depth, are measured too.
-            AddExposurePasses(graph, settings, exposure, frameAddress, taa.Post, pathTracing ? default : depth, width, height, hasSky || pathTracing, exposureState, histogram);
+            // The sky, the fog in front of it, and the path tracer, which has no depth, are measured too.
+            AddExposurePasses(graph, settings, exposure, frameAddress, taa.Post, pathTracing ? default : depth, width, height, hasSky || pathTracing || fog.Density.X > 0f, exposureState, histogram);
         }
 
         ImageHandle bloom = AddBloom(graph, settings, taa.Post, width, height);
@@ -861,9 +875,9 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     /// <summary>
     /// The forward pass: the opaque and masked draws the cull pass listed for the camera (and those the second phase of occlusion culling found, when there is one), the sky, then the blended draws far to near; with the
     /// variant that traces rays when the frame has <see cref="ForwardInputs.Tlas"/>. The bindless indices of the frame's transient images (the shadow maps, the ambient occlusion) and the feedback buffer's address go into
-    /// the frame's record when the pass is recorded.
+    /// the frame's record when the pass is recorded. With <paramref name="background"/> the fog is drawn over the sky, or over the clear colour, before the blended draws.
     /// </summary>
-    private void AddForwardPass(RenderGraph graph, RenderSettings settings, GpuFrameData* frameData, ulong frameAddress, ForwardInputs inputs)
+    private void AddForwardPass(RenderGraph graph, RenderSettings settings, GpuFrameData* frameData, ulong frameAddress, ForwardInputs inputs, bool background)
     {
         bool rayForward = inputs.Tlas.IsValid;
         CullHandles cull = inputs.Cull;
@@ -939,6 +953,13 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 if (inputs.Sky)
                 {
                     _sky!.Draw(recorder, frameAddress);
+                }
+
+                if (background)
+                {
+                    recorder.BindPipeline(_fogBackground.Current.Background);
+                    recorder.PushConstants(new GpuFramePush { Frame = frameAddress });
+                    recorder.Draw(3);
                 }
 
                 DrawAll(recorder, pipelines.Blend, _blendDraws, frameAddress, rayForward ? static custom => (custom.ForwardRt ?? custom.Forward).Blend : static custom => custom.Forward.Blend);

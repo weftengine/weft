@@ -81,7 +81,7 @@ public static class ComponentDefaults
     }
 
     /// <summary>
-    /// Registers the defaults of the engine's components: the identity <see cref="Transform"/>, <see cref="CameraComponent.Default"/>, a white point <see cref="Light"/>, <see cref="SkyEnvironment.Atmosphere"/>, <see cref="PostProcess.Default"/>, <see cref="GiVolume.Default"/>, a <see cref="ParticleEmitter"/> with no effect yet (and a spawn scale of 1), an <see cref="Animator"/> that plays the first clip of its model, a dynamic <see cref="Weft.Physics.Rigidbody"/> with the usual damping, a 1 by 1 by 1 <see cref="Weft.Physics.Collider"/> box, a hinge <see cref="Weft.Physics.Joint"/> about Y, a 20 by 10 by 20 <see cref="Weft.Navigation.NavMeshVolume"/> and a 4 metre <see cref="Weft.Navigation.NavArea"/> cut, a cylinder <see cref="Weft.Navigation.NavObstacle"/> and a <see cref="Weft.Navigation.NavAgent"/> with its speeds written out. An editor calls it once at
+    /// Registers the defaults of the engine's components: the identity <see cref="Transform"/>, <see cref="CameraComponent.Default"/>, a white point <see cref="Light"/>, <see cref="SkyEnvironment.Atmosphere"/>, <see cref="Fog.Default"/>, <see cref="PostProcess.Default"/>, <see cref="GiVolume.Default"/>, a <see cref="ParticleEmitter"/> with no effect yet (and a spawn scale of 1), an <see cref="Animator"/> that plays the first clip of its model, a dynamic <see cref="Weft.Physics.Rigidbody"/> with the usual damping, a 1 by 1 by 1 <see cref="Weft.Physics.Collider"/> box, a hinge <see cref="Weft.Physics.Joint"/> about Y, a 20 by 10 by 20 <see cref="Weft.Navigation.NavMeshVolume"/> and a 4 metre <see cref="Weft.Navigation.NavArea"/> cut, a cylinder <see cref="Weft.Navigation.NavObstacle"/> and a <see cref="Weft.Navigation.NavAgent"/> with its speeds written out. An editor calls it once at
     /// start; calling it again keeps what has been registered since (a game's own choice for one of these wins).
     /// </summary>
     public static void RegisterEngine()
@@ -90,6 +90,7 @@ public static class ComponentDefaults
         RegisterIfMissing(CameraComponent.Default);
         RegisterIfMissing(Light.Point(Vector3.One, 80f, 12f));
         RegisterIfMissing(SkyEnvironment.Atmosphere());
+        RegisterIfMissing(Fog.Default);
         RegisterIfMissing(PostProcess.Default);
         RegisterIfMissing(GiVolume.Default);
         RegisterIfMissing(new ParticleEmitter { SpawnScale = 1f });

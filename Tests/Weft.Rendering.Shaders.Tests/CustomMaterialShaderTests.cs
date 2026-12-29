@@ -822,7 +822,7 @@ public sealed partial class CustomMaterialShaderTests : GpuTest, IDisposable
             // forward.slang is what the material's shader is put in front of: editing it (the unlit color is halved) rebuilds the material's pipelines, on another thread, and the next frames use them.
             string path = Path.Combine(shaders, "forward.slang");
             string text = File.ReadAllText(path);
-            string edited = text.Replace("return float4(baseColor.rgb, (flags & FLAG_ALPHA_BLEND) != 0 ? alpha : 0.0);", "return float4(baseColor.rgb * 0.5, (flags & FLAG_ALPHA_BLEND) != 0 ? alpha : 0.0);", StringComparison.Ordinal);
+            string edited = text.Replace("applyFog(frame, baseColor.rgb, input.worldPosition)", "applyFog(frame, baseColor.rgb * 0.5, input.worldPosition)", StringComparison.Ordinal);
             Assert.NotEqual(text, edited);
             File.WriteAllText(path, edited);
             library.NotifyChanged(["shaders://forward.slang"]);

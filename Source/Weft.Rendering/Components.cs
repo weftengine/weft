@@ -470,6 +470,52 @@ public struct SkyEnvironment
 }
 
 /// <summary>
+/// The fog of the world, and the haze that the air itself puts over what is far away. The first one found in the world wins; its entity needs nothing else. The fog is lit by the sun and by the sky, so it follows the time of
+/// day. It is over everything outdoors and indoors: walls do not keep it out, and nothing casts a shadow in it. See <c>Docs/manual/graphics/fog.md</c>.
+/// </summary>
+[Component]
+public struct Fog
+{
+    /// <summary>How far one sees in the fog, in metres: a dark thing is all but gone at this distance. Smaller is thicker; 0 is no fog.</summary>
+    [Property(Min = 0, Max = 100000, Step = 5, Category = "Fog")]
+    public float Visibility;
+
+    /// <summary>The height in the world, in metres, up to which the fog is at its thickest: it thins out above it.</summary>
+    [Property(Step = 0.5, Category = "Fog")]
+    public float Height;
+
+    /// <summary>How fast the fog thins out above <see cref="Height"/>: every so many metres higher it is about a third as dense. 0 is a fog that is the same at every height, which hides the sky too.</summary>
+    [Property(Min = 0, Max = 10000, Step = 1, Category = "Fog")]
+    public float Thickness;
+
+    /// <summary>The colour of the fog: the share of the light it sends on, 0 to 1 a channel. Black (0, 0, 0) is the default, the near white of water; a dark grey is smoke.</summary>
+    [Property(Category = "Fog", Color = true)]
+    public Vector3 Color;
+
+    /// <summary>How far from the camera the fog begins, in metres.</summary>
+    [Property(Min = 0, Max = 10000, Step = 1, Category = "Fog")]
+    public float StartDistance;
+
+    /// <summary>How much of what is far away always shows through the fog, 0 to 1: 0 lets the fog hide it all.</summary>
+    [Property(Min = 0, Max = 1, Step = 0.01, Category = "Fog")]
+    public float AlwaysVisible;
+
+    /// <summary>How much brighter the fog is around the sun, 0 to 0.95: 0 sends its light the same way in every direction, 0.6 to 0.8 is what droplets do.</summary>
+    [Property(Min = 0, Max = 0.95, Step = 0.01, Category = "Fog")]
+    public float SunGlow;
+
+    /// <summary>
+    /// The haze of the air over what is far away (blue over distant hills, warm around a low sun), as how many times the air of the Earth: 0 is none, 1 the real one, which shows from a few kilometres on; 5 to 20 makes a small
+    /// world look large.
+    /// </summary>
+    [Property(Min = 0, Max = 100, Step = 0.1, Category = "Air")]
+    public float Haze;
+
+    /// <summary>A morning mist: one sees 300 metres, it thins out over 40 metres and glows around the sun, in the air of the Earth.</summary>
+    public static Fog Default => new() { Visibility = 300f, Thickness = 40f, Color = FogMath.DefaultColor, SunGlow = 0.6f, Haze = 1f };
+}
+
+/// <summary>
 /// A perspective camera at the entity's <see cref="Ecs.WorldTransform"/>, looking along its -Z. The entity that also has <see cref="MainCamera"/> is the one the world is drawn through.
 /// Roll is ignored: the camera turns about +Y (yaw) and then up or down (pitch).
 /// </summary>

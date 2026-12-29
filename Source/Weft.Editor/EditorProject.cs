@@ -1614,6 +1614,10 @@ public sealed class EditorProject : IDisposable
     public Entity CreateSky(Entity parent = default) =>
         Create("Create Sky", "Sky", parent, default, e => ScenePresets.Sky(World, e));
 
+    /// <summary>A <see cref="Fog"/>: a mist near the ground, and the haze of the air. Selected, as one step.</summary>
+    public Entity CreateFog(Entity parent = default) =>
+        Create("Create Fog", "Fog", parent, default, e => ScenePresets.Fog(World, e));
+
     public Entity CreateCamera(Entity parent = default, Double3 at = default) =>
         Create("Create Camera", "Camera", parent, at == default ? new Double3(0, 2, 6) : at, e => ScenePresets.Camera(World, e));
 

@@ -72,6 +72,9 @@ public sealed class RenderScene : IRenderSource, IDisposable
     /// <summary>The environment map of a <see cref="Sky"/> that shows one.</summary>
     public EnvironmentData? SkyMap { get; set; }
 
+    /// <summary>The fog and the haze of the air, or null (the default) for none.</summary>
+    public Fog? Fog { get; set; }
+
     /// <summary>Optional material resource overriding all mesh materials in this scene.</summary>
     public GpuMaterialResource? MaterialOverride { get; set; }
 
@@ -102,6 +105,7 @@ public sealed class RenderScene : IRenderSource, IDisposable
         into.AmbientGround = AmbientGround;
         into.Sky = Sky;
         into.SkyMap = SkyMap;
+        into.Fog = Fog;
     }
 
     /// <summary>KHR_texture_transform: uv' = T * R * S * uv, as two rows of a 2x3 matrix.</summary>

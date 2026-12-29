@@ -315,6 +315,15 @@ public struct GpuFrameData
 
     /// <summary>The bits of <see cref="GiFrameFlags"/>.</summary>
     public uint GiFlagBits;
+
+    /// <summary>The fog (<see cref="FogMath.Pack"/>): x: its density per metre where it is thickest, 0 for none; y: how fast it thins out above its height, per metre; z: the camera's height above that height; w: where it begins.</summary>
+    public Vector4 Fog0;
+
+    /// <summary>xyz: the fog's colour; w: the most it hides, 0 to 1.</summary>
+    public Vector4 Fog1;
+
+    /// <summary>x: the fog's phase (0 even, nearer 1 forward); y: how many times the Earth's air the haze is, 0 for none; z: the camera's height above sea level, in metres; w: 1 when there is fog or haze, else 0.</summary>
+    public Vector4 Fog2;
 }
 
 /// <summary>

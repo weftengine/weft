@@ -28,7 +28,7 @@ public class LayoutAndMathTests
         Assert.Equal(96, Unsafe.SizeOf<GpuCullView>());
         Assert.Equal(8, Unsafe.SizeOf<GpuCullRange>());
         Assert.Equal(16, Unsafe.SizeOf<GpuCullPush>());
-        Assert.Equal(608, Unsafe.SizeOf<GpuFrameData>());
+        Assert.Equal(656, Unsafe.SizeOf<GpuFrameData>());
         Assert.Equal(112, Unsafe.SizeOf<GpuGiVolume>());     // common.slang's GiVolumeRecord: seven 16-byte rows
         Assert.Equal(32, Unsafe.SizeOf<GpuGiTracePush>());   // gi_trace.slang's GiTracePush: two addresses, then four 4-byte words
         Assert.Equal(32, Unsafe.SizeOf<GpuGiBlendPush>());   // gi_blend.slang's GiBlendPush (gi_relocate.slang's too)

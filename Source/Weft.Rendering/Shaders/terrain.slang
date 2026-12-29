@@ -15,6 +15,7 @@
 #include "terrain_common.slang"
 #include "bsdf.slang"
 #include "environment.slang"
+#include "fog.slang"
 #include "gi.slang"
 #include "shadows.slang"
 #ifdef WEFT_RT

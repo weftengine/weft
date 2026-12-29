@@ -420,6 +420,7 @@ public static class IconCatalog
     [
         (static (w, e) => w.Has<CameraComponent>(e), IconId.Camera, "Camera"),
         (static (w, e) => w.Has<SkyEnvironment>(e), IconId.Sky, "Sky"),
+        (static (w, e) => w.Has<Fog>(e), IconId.Sky, "Fog"),
         (static (w, e) => w.Has<PostProcess>(e), IconId.PostProcess, "Post process"),
         (static (w, e) => w.Has<Terrain>(e), IconId.Terrain, "Terrain"),
         (static (w, e) => w.Has<ParticleEmitter>(e), IconId.Particles, "Particles"),
@@ -443,7 +444,7 @@ public static class IconCatalog
         nameof(CameraComponent) => IconId.Camera,
         nameof(MainCamera) => IconId.MainCamera,
         nameof(PostProcess) => IconId.PostProcess,
-        nameof(SkyEnvironment) => IconId.Sky,
+        nameof(SkyEnvironment) or nameof(Fog) => IconId.Sky,
         nameof(GiVolume) => IconId.Probe,
         nameof(Terrain) => IconId.Terrain,
         nameof(ParticleEmitter) => IconId.Particles,

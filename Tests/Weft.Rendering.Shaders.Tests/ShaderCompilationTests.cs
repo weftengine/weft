@@ -39,6 +39,7 @@ public class ShaderCompilationTests
     [InlineData("atmosphere.slang", new[] { "transmittanceTable", "multiScatteringTable", "skyViewTable", "captureSky" })]
     [InlineData("ibl.slang", new[] { "downsampleFace", "prefilterFace", "projectSh" })]
     [InlineData("sky.slang", new[] { "skyVs", "skyFs" })]
+    [InlineData("fog_background.slang", new[] { "fogVs", "fogFs" })]
     [InlineData("debug_draw.slang", new[] { "lineVs", "triangleVs", "debugFs" })]
     [InlineData("tlas_instances.slang", new[] { "buildTlasInstances" })]
     [InlineData("rt_trace.slang", new[] { "traceRays" })]

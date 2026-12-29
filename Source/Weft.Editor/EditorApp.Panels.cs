@@ -369,6 +369,7 @@ public static unsafe partial class EditorApp
                 yield return Command("Create a spot light", "Entity > Light", IconId.SpotLight, () => project.CreateSpotLight(default));
                 yield return Command("Create a sun", "Entity > Light", IconId.Sun, () => project.CreateSun(default));
                 yield return Command("Create a sky", "Entity > Light", IconId.Sky, () => project.CreateSky(default));
+                yield return Command("Create fog", "Entity > Light", IconId.Sky, () => project.CreateFog(default));
                 yield return Command("Create a camera", "Entity", IconId.Camera, () => project.CreateCamera(default));
                 yield return Command("Create a terrain", "Entity", IconId.Terrain, () => project.CreateTerrain(default));
                 foreach (PhysicsPreset preset in Enum.GetValues<PhysicsPreset>())

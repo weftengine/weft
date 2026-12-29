@@ -242,6 +242,41 @@ public class PathTracerTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.True(traced[center + 1] > 100, "the plane is lit");
     }
 
+    [Fact]
+    public void TheFogOfThePathTracerIsTheForwardPasss()
+    {
+        RequireRayQuery();
+        using var rig = new Rig(Device);
+        var model = new TestScene();
+        model.AddWall(Vector3.Zero, 10f, 10f, Material(model, new Vector3(0.8f, 0.2f, 0.1f), 0f, 1f, specular: 0f));
+        using RenderScene scene = Dark(rig.Renderer, model);
+        scene.SunDirection = Vector3.Normalize(new Vector3(0.3f, 0.4f, 1f));
+        scene.SunColor = new Vector3(4f);
+        scene.Fog = new Fog { Visibility = 100f, Height = 2f, Thickness = 20f, Color = new Vector3(0.9f), SunGlow = 0.5f, Haze = 20f };
+        Camera camera = LookingAt(new Double3(0, 1, 40), Double3.Zero);
+
+        RenderSettings settings = Rig.Settings(16, bounces: 1);
+        settings.SkyColor = Vector3.Zero;
+        byte[] traced = rig.Render(scene, camera, settings, frames: 16);
+        settings.PathTracing = false;
+        byte[] raster = rig.Render(scene, camera, settings);
+        foreach (int pixel in new[] { (((int)Height / 2) * (int)Width) + ((int)Width / 2), (3 * (int)Width) + 3 })    // the wall, and the fog beside it
+        {
+            for (int c = 0; c < 3; c++)
+            {
+                Assert.InRange(Math.Abs(traced[(pixel * 4) + c] - raster[(pixel * 4) + c]), 0, 4);
+            }
+
+            Assert.True(raster[pixel * 4] > 40, $"there is light in the fog: {raster[pixel * 4]}");
+        }
+
+        // Another fog is another picture: the sum starts again.
+        settings.PathTracing = true;
+        scene.Fog = null;
+        rig.Render(scene, camera, settings);
+        Assert.Equal(1, rig.Renderer.PathTracerSamples);
+    }
+
     // ---- A point light and what stands in its way ------------------------------------------------------------------------------
 
     [Fact]

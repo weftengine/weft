@@ -69,11 +69,14 @@ public partial class ParticleRenderingTests(GpuFixture gpu) : GpuTest(gpu)
 
         public float Ambient { get; set; } = 0.1f;
 
+        public Fog? Fog { get; set; }
+
         public void Gather(SceneGather into, Double3 camera)
         {
             into.Placements.AddRange(Placements);
             into.AmbientSky = new Vector3(Ambient);
             into.AmbientGround = new Vector3(Ambient);
+            into.Fog = Fog;
             if (SunIlluminance > 0f)
             {
                 into.SunDirection = Vector3.Normalize(ToSun);

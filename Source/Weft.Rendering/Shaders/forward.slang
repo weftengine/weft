@@ -11,6 +11,7 @@
 #include "common.slang"
 #include "bsdf.slang"
 #include "environment.slang"
+#include "fog.slang"
 #include "gi.slang"
 #include "shadows.slang"
 #ifdef WEFT_RT
@@ -115,7 +116,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
 
     float alpha = (flags & FLAG_ALPHA_BLEND) != 0 ? baseColor.a : 1.0;
     if ((flags & FLAG_UNLIT) != 0)
-        return float4(baseColor.rgb, (flags & FLAG_ALPHA_BLEND) != 0 ? alpha : 0.0);
+        return float4(finiteColor(applyFog(frame, baseColor.rgb, input.worldPosition)), (flags & FLAG_ALPHA_BLEND) != 0 ? alpha : 0.0);
 
     float metallic = saturate(surfaceOutput.metallic);
     float roughness = clamp(surfaceOutput.roughness, 0.045, 1.0);
@@ -134,7 +135,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     // An unlit color is display-referred, not light: it is not exposed, and (opaque) it writes alpha 0 to the HDR image so that the auto-exposure does not measure it as luminance. The
     // opaque pipelines do not blend, so the alpha is what the target holds. (A blended unlit surface mixes with what is behind it and is measured with it.)
     if ((flags & FLAG_UNLIT) != 0)
-        return float4(baseColor.rgb, (flags & FLAG_ALPHA_BLEND) != 0 ? alpha : 0.0);
+        return float4(finiteColor(applyFog(frame, baseColor.rgb, input.worldPosition)), (flags & FLAG_ALPHA_BLEND) != 0 ? alpha : 0.0);
 
     float4 metallicRoughness = sampleTexture(material, SLOT_METALLIC_ROUGHNESS, material.textures0.y, material.samplers0.y, input.uv, input.uv1, feedback);
     float metallic = saturate(material.emissiveMetallic.a * metallicRoughness.b);

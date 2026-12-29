@@ -107,7 +107,7 @@ public class RenderWorldTerrainTests(GpuFixture gpu) : GpuTest(gpu)
         using var world = new World();
         var view = new RenderWorld(world, models, materials: materials, terrain: terrains);
         Query[] queries = [.. typeof(RenderWorld).GetFields(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Select(field => field.GetValue(view)).OfType<Query>()];
-        Assert.Equal(7, queries.Length);
+        Assert.Equal(8, queries.Length);
         view.Dispose();
         Assert.All(queries, query => Assert.True(query.IsDisposed));
     }

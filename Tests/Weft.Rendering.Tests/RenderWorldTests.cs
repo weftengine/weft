@@ -257,6 +257,21 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     [Fact]
+    public void TheFirstFogOfTheWorldIsTheFog()
+    {
+        using var rig = new Rig(Device);
+        byte[] clear = rig.Render(LookingAtTheOrigin());
+        Entity fog = rig.Ecs.CreateEntity();
+        rig.Ecs.Set(fog, new Fog { Visibility = 10f, Color = new Vector3(1f, 0.2f, 0.2f) });
+        byte[] foggy = rig.Render(LookingAtTheOrigin());
+        Assert.True(foggy[0] > foggy[1], "the fog's colour");
+        Assert.NotEqual(clear, foggy);
+
+        rig.Ecs.Destroy(fog);
+        Assert.Equal(clear, rig.Render(LookingAtTheOrigin()));
+    }
+
+    [Fact]
     public void ALightEntityLightsTheWorld()
     {
         using var rig = new Rig(Device);

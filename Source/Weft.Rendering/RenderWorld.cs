@@ -32,10 +32,12 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     private readonly Query<Light, WorldTransform> _lights;
     private readonly Query<CameraComponent, WorldTransform> _cameras;
     private readonly Query<SkyEnvironment> _skies;
+    private readonly Query<Fog> _fogs;
     private readonly Query<GiVolume, WorldTransform> _giVolumes;
     private readonly Query<PostProcess> _postProcesses;
     private readonly EnvironmentLibrary? _environments;
     private readonly EachAction<SkyEnvironment> _gatherSky;
+    private readonly EachAction<Fog> _gatherFog;
     private readonly EachAction<ModelRenderer, WorldTransform> _gatherModel;
     private readonly EachAction<Light, WorldTransform> _gatherLight;
     private readonly EachAction<GiVolume, WorldTransform> _gatherGiVolume;
@@ -65,8 +67,10 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         }
 
         _skies = world.Query<SkyEnvironment>();
+        _fogs = world.Query<Fog>();
         _postProcesses = world.Query<PostProcess>();
         _gatherSky = GatherSky;
+        _gatherFog = GatherFog;
         _models = models;
         _renderers = world.Query<ModelRenderer, WorldTransform>();
         _lights = world.Query<Light, WorldTransform>();
@@ -228,6 +232,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         }
 
         _skies.Each(_gatherSky);
+        _fogs.Each(_gatherFog);
         // The renderer plays these steps on the GPU: every step is handed over once, so only one renderer takes them.
         if (_particles is not null)
         {
@@ -303,6 +308,8 @@ public sealed class RenderWorld : IRenderSource, IDisposable
             into.SkyMap = sky.Source == (byte)SkySource.EnvironmentMap ? _environments?.Find(sky.Map) : null;
         }
     }
+
+    private void GatherFog(Entity entity, ref Fog fog) => _into!.Fog ??= fog;
 
     private GpuMaterialResource? FindMaterial(uint id) => WaitForModels ? _materials?.FindBlocking(id) : _materials?.Find(id);
 
@@ -397,6 +404,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         _terrains?.Dispose();
         _cameras.Dispose();
         _skies.Dispose();
+        _fogs.Dispose();
         _postProcesses.Dispose();
     }
 }

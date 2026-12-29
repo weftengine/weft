@@ -299,7 +299,7 @@ float4 shadeForward(
 
     // The light above is photometric (cd/m2): the camera's exposure brings it to the range of the HDR image. Unlit colors above and the debug heatmap are already display-referred.
     // Kept finite and inside the half floats of the HDR image (65 504): a bright highlight of a point light at a low EV100 would overflow to infinity there, and an infinity turns into NaN in later passes.
-    color = finiteColor(color * sceneExposure(frame));
+    color = finiteColor(applyFog(frame, color * sceneExposure(frame), worldPosition));
 
     // The debug views are display-referred too, and not measured by the auto-exposure.
     if (frame->counts.y == 1)

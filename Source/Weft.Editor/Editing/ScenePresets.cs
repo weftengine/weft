@@ -22,6 +22,9 @@ public static class ScenePresets
     /// <summary>The air of the Earth, lit by the sun of the scene: what is behind everything, and the light that comes from all sides.</summary>
     public static void Sky(World world, Entity entity) => world.Set(entity, SkyEnvironment.Atmosphere());
 
+    /// <summary>A morning mist near the ground, in the air of the Earth.</summary>
+    public static void Fog(World world, Entity entity) => world.Set(entity, Weft.Rendering.Fog.Default);
+
     /// <summary>The camera the game is seen through.</summary>
     public static void Camera(World world, Entity entity)
     {

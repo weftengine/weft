@@ -97,6 +97,9 @@ internal sealed class SceneGather
 
     public EnvironmentData? SkyMap { get; set; }
 
+    /// <summary>The fog and the haze of the air, or null for none.</summary>
+    public Fog? Fog { get; set; }
+
     /// <summary>
     /// What a source gave up while gathering that a frame in flight may still use (a model the library gave back): the renderer frees it when the frame it is gathering for has finished (<see cref="Weft.Graphics.Frame.Defer"/>)
     /// and empties the list.
@@ -122,6 +125,7 @@ internal sealed class SceneGather
         SunCastsShadows = false;
         Sky = null;
         SkyMap = null;
+        Fog = null;
     }
 }
 

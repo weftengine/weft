@@ -16,6 +16,7 @@ How a game's picture is made, from the point of view of the person making the ga
 | Make fire, smoke, sparks and other particles | [Particle effects](particle-effects.md) |
 | Light a scene with the sun, spot and point lights | [Shadows](shadows.md) |
 | Set the sky, the atmosphere and the ambient light | [Sky and image-based lighting](sky-and-ibl.md) |
+| Add fog, ground mist and the haze of the air | [Fog and haze](fog.md) |
 | Control exposure and the final look | [Exposure and tone mapping](tone-mapping.md) |
 | Have light bounce around a room (light probes) | [Global illumination](global-illumination.md) |
 | Add ambient occlusion, temporal anti-aliasing and bloom | [Post-processing](post-processing.md) |

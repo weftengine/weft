@@ -6,7 +6,7 @@ The Hierarchy displays the scene as a tree of entities.
 
 ![The Hierarchy: the add button and the filter over the tree, with what each entity is at the right](../../assets/screenshots/editor/hierarchy-tree.png){ width="290" }
 
-- **Create**: press **+** (or use the **Entity** menu, or right-click empty space) to add an *Empty* entity, a *Camera*, a *Light* (point light, spot light, sun or sky), a [physics entity](../physics/rigidbody-and-colliders.md#in-the-editor), a [navigation](../navigation/navigation.md#in-the-editor) volume, area or obstacle, a [terrain](../terrain/terrain.md), or a [particle emitter](../graphics/particle-effects.md#in-the-editor) (under *Effects*).
+- **Create**: press **+** (or use the **Entity** menu, or right-click empty space) to add an *Empty* entity, a *Camera*, a *Light* (point light, spot light, sun, sky or fog), a [physics entity](../physics/rigidbody-and-colliders.md#in-the-editor), a [navigation](../navigation/navigation.md#in-the-editor) volume, area or obstacle, a [terrain](../terrain/terrain.md), or a [particle emitter](../graphics/particle-effects.md#in-the-editor) (under *Effects*).
 
 ![The menu of the + button with the Light list open: Point light, Spot light, Sun, Sky](../../assets/screenshots/editor/entity-menu.png){ width="330" }
 

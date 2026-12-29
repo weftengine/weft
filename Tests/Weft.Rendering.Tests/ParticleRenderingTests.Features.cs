@@ -784,4 +784,31 @@ public partial class ParticleRenderingTests
         rig.Render(Front());
         Assert.DoesNotContain("Particles sort", rig.Passes);
     }
+
+    // ---- Fog -----------------------------------------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData(ParticleBlend.Alpha)]
+    [InlineData(ParticleBlend.Premultiplied)]
+    [InlineData(ParticleBlend.Additive)]
+    public void TheAirInFrontOfAParticleIsOverIt(ParticleBlend blend)
+    {
+        const float Distance = 50f;
+        using var rig = new Rig(Device);
+        rig.Source.Ambient = 0.5f;
+        bool adds = blend == ParticleBlend.Additive;
+        float glow = adds ? 0.4f : 0f;
+        rig.Source.Play(Burst(Fx(Still(capacity: 16, lifetime: 100f) with { Blend = blend, Color = new Vector4(glow, glow, glow, 1f), SizeMin = 40f, SizeMax = 40f, Softness = 0f }), 1, dt: 0.01f));
+        Camera camera = Looking(new Double3(0, 0, Distance), Double3.Zero);
+        rig.Render(camera);
+
+        rig.Source.Fog = new Fog { Visibility = 100f, Color = Vector3.One };
+        byte[] foggy = rig.Render(camera);
+
+        // A black particle hides the fog behind it and keeps the light of the air in front; one that only adds light hides nothing, and less of its light arrives.
+        float through = FogMath.Transmittance(rig.Source.Fog.Value, 0, 0f, Distance);
+        float expected = adds ? 0.5f + (glow * through) : 0.5f * (1f - through);
+        (byte r, _, _) = PixelAt(foggy, (int)Width / 2, (int)Height / 2);
+        Assert.InRange(r, BsdfForwardTests.Display(new Vector3(expected), 1f).X - 4f, BsdfForwardTests.Display(new Vector3(expected), 1f).X + 4f);
+    }
 }

@@ -71,7 +71,7 @@ void RenderFrame(Frame frame, Backbuffer back)
 | 4. Depth & Hi-Z | *Depth prepass* → *Depth pyramid 0–N* → *Cull occluded* → *Read draw counts* → *Depth prepass 2* → *Final depth pyramid 0–N* | Reverse-Z D32; Phase 2 runs when `OcclusionCulling` is on and a previous pyramid exists |
 | 5. Particles Sim | *Particles upload* → *reset* → *simulate* → *emit* → *draw args* → *sort* → *counts* | Only when effects play ([Particles](particles.md)) |
 | 6. Lighting Prep | *Build clusters* → *GI passes* → *Cull lights* → *GTAO / RT AO* → *GTAO denoise* | Clusters rebuild on projection change; GI requires active `GiVolume` ([GI](gi.md)) |
-| 7. Shading | *Forward* (opaque/masked, sky, blended far-to-near) → *TAA* → *Particles* | RGBA16F HDR with exposure; particles draw post-TAA to stay out of history |
+| 7. Shading | *Forward* (opaque/masked, sky, fog over the background, blended far-to-near) → *TAA* → *Particles* | RGBA16F HDR with exposure; particles draw post-TAA to stay out of history |
 | 8. Post-process | *Luminance histogram* → *Resolve exposure* → *Bloom* → *Tonemap* | GT7 or Khronos PBR Neutral + sRGB ([Post-processing](../../manual/graphics/post-processing.md), [Tone mapping](../../manual/graphics/tone-mapping.md)) |
 
 ### Conventions, clusters, and shading
@@ -81,6 +81,7 @@ void RenderFrame(Frame frame, Backbuffer back)
 - **One view per renderer:** `SceneRenderer.Render` is called once a frame (a second call throws): its instance buffers, TAA history, depth pyramid and exposure are those of one view. A split screen or a minimap has its own `SceneRenderer`.
 - **Cluster grid:** `16 × 9` screen tiles × `24` exponential depth slices (`Near` to `ClusterFar`), per frame slot, rebuilt on projection change. Compute assigns up to **64 lights/cluster** in fixed-size lists (no atomics/clear; `ClusterGrid` is the CPU twin). A frame has at most **1,024 point and spot lights**: past that, those that reach into the view and then those closest to the camera are kept (`SceneRenderer.LimitLights`, logged once).
 - **BSDF & lighting:** Cook-Torrance GGX with multiple-scattering energy compensation (`bsdf.slang`; [Materials](../../manual/graphics/materials.md)), photometric point/spot lights (candela, windowed inverse-square, sphere-culled), directional sun (lux), sky IBL / two-color ambient. Debug views: `ClusterLights`, `SingleScattering`, `ShadowCascades`, `AmbientOcclusion`, `Clusters`.
+- **Fog and haze (`fog.slang`, CPU twin `FogMath`):** `Fog` is packed into `GpuFrameData.Fog0`–`Fog2` relative to the camera's height. The density is constant below a height and exponential above it, so the optical depth along a ray has a closed form: no pass, no marching. Every shader that ends a camera ray calls it (forward, terrain, particles per corner, the hits of reflections, the path tracer's first segment); `fog_background.slang` blends the fog over the sky or the clear colour at the far plane, before the blended draws. The haze uses the atmosphere's Rayleigh and Mie coefficients and is left out for the sky, which has them already.
 
 ## GPU-driven culling and occlusion
 
@@ -129,4 +130,4 @@ Controlled by `RenderSettings.OcclusionCulling` (default on; off if `CullDraws =
 ## Tests
 
 - **CPU (`Weft.Rendering.Tests`):** `LayoutAndMathTests` (render graph planner, struct layouts, buckets), `RangeAllocatorTests`, `OcclusionMathTests`.
-- **GPU (`Weft.Rendering.Tests`):** `GeometryPoolTests`, `ForwardPlusTests` (clusters, BSDF furnace/DFG, 10,000 km precision, `Golden/forward_plus.png` via `WEFT_UPDATE_GOLDEN=1`), `CullingTests`, `GpuCullingTests`, `GpuShadowCullingTests`, `GpuOcclusionCullingTests` (including `!UseDrawIndirectCount`).
+- **GPU (`Weft.Rendering.Tests`):** `GeometryPoolTests`, `ForwardPlusTests` (clusters, BSDF furnace/DFG, 10,000 km precision, `Golden/forward_plus.png` via `WEFT_UPDATE_GOLDEN=1`), `CullingTests`, `GpuCullingTests`, `GpuShadowCullingTests`, `GpuOcclusionCullingTests` (including `!UseDrawIndirectCount`), `FogTests`.
