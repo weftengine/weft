@@ -97,7 +97,7 @@ public static class NavigationGizmos
     }
 
     /// <summary>With <see cref="NavigationGizmoMode.All"/>, the shapes of every navigation component that is not selected, dimly (the selected ones are drawn with the selection). Returns how many were drawn.</summary>
-    public static int DrawAllShapes(DebugDraw debug, World world, NavigationGizmoMode mode, IReadOnlyList<Entity> selected)
+    public static int DrawAllShapes(DebugDraw debug, World world, NavigationGizmoMode mode, IReadOnlyList<Entity> selected, Func<Entity, bool>? include = null)
     {
         ArgumentNullException.ThrowIfNull(debug);
         ArgumentNullException.ThrowIfNull(world);
@@ -111,7 +111,7 @@ public static class NavigationGizmos
         int drawn = 0;
         foreach (Entity entity in world.UserEntities())
         {
-            if (!chosen.Contains(entity) && HasShape(world, entity) && world.TryGet(entity, out WorldTransform placed))
+            if (!chosen.Contains(entity) && (include is null || include(entity)) && HasShape(world, entity) && world.TryGet(entity, out WorldTransform placed))
             {
                 drawn += DrawShapes(debug, world, entity, placed.ToTrs(), DimVolumeColor, DimAreaColor, DimObstacleColor);
             }
@@ -124,7 +124,7 @@ public static class NavigationGizmos
     /// Draws the baked meshes <paramref name="mode"/> asks for: the polygons, their outlines and the borders of the tiles of the selected volumes, or of every volume; while the game plays also its agents, their paths and the
     /// obstacles. Returns false when nothing was asked for (the mode is off, or no volume is selected).
     /// </summary>
-    public static bool DrawMeshes(NavigationSystem navigation, DebugDraw debug, World world, NavigationGizmoMode mode, IReadOnlyList<Entity> selected)
+    public static bool DrawMeshes(NavigationSystem navigation, DebugDraw debug, World world, NavigationGizmoMode mode, IReadOnlyList<Entity> selected, Func<Entity, bool>? include = null)
     {
         ArgumentNullException.ThrowIfNull(navigation);
         ArgumentNullException.ThrowIfNull(debug);
@@ -141,7 +141,23 @@ public static class NavigationGizmos
             only = [];
             foreach (Entity entity in selected)
             {
-                if (world.IsAlive(entity) && world.Has<NavMeshVolume>(entity))
+                if (world.IsAlive(entity) && (include is null || include(entity)) && world.Has<NavMeshVolume>(entity))
+                {
+                    only.Add(entity.Id);
+                }
+            }
+
+            if (only.Count == 0)
+            {
+                return false;
+            }
+        }
+        else if (include is not null)
+        {
+            only = [];
+            foreach (Entity entity in world.UserEntities())
+            {
+                if (world.Has<NavMeshVolume>(entity) && include(entity))
                 {
                     only.Add(entity.Id);
                 }

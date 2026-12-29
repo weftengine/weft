@@ -17,6 +17,7 @@ public sealed class PrefabStageEntry
         History = new EditHistory();
         History.MarkSaved();
         Selected = new Selection(() => Stage.World);
+        Marks = new ViewportMarks(() => Stage.World);
     }
 
     /// <summary>The prefab stage (its world, root entity, handle and file path).</summary>
@@ -30,6 +31,9 @@ public sealed class PrefabStageEntry
 
     /// <summary>The entities selected in this stage.</summary>
     public Selection Selected { get; }
+
+    /// <summary>The entities hidden or locked in the Viewport for this stage.</summary>
+    public ViewportMarks Marks { get; }
 
     /// <summary>The virtual path of the prefab file being edited (<c>res://prefabs/lamp.wprf</c>).</summary>
     public string Path => Stage.Path;

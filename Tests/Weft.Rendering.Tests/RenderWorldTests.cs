@@ -809,4 +809,49 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
             Directory.Delete(folder, recursive: true);
         }
     }
+
+    [Fact]
+    public void FilterHidesModelsAndLightsAndShowsThemAgain()
+    {
+        using var rig = new Rig(Device);
+        var model = new TestScene();
+        int white = model.AddMaterial(new MaterialData { BaseColorFactor = Vector4.One, MetallicFactor = 0f, RoughnessFactor = 0.8f });
+        model.AddGround(10f, white);
+        uint groundId = rig.Models.Add(model.ToModel());
+        var boxModel = new TestScene();
+        boxModel.AddBox(new Vector3(0, 1, 0), Vector3.One, boxModel.AddMaterial(new MaterialData { BaseColorFactor = Vector4.One }));
+        uint boxId = rig.Models.Add(boxModel.ToModel());
+
+        Camera camera = LookingAtTheOrigin();
+        byte[] empty = rig.Render(camera);
+        Entity ground = rig.SpawnModel(groundId, Transform.Identity);
+        Entity box = rig.SpawnModel(boxId, Transform.Identity);
+        Entity lamp = rig.Spawn(Transform.At(new Double3(0, 2.5, 0)));
+        rig.Ecs.Set(lamp, Light.Point(Vector3.One, 1000f, range: 12f));
+
+        byte[] shown = rig.Render(camera);
+        long shownBrightness = Brightness(shown);
+        Assert.Equal(1, rig.Renderer.LastStats!.Lights);
+
+        // Hide the box model: the picture matches the ground and light alone.
+        rig.View.Filter = e => e != box;
+        byte[] withoutBox = rig.Render(camera);
+        Assert.NotEqual(shown, withoutBox);
+        Assert.Equal(1, rig.Renderer.LastStats!.Lights);
+
+        // Hide the light too: the picture is darker and no point light is gathered.
+        rig.View.Filter = e => e != box && e != lamp;
+        byte[] withoutBoxAndLamp = rig.Render(camera);
+        Assert.Equal(0, rig.Renderer.LastStats!.Lights);
+        Assert.True(Brightness(withoutBoxAndLamp) < shownBrightness, $"{Brightness(withoutBoxAndLamp)} without lamp against {shownBrightness} shown");
+
+        // Hide the ground too: the picture matches the empty world.
+        rig.View.Filter = e => e != ground && e != box && e != lamp;
+        Assert.Equal(empty, rig.Render(camera));
+
+        // Clear the filter: both the box and the light are drawn again.
+        rig.View.Filter = null;
+        Assert.Equal(shown, rig.Render(camera));
+        Assert.Equal(1, rig.Renderer.LastStats!.Lights);
+    }
 }

@@ -43,7 +43,7 @@ Everything works from any of the windows: the shortcuts, the dialogs, and draggi
 | --- | --- |
 | **File** | New scene, Open scene, Save, Save as, New package, New project, Open project, Open recent, Quit |
 | **Edit** | Undo, Redo, Cut, Copy, Paste, Paste as child, Duplicate, Delete, Search, Settings |
-| **Entity** | What can be added to the scene: see [the Hierarchy](hierarchy-and-inspector.md#hierarchy) |
+| **Entity** | What can be added to the scene, plus Hide in the Viewport, Lock against clicks and Show everything: see [the Hierarchy](hierarchy-and-inspector.md#hierarchy) |
 | **Navigation** | Bake all volumes, Cancel baking, and which navigation meshes the Viewport shows (none, the selected volumes', every volume's): see [Navigation](../navigation/navigation.md#in-the-editor) |
 | **Effects** | Restart every effect, Pause or resume the preview, and which particle effects play in the Viewport while you edit (none, the selected emitters', every emitter's): see [Particle effects](../graphics/particle-effects.md#in-the-editor) |
 | **Project** | Settings of the game, Export |
@@ -73,6 +73,9 @@ Every shortcut is a row of one table, the keymap, and can be changed in **Edit >
 | Duplicate | Ctrl+D | Anywhere |
 | Search entities, assets and commands | Ctrl+K | Anywhere |
 | The viewport alone, or all the panels | F11 | Anywhere |
+| Hide or show the selection in the Viewport | H | Anywhere |
+| Show and unlock everything in the Viewport | Alt+H | Anywhere |
+| Lock or unlock the selection against clicks in the Viewport | (unbound) | Anywhere |
 | Delete | Delete | Hierarchy focused |
 | Rename | F2 | Hierarchy focused |
 | Move the selection up among its siblings | Alt+Up | Hierarchy focused |

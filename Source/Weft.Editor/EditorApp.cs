@@ -874,6 +874,7 @@ public static unsafe partial class EditorApp
             {
                 // Through the camera of the game that plays, the game is seen as a player sees it: the grid, the outlines and the marks are for the editor's camera.
                 bool asPlayer = project.IsPlaying && viewport.UsedGameCamera;
+                Func<Entity, bool>? visible = project.IsPlaying || !project.Marks.HasHidden ? null : project.Marks.VisibleFilter;
                 if (ctx.Gizmo.ShowGrid && !asPlayer)
                 {
                     EditorHelpers.DrawGrid(project.Session.DebugDraw, ctx.Camera.Target, ctx.Camera.Distance);
@@ -881,9 +882,14 @@ public static unsafe partial class EditorApp
 
                 if (ctx.Gizmo.ShowHelpers && !asPlayer)
                 {
-                    EditorHelpers.Draw(project.World, project.Session.Models, project.Session.DebugDraw, project.Selected, project.Session.Effects, project.Session.Terrain);
+                    EditorHelpers.Draw(project.World, project.Session.Models, project.Session.DebugDraw, project.Selected, project.Session.Effects, project.Session.Terrain, visible);
                     foreach (Weft.Reflection.Entity selected in project.Selected.Items)
                     {
+                        if (visible is not null && !visible(selected))
+                        {
+                            continue;
+                        }
+
                         // The parts of a ragdoll that is not in the physics world (when it is, the physics debug drawing shows where its bodies are).
                         if (project.World.IsAlive(selected) && Editing.RagdollGizmos.HasShape(project.World, selected) && !(project.IsPlaying && project.Session.Physics.HasRagdoll(selected))
                             && project.World.TryGet(selected, out Weft.Ecs.WorldTransform placed))
@@ -899,7 +905,7 @@ public static unsafe partial class EditorApp
 
                 if (ctx.Gizmo.Colliders != Editing.ColliderGizmoMode.Off)
                 {
-                    Editing.ColliderGizmos.Draw(project.Session.DebugDraw, project.World, new Editing.ProjectColliderSource(project), ctx.Gizmo.Colliders, project.Selected.Items);
+                    Editing.ColliderGizmos.Draw(project.Session.DebugDraw, project.World, new Editing.ProjectColliderSource(project), ctx.Gizmo.Colliders, project.Selected.Items, visible);
                 }
 
                 if (ctx.DropJoint is { } over)
@@ -931,11 +937,11 @@ public static unsafe partial class EditorApp
                         project.Session.Navigation.Refresh();
                     }
 
-                    _ = Editing.NavigationGizmos.DrawMeshes(project.Session.Navigation, project.Session.DebugDraw, project.World, ctx.Gizmo.Navigation, project.Selected.Items);
-                    _ = Editing.NavigationGizmos.DrawAllShapes(project.Session.DebugDraw, project.World, ctx.Gizmo.Navigation, project.Selected.Items);
+                    _ = Editing.NavigationGizmos.DrawMeshes(project.Session.Navigation, project.Session.DebugDraw, project.World, ctx.Gizmo.Navigation, project.Selected.Items, visible);
+                    _ = Editing.NavigationGizmos.DrawAllShapes(project.Session.DebugDraw, project.World, ctx.Gizmo.Navigation, project.Selected.Items, visible);
                 }
 
-                viewport.Render(frame, project.World, ctx.Camera, project.IsPlaying, ctx.Gizmo.PreferGameCamera, WindowOf("Viewport").Window.PixelDensity);
+                viewport.Render(frame, project.World, ctx.Camera, project.IsPlaying, ctx.Gizmo.PreferGameCamera, WindowOf("Viewport").Window.PixelDensity, visible);
             }
         }
 
@@ -1037,6 +1043,9 @@ public static unsafe partial class EditorApp
                 ("edit.paste", Editing, () => project.Paste(ctx.Clipboard)),
                 ("edit.paste_child", Editing, () => project.Paste(ctx.Clipboard, project.Selected.Active)),
                 ("edit.duplicate", Editing, () => project.Duplicate(project.Selected.TopLevel())),
+                ("entity.hide", () => Editing() && project.Selected.Count > 0, () => project.Marks.ToggleHidden(project.Selected.Items)),
+                ("entity.show_all", () => Editing() && project.Marks.Any, () => project.Marks.Clear()),
+                ("entity.lock", () => Editing() && project.Selected.Count > 0, () => project.Marks.ToggleLocked(project.Selected.Items)),
                 ("file.new", () => !_dialogFlow.Busy, () => NewScene(project)),
                 ("file.open", () => !_dialogFlow.Busy, () => _dialogFlow.OpenScene()),
                 ("file.save", () => true, () => _ = Save(project)),
@@ -1295,6 +1304,8 @@ public static unsafe partial class EditorApp
             if (Gui.BeginMenu("Entity", !project.IsPlaying && !held))
             {
                 HierarchyPanel.CreateMenu(_icons, project, default)?.Invoke();
+                Ui.Separator();
+                HierarchyPanel.DrawMarksMenu(ctx);
                 Gui.EndMenu();
             }
 

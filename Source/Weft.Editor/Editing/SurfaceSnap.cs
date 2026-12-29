@@ -27,7 +27,7 @@ public static class SurfaceSnap
     /// The surface under the ray: the nearest face of a model's box, leaving out the entities in <paramref name="moving"/> with everything under them (a thing does not rest on itself) and a box the ray starts inside;
     /// when no box is hit, the ground (y = 0) seen from above; null when there is neither.
     /// </summary>
-    public static SurfaceHit? Under(World world, PickRay ray, Func<uint, (Vector3 Min, Vector3 Max)?> boundsOf, IReadOnlyCollection<Entity> moving)
+    public static SurfaceHit? Under(World world, PickRay ray, Func<uint, (Vector3 Min, Vector3 Max)?> boundsOf, IReadOnlyCollection<Entity> moving, Func<Entity, bool>? include = null)
     {
         var excluded = new HashSet<Entity>();
         foreach (Entity root in moving.Where(world.IsAlive))
@@ -39,7 +39,7 @@ public static class SurfaceSnap
         double bestDistance = double.MaxValue;
         foreach (Entity entity in world.UserEntities())
         {
-            if (excluded.Contains(entity) || !world.TryGet(entity, out WorldTransform placed) || !world.TryGet(entity, out ModelRenderer renderer) || boundsOf(renderer.Model) is not { } bounds)
+            if (excluded.Contains(entity) || (include is not null && !include(entity)) || !world.TryGet(entity, out WorldTransform placed) || !world.TryGet(entity, out ModelRenderer renderer) || boundsOf(renderer.Model) is not { } bounds)
             {
                 continue;
             }
@@ -156,7 +156,7 @@ public sealed class SurfaceDrag(EditHistory history)
     /// Moves the selection to the surface under <paramref name="ray"/> (nothing changes where there is none). The drag is dropped, and false returned, when it was cut short: the game started, the world was replaced or
     /// the selection changed.
     /// </summary>
-    public bool Move(WorldRef worldRef, int selectionVersion, bool editing, PickRay ray, Func<uint, (Vector3 Min, Vector3 Max)?> boundsOf)
+    public bool Move(WorldRef worldRef, int selectionVersion, bool editing, PickRay ray, Func<uint, (Vector3 Min, Vector3 Max)?> boundsOf, Func<Entity, bool>? include = null)
     {
         ArgumentNullException.ThrowIfNull(worldRef);
         if (_gesture is not { } gesture)
@@ -171,7 +171,7 @@ public sealed class SurfaceDrag(EditHistory history)
             return false;
         }
 
-        if (SurfaceSnap.Under(world, ray, boundsOf, gesture.Members) is not { } hit)
+        if (SurfaceSnap.Under(world, ray, boundsOf, gesture.Members, include) is not { } hit)
         {
             return true;
         }

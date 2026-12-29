@@ -140,13 +140,13 @@ public static class Picking
     /// The user entity the ray hits first. An entity with a <see cref="ModelRenderer"/> is its model's box (from <paramref name="boundsOf"/>, which says null for a model it cannot measure: that one
     /// counts as a marker); every other entity with a <see cref="WorldTransform"/> is a small sphere. Null when nothing is hit.
     /// </summary>
-    public static Entity? Pick(World world, PickRay ray, Func<uint, (Vector3 Min, Vector3 Max)?> boundsOf, IEnumerable<Entity>? candidates = null)
+    public static Entity? Pick(World world, PickRay ray, Func<uint, (Vector3 Min, Vector3 Max)?> boundsOf, IEnumerable<Entity>? candidates = null, Func<Entity, bool>? include = null)
     {
         Entity? best = null;
         double bestDistance = double.MaxValue;
         foreach (Entity entity in candidates ?? world.UserEntities())
         {
-            if (!world.TryGet(entity, out WorldTransform placed))
+            if ((include is not null && !include(entity)) || !world.TryGet(entity, out WorldTransform placed))
             {
                 continue;
             }
@@ -234,12 +234,12 @@ public static class Picking
     /// What a ray meets first among the user entities, down to the mesh instance of a model: for an entity with a <see cref="ModelRenderer"/> the nearest box of the model's parts (from
     /// <paramref name="partsOf"/>, which says null for a model it cannot read), every other entity (and a model with no parts) a small sphere as <see cref="Pick"/> has. Null when nothing is hit.
     /// </summary>
-    public static PartHit? PickPart(World world, PickRay ray, Func<uint, IReadOnlyList<ModelPart>?> partsOf, IEnumerable<Entity>? candidates = null)
+    public static PartHit? PickPart(World world, PickRay ray, Func<uint, IReadOnlyList<ModelPart>?> partsOf, IEnumerable<Entity>? candidates = null, Func<Entity, bool>? include = null)
     {
         PartHit? best = null;
         foreach (Entity entity in candidates ?? world.UserEntities())
         {
-            if (!world.TryGet(entity, out WorldTransform placed))
+            if ((include is not null && !include(entity)) || !world.TryGet(entity, out WorldTransform placed))
             {
                 continue;
             }
@@ -269,7 +269,7 @@ public static class Picking
     /// top left corner, <paramref name="viewportSize"/> its size) and that are in front of the camera. An entity with a <see cref="ModelRenderer"/> is its model's bounds (from <paramref name="boundsOf"/>:
     /// null for a model that cannot be measured) projected, with the part behind the camera's near plane cut off; every other entity is its origin.
     /// </summary>
-    public static List<Entity> InRect(World world, Camera camera, Vector2 viewportSize, Vector2 min, Vector2 max, Func<uint, (Vector3 Min, Vector3 Max)?> boundsOf)
+    public static List<Entity> InRect(World world, Camera camera, Vector2 viewportSize, Vector2 min, Vector2 max, Func<uint, (Vector3 Min, Vector3 Max)?> boundsOf, Func<Entity, bool>? include = null)
     {
         var inside = new List<Entity>();
         float aspect = viewportSize.X / MathF.Max(viewportSize.Y, 1f);
@@ -296,7 +296,7 @@ public static class Picking
         Span<Vector3> corners = stackalloc Vector3[8];
         foreach (Entity entity in world.UserEntities())
         {
-            if (!world.TryGet(entity, out WorldTransform placed))
+            if ((include is not null && !include(entity)) || !world.TryGet(entity, out WorldTransform placed))
             {
                 continue;
             }

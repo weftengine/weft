@@ -41,6 +41,7 @@ public sealed class EditorProject : IDisposable
     private readonly WorldRef _sceneWorldRef;
     private readonly EditHistory _sceneHistory = new();
     private readonly Selection _sceneSelected;
+    private readonly ViewportMarks _sceneMarks;
     private readonly List<PrefabStageEntry> _stages = [];
     private readonly Dictionary<string, Weft.Content.Terrain.TerrainData> _terrainEdits = new(StringComparer.Ordinal);
     private TerrainTool? _terrainTool;
@@ -56,6 +57,7 @@ public sealed class EditorProject : IDisposable
         Debugging = new LuauDebugging(this);
         Session = Start(runScripts: false, scene: null, realAudio: false);
         _sceneSelected = new Selection(() => Session.World);
+        _sceneMarks = new ViewportMarks(() => Session.World);
         SessionReplacing += ReleaseCatalog;   // the catalog reads the session's files: it lets go before they are disposed
     }
 
@@ -247,6 +249,9 @@ public sealed class EditorProject : IDisposable
 
     /// <summary>The selected entities in the active world (the active prefab stage's in prefab mode, otherwise the scene's). See <see cref="Editing.Selection"/>.</summary>
     public Selection Selected => ActiveStage is { } stage ? stage.Selected : _sceneSelected;
+
+    /// <summary>The entities hidden or locked in the Viewport for the active world (the active prefab stage's in prefab mode, otherwise the scene's). See <see cref="Editing.ViewportMarks"/>.</summary>
+    public ViewportMarks Marks => ActiveStage is { } stage ? stage.Marks : _sceneMarks;
 
     /// <summary>The open prefab stages, outermost first; empty when editing the scene.</summary>
     public IReadOnlyList<PrefabStageEntry> PrefabStages => _stages;
@@ -730,6 +735,7 @@ public sealed class EditorProject : IDisposable
 
         ScenePath = null;
         _sceneSelected.Clear();
+        _sceneMarks.Clear();
         _sceneHistory.Clear();
         _sceneHistory.MarkSaved();
         DiscardTerrainEdits();
@@ -768,6 +774,7 @@ public sealed class EditorProject : IDisposable
 
         ScenePath = path;
         _sceneSelected.Clear();
+        _sceneMarks.Clear();
         _sceneHistory.Clear();
         _sceneHistory.MarkSaved();
         DiscardTerrainEdits();
@@ -807,6 +814,7 @@ public sealed class EditorProject : IDisposable
 
         ScenePath = path;
         _sceneSelected.Clear();
+        _sceneMarks.Clear();
         _sceneHistory.Clear();
         _sceneHistory.MarkUnsaved();
         DiscardTerrainEdits();

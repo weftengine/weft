@@ -37,7 +37,7 @@ public static class JointDrop
         string what = carried.Count == 1 ? world.GetName(carried[0]) ?? "It" : $"{carried.Count} entities";
 
         // What is carried is most often in front of the hand it goes in: only the characters count.
-        List<Entity> characters = [.. world.UserEntities().Where(e => world.TryGet(e, out ModelRenderer renderer) && models.JointsOf(renderer.Model).Count > 0 && !carried.Any(c => IsInside(world, e, c)))];
+        List<Entity> characters = [.. world.UserEntities().Where(e => (project.IsPlaying || project.Marks.IsPickable(e)) && world.TryGet(e, out ModelRenderer renderer) && models.JointsOf(renderer.Model).Count > 0 && !carried.Any(c => IsInside(world, e, c)))];
         Entity character = Picking.PickPart(world, ray, models.PartsOf, characters)?.Entity ?? default;
         int nearest = -1;
         float best = character.IsNull ? NearJoint : float.MaxValue;

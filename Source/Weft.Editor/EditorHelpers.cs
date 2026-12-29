@@ -28,15 +28,15 @@ public static class EditorHelpers
     public static readonly uint DropColor = DebugColor.Rgba(90, 200, 255);
     private static readonly uint ActiveColor = DebugColor.Rgba(255, 200, 70);
 
-    /// <summary>Draws the helpers: every selected entity gets its bounds, the active one in a brighter colour, and the spawn shapes of its particle emitters when <paramref name="effects"/> is given and the box of its terrain when <paramref name="terrains"/> is.</summary>
-    public static void Draw(World world, ModelLibrary models, DebugDraw debug, Selection selection, EffectLibrary? effects = null, TerrainLibrary? terrains = null)
+    /// <summary>Draws the helpers: every selected entity gets its bounds, the active one in a brighter colour, and the spawn shapes of its particle emitters when <paramref name="effects"/> is given and the box of its terrain when <paramref name="terrains"/> is. When <paramref name="include"/> is given, entities it returns false for are skipped.</summary>
+    public static void Draw(World world, ModelLibrary models, DebugDraw debug, Selection selection, EffectLibrary? effects = null, TerrainLibrary? terrains = null, Func<Entity, bool>? include = null)
     {
         // Every frame: the marks are drawn from queries of what has one and the outlines from the selection, not by going through every entity of the scene.
         using (Query<WorldTransform, Light> lights = world.Query<WorldTransform, Light>())
         {
             lights.Each((Entity entity, ref WorldTransform placed, ref Light light) =>
             {
-                if (!world.IsUserEntity(entity))
+                if (!world.IsUserEntity(entity) || (include is not null && !include(entity)))
                 {
                     return;
                 }
@@ -58,7 +58,7 @@ public static class EditorHelpers
         {
             cameras.Each((Entity entity, ref WorldTransform placed, ref CameraComponent _) =>
             {
-                if (world.IsUserEntity(entity))
+                if (world.IsUserEntity(entity) && (include is null || include(entity)))
                 {
                     DrawCameraMark(debug, placed.ToTrs(), world.Has<MainCamera>(entity) ? DebugColor.Cyan : DebugColor.Gray);
                 }
@@ -67,7 +67,7 @@ public static class EditorHelpers
 
         foreach (Entity entity in selection.Items)
         {
-            if (!world.IsUserEntity(entity) || !world.TryGet(entity, out WorldTransform placed))
+            if (!world.IsUserEntity(entity) || (include is not null && !include(entity)) || !world.TryGet(entity, out WorldTransform placed))
             {
                 continue;
             }

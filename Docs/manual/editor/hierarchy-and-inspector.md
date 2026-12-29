@@ -16,9 +16,19 @@ The Hierarchy displays the scene as a tree of entities.
 ![A row being dragged: a blue line between ToyCar and Props shows where it will go](../../assets/screenshots/editor/hierarchy-drag.png){ width="320" }
 *Blue line: insert before as sibling. Blue outline: reparent as child.*
 
-- **Context menu**: right-click a row for Show in the viewport (`F`), Rename (`F2`), Cut, Copy, Paste, Paste as child, Duplicate, Delete, Create prefab, and Create child.
+- **Context menu**: right-click a row for Show in the viewport (`F`), Rename (`F2`), Hide in the Viewport (`H`), Lock against clicks, Show everything (`Alt+H`), Cut, Copy, Paste, Paste as child, Duplicate, Delete, Create prefab, and Create child.
 
 ![The menu of a row: Show in the viewport, Rename, Cut, Copy, Paste, Paste as child, Duplicate, Delete, Create prefab and Create child](../../assets/screenshots/editor/hierarchy-context-menu.png){ width="310" }
+
+### Hide and lock
+
+Each row has an eye and a padlock at its right end while hovered, and always when turned on. A child that is hidden or locked only because a parent is shows its icon faint.
+
+- **Hide** (`H`): hides the entity and everything under it in the Viewport (models, terrain, lights, particle effects, icons and helper lines), and prevents picking, box-selection and drops on it. Skies, fog, post process, camera settings and GI volumes keep working.
+- **Lock**: keeps the entity visible in the Viewport, but makes it **Not clickable in the Viewport** so clicks, box selection and material drops go past it. You can still select it in the Hierarchy and edit it in the Inspector.
+- **Show everything** (`Alt+H`): shows and unlocks every entity.
+
+Clicking the eye or padlock on a selected row applies to the whole selection and does not change the selection, drag it, or open the row. Hiding and locking are editor state only: they are not saved in the scene, do not enter undo history, do not mark the scene unsaved, and are ignored while the game plays. They survive Play and Stop, and reset when you open another scene.
 
 ## Prefabs
 

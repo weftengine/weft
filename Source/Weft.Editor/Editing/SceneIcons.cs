@@ -70,7 +70,7 @@ public static class SceneIcons
     /// The icons to draw, the furthest first (so the nearest lies on top): every entity with a picture (<see cref="IconOf"/>) whose origin is in front of the camera and within <paramref name="margin"/> of the
     /// viewport.
     /// </summary>
-    public static List<SceneIcon> Layout(World world, Camera camera, Vector2 size, float margin)
+    public static List<SceneIcon> Layout(World world, Camera camera, Vector2 size, float margin, Func<Entity, bool>? include = null)
     {
         var icons = new List<SceneIcon>();
         var seen = new HashSet<Entity>(); // an entity with two of the components has one picture
@@ -82,7 +82,7 @@ public static class SceneIcons
             using Query<WorldTransform, T> query = world.Query<WorldTransform, T>();
             query.Each((Entity entity, ref WorldTransform placed, ref T _) =>
             {
-                if (!seen.Add(entity) || Project(camera, placed.Position, size) is not { } at)
+                if (!seen.Add(entity) || (include is not null && !include(entity)) || Project(camera, placed.Position, size) is not { } at)
                 {
                     return;
                 }
@@ -109,11 +109,11 @@ public static class SceneIcons
     }
 
     /// <summary>The entity of the icon on top at <paramref name="point"/> (within <paramref name="radius"/> of its middle), or null. <paramref name="icons"/> are in the order <see cref="Layout"/> gives.</summary>
-    public static Entity? HitTest(IReadOnlyList<SceneIcon> icons, Vector2 point, float radius)
+    public static Entity? HitTest(IReadOnlyList<SceneIcon> icons, Vector2 point, float radius, Func<Entity, bool>? include = null)
     {
         for (int i = icons.Count - 1; i >= 0; i--)
         {
-            if (Vector2.DistanceSquared(icons[i].Position, point) <= radius * radius)
+            if ((include is null || include(icons[i].Entity)) && Vector2.DistanceSquared(icons[i].Position, point) <= radius * radius)
             {
                 return icons[i].Entity;
             }

@@ -66,7 +66,7 @@ public static class ColliderGizmos
     /// Draws the colliders <paramref name="mode"/> asks for into <paramref name="debug"/>: the ones of the selected entities (and of the children that make up a selected rigidbody) brightly, and with
     /// <see cref="ColliderGizmoMode.All"/> every other one dimly. Returns how many colliders were drawn.
     /// </summary>
-    public static int Draw(DebugDraw debug, World world, IColliderGizmoSource source, ColliderGizmoMode mode, IReadOnlyList<Entity> selected)
+    public static int Draw(DebugDraw debug, World world, IColliderGizmoSource source, ColliderGizmoMode mode, IReadOnlyList<Entity> selected, Func<Entity, bool>? include = null)
     {
         ArgumentNullException.ThrowIfNull(debug);
         ArgumentNullException.ThrowIfNull(world);
@@ -99,7 +99,7 @@ public static class ColliderGizmos
         int drawn = 0;
         foreach (Entity entity in bright)
         {
-            if (Draw(debug, world, source, entity, bright: true))
+            if ((include is null || include(entity)) && Draw(debug, world, source, entity, bright: true))
             {
                 drawn++;
             }
@@ -109,7 +109,7 @@ public static class ColliderGizmos
         {
             foreach (Entity entity in world.UserEntities())
             {
-                if (!bright.Contains(entity) && world.Has<Collider>(entity) && Draw(debug, world, source, entity, bright: false))
+                if (!bright.Contains(entity) && (include is null || include(entity)) && world.Has<Collider>(entity) && Draw(debug, world, source, entity, bright: false))
                 {
                     drawn++;
                 }

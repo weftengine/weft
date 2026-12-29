@@ -168,7 +168,7 @@ public sealed unsafe class ViewportPanel
             MoveCamera(ctx, hovered && !_overlayBusy, size, deltaSeconds);
             ctx.Camera.ApplyTo(_view);
 
-            _icons = !project.IsPlaying && ctx.Gizmo.ShowHelpers ? SceneIcons.Layout(project.World, _view, size, IconRadius) : [];
+            _icons = !project.IsPlaying && ctx.Gizmo.ShowHelpers ? SceneIcons.Layout(project.World, _view, size, IconRadius, project.Marks.VisibleFilter) : [];
             DrawIcons(ctx, min, size, hovered);
 
             // With the terrain tool on, the left button belongs to the brush: no gizmo, no picking.
@@ -425,7 +425,7 @@ public sealed unsafe class ViewportPanel
             else if (AssetPart.TrySplit(path, out _, out _) || AssetFormats.AnimationGraph.Matches(path))
             {
                 EditorProject project = ctx.Project;
-                if (Picking.PickPart(project.World, Picking.RayThrough(renderer.Camera, Gui.Mouse - min, size), project.Session.Models.PartsOf) is { } part
+                if (Picking.PickPart(project.World, Picking.RayThrough(renderer.Camera, Gui.Mouse - min, size), project.Session.Models.PartsOf, include: project.Marks.PickableFilter) is { } part
                     && !new Inspector.InspectorEditor(project).SetAnimation([part.Entity], path, out string? refusal) && refusal is not null)
                 {
                     ctx.Message = refusal;
@@ -456,7 +456,7 @@ public sealed unsafe class ViewportPanel
         EditorProject project = ctx.Project;
         ModelLibrary models = project.Session.Models;
         PickRay ray = Picking.RayThrough(renderer.Camera, Gui.Mouse - min, size);
-        MaterialDropPlan plan = MaterialDrop.Plan(project, Picking.PickPart(project.World, ray, models.PartsOf), Gui.Shift);
+        MaterialDropPlan plan = MaterialDrop.Plan(project, Picking.PickPart(project.World, ray, models.PartsOf, include: project.Marks.PickableFilter), Gui.Shift);
         if (plan.Part is { } part && !plan.Refused && project.World.TryGet(plan.Entity, out WorldTransform placed))
         {
             ctx.DropHighlight = (placed.ToTrs(), part);
@@ -547,7 +547,7 @@ public sealed unsafe class ViewportPanel
         ImDrawList* draw = ImGui.GetWindowDrawList();
         ImGui.ImDrawListPushClipRect(draw, Gui.V(min), Gui.V(min + size), true);
         Selection selection = ctx.Project.Selected;
-        Entity? under = hovered && !_overlayBusy ? SceneIcons.HitTest(_icons, Gui.Mouse - min, IconRadius) : null;
+        Entity? under = hovered && !_overlayBusy ? SceneIcons.HitTest(_icons, Gui.Mouse - min, IconRadius, ctx.Project.Marks.PickableFilter) : null;
         float points = IconSize;
         float radius = IconRadius;
         foreach (SceneIcon icon in _icons)
@@ -815,7 +815,7 @@ public sealed unsafe class ViewportPanel
 
         _boxFrom = null;
         ModelLibrary models = ctx.Project.Session.Models;
-        List<Entity> inside = Picking.InRect(ctx.Project.World, _view, size, low - min, high - min, id => models.BoundsOf(id));
+        List<Entity> inside = Picking.InRect(ctx.Project.World, _view, size, low - min, high - min, id => models.BoundsOf(id), ctx.Project.IsPlaying ? null : ctx.Project.Marks.PickableFilter);
         Selection selection = ctx.Project.Selected;
         if (Gui.Ctrl)
         {
@@ -908,13 +908,14 @@ public sealed unsafe class ViewportPanel
     /// <summary>What is under a point of the image: the icon on top there, else what the ray through it hits.</summary>
     private Entity? Under(EditorContext ctx, Vector2 local, Vector2 size)
     {
-        if (SceneIcons.HitTest(_icons, local, IconRadius) is { } icon)
+        Func<Entity, bool>? pickable = ctx.Project.IsPlaying ? null : ctx.Project.Marks.PickableFilter;
+        if (SceneIcons.HitTest(_icons, local, IconRadius, pickable) is { } icon)
         {
             return icon;
         }
 
         ModelLibrary models = ctx.Project.Session.Models;
-        return Picking.Pick(ctx.Project.World, Picking.RayThrough(_view, local, size), id => models.BoundsOf(id));
+        return Picking.Pick(ctx.Project.World, Picking.RayThrough(_view, local, size), id => models.BoundsOf(id), include: pickable);
     }
 
     /// <summary>Clicks, selection boxes, drags over surfaces and the tool keys.</summary>
@@ -1093,7 +1094,7 @@ public sealed unsafe class ViewportPanel
         }
 
         PickRay ray = Picking.RayThrough(_view, Vector2.Clamp(Gui.Mouse, min, min + size) - min, size);
-        bool cut = drag.Active && !drag.Move(project.WorldRef, project.Selected.Version, !project.IsPlaying, ray, id => models.BoundsOf(id));
+        bool cut = drag.Active && !drag.Move(project.WorldRef, project.Selected.Version, !project.IsPlaying, ray, id => models.BoundsOf(id), project.IsPlaying ? null : project.Marks.PickableFilter);
         if (cut || !down)
         {
             EndSurfaceDrag();

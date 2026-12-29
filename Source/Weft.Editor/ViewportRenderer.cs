@@ -6,6 +6,7 @@ using Weft.Editor.Editing;
 using Weft.Graphics;
 using Weft.Host;
 using Weft.Input;
+using Weft.Reflection;
 using Weft.Rendering;
 using Weft.Rendering.Shaders;
 using Weft.UI;
@@ -178,7 +179,7 @@ public sealed class ViewportRenderer : IDisposable
     /// <summary>
     /// Records <paramref name="world"/> (the session's scene world or an open prefab stage's world) into this frame's image (after <see cref="Acquire"/>).
     /// </summary>
-    public void Render(Frame frame, Weft.Ecs.World world, EditorCamera editorCamera, bool playing, bool preferGameCamera, float density)
+    public void Render(Frame frame, Weft.Ecs.World world, EditorCamera editorCamera, bool playing, bool preferGameCamera, float density, Func<Entity, bool>? filter = null)
     {
         if (!ReferenceEquals(_renderWorld.World, world))
         {
@@ -193,6 +194,8 @@ public sealed class ViewportRenderer : IDisposable
                 _renderWorld.AmbientGround = new Vector3(0.06f, 0.055f, 0.05f) * StageIlluminance;
             }
         }
+
+        _renderWorld.Filter = playing ? null : filter;
 
         Slot slot = _slots[frame.SlotIndex % _slots.Length];
         UsedGameCamera = playing && preferGameCamera && _renderWorld.TryGetMainCamera(_camera);

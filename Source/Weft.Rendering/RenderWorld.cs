@@ -43,6 +43,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     private readonly EachAction<Light, WorldTransform> _gatherLight;
     private readonly EachAction<GiVolume, WorldTransform> _gatherGiVolume;
     private SceneGather? _into;
+    private Func<Entity, bool>? _filter;
     private Double3 _camera;
     private bool _sunFound;
 
@@ -86,6 +87,11 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     }
 
     public World World => _world;
+
+    /// <summary>
+    /// Which entities' models, lights, terrains and particle effects are drawn: an entity this returns false for is skipped (skies, fog, post process, cameras and GI volumes still apply). Null draws everything.
+    /// </summary>
+    public Func<Entity, bool>? Filter { get; set; }
 
     /// <summary>
     /// Whether a model that is not on the GPU yet is waited for (<see cref="ModelLibrary.FindBlocking"/>) instead of left out of the frame until a worker has read it (<see cref="ModelLibrary.Find"/>, the default: the frame never
@@ -249,6 +255,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     void IRenderSource.Gather(SceneGather into, Double3 camera)
     {
         _into = into;
+        _filter = Filter;
         _camera = camera;
         _sunFound = false;
         into.SunDirection = DefaultSunDirection;
@@ -268,21 +275,34 @@ public sealed class RenderWorld : IRenderSource, IDisposable
 
         _skies.Each(_gatherSky);
         _fogs.Each(_gatherFog);
-        // The renderer plays these steps on the GPU: every step is handed over once, so only one renderer takes them.
+        // The renderer plays these steps on the GPU: every step is handed over once, so only one renderer takes them. Hidden entities are dropped after draining so their simulation keeps running undisturbed.
         if (_particles is not null)
         {
+            int firstParticle = into.Particles.Count;
             _particles.TakeSteps(into.Particles, into.ParticleSpawns);
+            if (_filter is not null)
+            {
+                for (int i = into.Particles.Count - 1; i >= firstParticle; i--)
+                {
+                    if (!_filter(new Entity(into.Particles[i].Key)))
+                    {
+                        into.Particles.RemoveAt(i);
+                    }
+                }
+            }
+
             into.ParticleTextures = _particles.Effects.LoadTexture;
         }
 
         into.Models = _models.Stats;
+        _filter = null;
         _into = null;
     }
 
     // A terrain: the corner of its square is the entity's position (its rotation and scale are not read: Docs/manual/terrain/terrain.md), its layers' materials are loaded the first time and again when the terrain file is reloaded.
     private void GatherTerrain(Entity entity, ref Terrain terrain, ref WorldTransform placement)
     {
-        if (terrain.Disabled || _terrain!.Find(terrain.Asset) is not { } data)
+        if (terrain.Disabled || (_filter is not null && !_filter(entity)) || _terrain!.Find(terrain.Asset) is not { } data)
         {
             return;
         }
@@ -350,6 +370,11 @@ public sealed class RenderWorld : IRenderSource, IDisposable
 
     private void GatherModel(Entity entity, ref ModelRenderer renderer, ref WorldTransform placement)
     {
+        if (_filter is not null && !_filter(entity))
+        {
+            return;
+        }
+
         GpuModel? model = WaitForModels ? _models.FindBlocking(renderer.Model) : _models.Find(renderer.Model);
         if (model is null)
         {
@@ -410,6 +435,11 @@ public sealed class RenderWorld : IRenderSource, IDisposable
 
     private void GatherLight(Entity entity, ref Light light, ref WorldTransform placement)
     {
+        if (_filter is not null && !_filter(entity))
+        {
+            return;
+        }
+
         SceneGather into = _into!;
         Vector3 direction = Vector3.Transform(-Vector3.UnitZ, placement.Rotation);
         var kind = (LightKind)light.Kind;

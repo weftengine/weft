@@ -32,6 +32,7 @@ public sealed unsafe class HierarchyPanel
     private List<Entity> _drawnBefore = [];   // and last frame's, which the requests ImGui makes at the start of a frame refer to
     private Entity? _dragged;
     private Entity? _clicked;
+    private Entity? _markHeld;                // the row whose eye or lock button is being held down
     private World? _lastWorld;
     private Action? _afterTree;               // what a menu item or a drop asked for: the rows are drawn from lists read before, so the world changes only once they are all drawn
     private string _filter = "";
@@ -60,6 +61,7 @@ public sealed unsafe class HierarchyPanel
             _renameText = "";
             _drawnBefore.Clear();
             _closed.Clear();
+            _markHeld = null;
         }
 
         // Alt+Up and Alt+Down move the selection among its siblings. ImGui reads the arrow as keyboard navigation too, which would move the selection to the row above or below: that is called off. It is done
@@ -623,8 +625,34 @@ public sealed unsafe class HierarchyPanel
         }
     }
 
+    /// <summary>Menu items for hiding, locking and showing entities in the Viewport: shared by a row's context menu and the Entity menu.</summary>
+    internal static void DrawMarksMenu(EditorContext ctx)
+    {
+        EditorProject project = ctx.Project;
+        ViewportMarks marks = project.Marks;
+        IReadOnlyList<Entity> items = project.Selected.Items;
+        bool hasSelection = items.Count > 0;
+        bool allHidden = hasSelection && marks.AllHiddenSelf(items);
+        bool allLocked = hasSelection && marks.AllLockedSelf(items);
+        if (IconUi.MenuItem(ctx.Icons, allHidden ? IconId.Visible : IconId.Hidden, allHidden ? "Unhide" : "Hide in the Viewport", ctx.Shortcut("entity.hide"), hasSelection))
+        {
+            marks.SetHidden(items, !allHidden);
+        }
+
+        if (IconUi.MenuItem(ctx.Icons, IconId.Locked, allLocked ? "Unlock" : "Lock against clicks", ctx.Shortcut("entity.lock"), hasSelection))
+        {
+            marks.SetLocked(items, !allLocked);
+        }
+
+        Gui.Tooltip("Not clickable in the Viewport");
+        if (IconUi.MenuItem(ctx.Icons, IconId.Visible, "Show everything", ctx.Shortcut("entity.show_all"), marks.Any))
+        {
+            marks.Clear();
+        }
+    }
+
     // What the entity is, in grey at the right end of its row, when the name leaves room for it.
-    private static void DrawKind(string kind, string name, bool selected)
+    private static void DrawKind(string kind, string name, bool selected, float rightReserve)
     {
         if (kind.Length == 0)
         {
@@ -634,7 +662,7 @@ public sealed unsafe class HierarchyPanel
         Vector2 min = Gui.N(ImGui.GetItemRectMin());
         Vector2 max = Gui.N(ImGui.GetItemRectMax());
         float width = IconUi.TextWidth(kind);
-        float x = max.X - width - Gui.Scaled(6f);
+        float x = max.X - width - (rightReserve > 0f ? rightReserve + Gui.Scaled(4f) : Gui.Scaled(6f));
         if (x < min.X + ImGui.GetTreeNodeToLabelSpacing() + IconUi.TextPoints + IconUi.TextWidth(name) + Gui.Scaled(20f))
         {
             return;
@@ -646,9 +674,81 @@ public sealed unsafe class HierarchyPanel
         }
     }
 
+    // The eye and padlock at the right end of a row: shown while the row is hovered or held, and always when hidden or locked (faint when inherited from a parent).
+    private void DrawMarkButtons(EditorContext ctx, EditorProject project, Entity entity, Selection selection, float rowY, float height, float eyeX, float lockX, float side, float points, bool pointerInRow)
+    {
+        ViewportMarks marks = project.Marks;
+        bool hiddenSelf = marks.IsHiddenSelf(entity);
+        bool hiddenByParent = !hiddenSelf && marks.IsHiddenByParent(entity);
+        bool lockedSelf = marks.IsLockedSelf(entity);
+        bool lockedByParent = !lockedSelf && marks.IsLockedByParent(entity);
+        bool showEye = pointerInRow || hiddenSelf || hiddenByParent;
+        bool showLock = pointerInRow || lockedSelf || lockedByParent;
+        if (!showEye && !showLock)
+        {
+            return;
+        }
+
+        ImDrawList* draw = ImGui.GetWindowDrawList();
+        float iconY = rowY + ((height - points) * 0.5f);
+        if (showEye)
+        {
+            ImGui.SetCursorScreenPos(new ImVec2 { X = eyeX, Y = rowY });
+            if (Gui.InvisibleButton("##eye", new Vector2(side, height)))
+            {
+                IReadOnlyList<Entity> targets = selection.Contains(entity) ? selection.Items : [entity];
+                marks.SetHidden(targets, !hiddenSelf);
+            }
+
+            if (ImGui.IsItemActive())
+            {
+                _markHeld = entity;
+            }
+
+            bool eyeHovered = ImGui.IsItemHovered(ImGuiHoveredFlags.None);
+            uint eyeTint = eyeHovered || hiddenSelf ? IconUi.TextTint : hiddenByParent ? ImGui.GetColorU32U32(EditorTheme.TextMuted, 0.45f) : EditorTheme.TextMuted;
+            IconId eyeIcon = hiddenSelf || hiddenByParent ? IconId.Hidden : IconId.Visible;
+            IconUi.Draw(draw, IconUi.Pick(ctx.Icons, eyeIcon, points), new Vector2(eyeX + ((side - points) * 0.5f), iconY), points, eyeTint);
+            if (eyeHovered)
+            {
+                string tip = hiddenSelf ? "Show in the Viewport" : hiddenByParent ? "Hidden by a parent. Click to hide this entity itself" : "Hide in the Viewport";
+                Gui.Tooltip(IconUi.Describe(tip, ctx.Shortcut("entity.hide")));
+            }
+        }
+
+        if (showLock)
+        {
+            ImGui.SetCursorScreenPos(new ImVec2 { X = lockX, Y = rowY });
+            if (Gui.InvisibleButton("##lock", new Vector2(side, height)))
+            {
+                IReadOnlyList<Entity> targets = selection.Contains(entity) ? selection.Items : [entity];
+                marks.SetLocked(targets, !lockedSelf);
+            }
+
+            if (ImGui.IsItemActive())
+            {
+                _markHeld = entity;
+            }
+
+            bool lockHovered = ImGui.IsItemHovered(ImGuiHoveredFlags.None);
+            uint lockTint = lockHovered || lockedSelf ? IconUi.TextTint : lockedByParent ? ImGui.GetColorU32U32(EditorTheme.TextMuted, 0.45f) : ImGui.GetColorU32U32(EditorTheme.TextMuted, 0.4f);
+            IconUi.Draw(draw, IconUi.Pick(ctx.Icons, IconId.Locked, points), new Vector2(lockX + ((side - points) * 0.5f), iconY), points, lockTint);
+            if (lockHovered)
+            {
+                string tip = lockedSelf ? "Not clickable in the Viewport. Click to unlock" : lockedByParent ? "Not clickable in the Viewport (locked by a parent). Click to lock this entity itself" : "Not clickable in the Viewport";
+                Gui.Tooltip(IconUi.Describe(tip, ctx.Shortcut("entity.lock")));
+            }
+        }
+    }
+
     // Draws the rows that can be seen, and the ones ImGui has to find again whether they can be or not: where a range of the selection starts, the name that is being typed and the row that is dragged.
     private void DrawRows(EditorContext ctx, bool locked, int rangeFrom)
     {
+        if (!Gui.MouseDown(ImGuiMouseButton.Left) && !Gui.MouseReleased(ImGuiMouseButton.Left))
+        {
+            _markHeld = null;
+        }
+
         ImGuiListClipper* clipper = ImGui.ImGuiListClipperImGuiListClipper();
         ImGui.ImGuiListClipperBegin(clipper, _rows.Count, -1f);
         void Include(int index)
@@ -699,7 +799,7 @@ public sealed unsafe class HierarchyPanel
         World world = project.World;
         (Entity entity, _, bool hasChildren) = _rows[index];
         string name = world.GetName(entity) ?? $"#{entity.Id & 0xFFFFFFFF}";
-        ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.SpanAvailWidth | ImGuiTreeNodeFlags.NoTreePushOnOpen | ImGuiTreeNodeFlags.DrawLinesFull; // the depth is the row's, not ImGui's: a row can be drawn without its parent
+        ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.SpanAvailWidth | ImGuiTreeNodeFlags.NoTreePushOnOpen | ImGuiTreeNodeFlags.DrawLinesFull | ImGuiTreeNodeFlags.AllowOverlap; // the depth is the row's, not ImGui's: a row can be drawn without its parent
         if (!hasChildren)
         {
             flags |= ImGuiTreeNodeFlags.Leaf;
@@ -763,25 +863,41 @@ public sealed unsafe class HierarchyPanel
                 ImGui.PopStyleColor(1);
             }
 
-            if (ImGui.IsItemHovered(ImGuiHoveredFlags.None) && Gui.MouseDoubleClicked(ImGuiMouseButton.Left) && !ImGui.IsItemToggledOpen())
+            Vector2 next = Gui.CursorScreen;
+            Vector2 rowMin = Gui.N(ImGui.GetItemRectMin());
+            Vector2 rowMax = Gui.N(ImGui.GetItemRectMax());
+            float rowHeight = rowMax.Y - rowMin.Y;
+            float markPoints = MathF.Min(IconUi.TextPoints * 0.9f, rowHeight);
+            float markSide = MathF.Max(markPoints + Gui.Scaled(4f), rowHeight);
+            float markGap = Gui.Scaled(1f);
+            float markPad = Gui.Scaled(4f);
+            float marksWidth = locked ? 0f : (markSide * 2f) + markGap + markPad;
+            float lockX = rowMax.X - markPad - markSide;
+            float eyeX = lockX - markGap - markSide;
+            bool pointerInRow = !locked && !Gui.AnyPopupOpen() && !ImGui.IsDragDropActive() && Gui.IsMouseKnown
+                && (ImGui.IsWindowHovered(ImGuiHoveredFlags.None) || _markHeld == entity)
+                && Gui.Mouse.X >= rowMin.X && Gui.Mouse.X <= rowMax.X && Gui.Mouse.Y >= rowMin.Y && Gui.Mouse.Y <= rowMax.Y;
+            bool overMarks = pointerInRow && Gui.Mouse.X >= eyeX;
+
+            if (!overMarks && ImGui.IsItemHovered(ImGuiHoveredFlags.None) && Gui.MouseDoubleClicked(ImGuiMouseButton.Left) && !ImGui.IsItemToggledOpen())
             {
                 selection.Set(entity);
                 ctx.FrameSelection();
             }
 
-            DrawKind(kind, name, selection.Contains(entity));
+            DrawKind(kind, name, selection.Contains(entity), marksWidth);
 
             if (hasChildren)
             {
                 _ = open ? _closed.Remove(entity) : _closed.Add(entity);     // opened or closed just now: the rows of the next frame follow
             }
 
-            if (ImGui.IsItemClicked(ImGuiMouseButton.Left) && !ImGui.IsItemToggledOpen())
+            if (!overMarks && ImGui.IsItemClicked(ImGuiMouseButton.Left) && !ImGui.IsItemToggledOpen())
             {
                 _clicked = entity;
             }
 
-            if (!locked && !isStageRoot && Gui.BeginDragSource())
+            if (!locked && !overMarks && !isStageRoot && Gui.BeginDragSource())
             {
                 _dragged = entity;
 
@@ -830,6 +946,8 @@ public sealed unsafe class HierarchyPanel
                     BeginRename(world, entity);
                 }
 
+                Ui.Separator();
+                DrawMarksMenu(ctx);
                 Ui.Separator();
                 bool canPaste = ClipboardScene.LooksLikeScene(ctx.Clipboard.GetText());
                 IReadOnlyList<Entity> top = selection.TopLevel();
@@ -919,6 +1037,12 @@ public sealed unsafe class HierarchyPanel
                 }
 
                 Gui.EndPopup();
+            }
+
+            if (!locked)
+            {
+                DrawMarkButtons(ctx, project, entity, selection, rowMin.Y, rowHeight, eyeX, lockX, markSide, markPoints, pointerInRow);
+                ImGui.SetCursorScreenPos(Gui.V(next));
             }
         }
 
