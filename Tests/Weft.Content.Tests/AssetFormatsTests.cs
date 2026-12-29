@@ -68,7 +68,10 @@ public class AssetFormatsTests
             (AssetFormats.CookedXml, "", AssetFormKind.Cooked, "WXMB"),
             (AssetFormats.Glb, ".glb", AssetFormKind.Source, null),
             (AssetFormats.Gltf, ".gltf", AssetFormKind.Source, null),
+            (AssetFormats.Fbx, ".fbx", AssetFormKind.Source, null),
+            (AssetFormats.Obj, ".obj", AssetFormKind.Source, null),
             (AssetFormats.GltfBuffer, ".bin", AssetFormKind.Source, null),
+            (AssetFormats.ObjMaterial, ".mtl", AssetFormKind.Source, null),
             (AssetFormats.Png, ".png", AssetFormKind.Source, null),
             (AssetFormats.Jpg, ".jpg", AssetFormKind.Source, null),
             (AssetFormats.Jpeg, ".jpeg", AssetFormKind.Source, null),
@@ -209,10 +212,20 @@ public class AssetFormatsTests
         // The importers make the artifacts the rows name, from the sources the rows name.
         Assert.Equal(AssetFormats.ExtensionsOfType("model"), new ModelImporter().Extensions);
         Assert.Equal(AssetFormats.ExtensionsOfType("texture"), new ImageImporter().Extensions);
-        Assert.Equal([".glb", ".gltf"], new ModelImporter().Extensions);
+        Assert.Equal([".glb", ".gltf", ".fbx", ".obj"], new ModelImporter().Extensions);
         Assert.Equal([".png", ".jpg", ".jpeg", ".ktx2"], new ImageImporter().Extensions);
         Assert.Equal([".hdr"], new EnvironmentImporter().Extensions);
         Assert.Equal(AssetFormats.Sidecar.Extension, ImportSidecar.Suffix);
+
+        Assert.True(AssetFormats.IsModelSource(AssetFormats.Glb));
+        Assert.True(AssetFormats.IsModelSource(AssetFormats.Gltf));
+        Assert.True(AssetFormats.IsModelSource(AssetFormats.Fbx));
+        Assert.True(AssetFormats.IsModelSource(AssetFormats.Obj));
+        Assert.False(AssetFormats.IsModelSource(AssetFormats.GltfBuffer));
+        Assert.False(AssetFormats.IsModelSource(AssetFormats.ObjMaterial));
+        Assert.False(AssetFormats.IsModelSource(AssetFormats.Model));
+        Assert.False(AssetFormats.IsModelSource(AssetFormats.Png));
+        Assert.False(AssetFormats.IsModelSource(null));
     }
 
     [Fact]

@@ -34,7 +34,7 @@ internal sealed class ViewerScene : IDisposable
         }
         else
         {
-            model = GltfLoader.Load(options.Scene, contentOptions);
+            model = ModelLoader.Load(options.Scene, contentOptions);
         }
 
         Scene = renderer.CreateScene(model);

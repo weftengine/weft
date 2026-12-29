@@ -254,7 +254,7 @@ public static class AssetTemplates
 
     // The models that have joints, and those that were not read yet: that one of these has none is said when it is chosen.
     private static IReadOnlyList<TemplateOption> SkeletonOptions(TemplateContext c) =>
-        [.. c.FindFiles(AssetFormats.Glb, AssetFormats.Gltf).Where(p => c.Catalog.KnownJointsOf(p) is not { Count: 0 }).Select(p => new TemplateOption(p, p))];
+        [.. c.FindFiles([.. AssetFormats.All.Where(AssetFormats.IsModelSource)]).Where(p => c.Catalog.KnownJointsOf(p) is not { Count: 0 }).Select(p => new TemplateOption(p, p))];
 
     // The types the packages declare that an empty record is valid for: a type with a required field cannot start empty, and is not offered.
     private static List<TemplateOption> DataTypeOptions(TemplateContext c)

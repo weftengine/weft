@@ -38,6 +38,8 @@ public sealed class AssetPartTests : IDisposable
     [Theory]
     [InlineData("res://walk.glb#Walk", "res://walk.glb", "Walk")]
     [InlineData("res://WALK.GLTF#Walk/fast", "res://WALK.GLTF", "Walk/fast")]
+    [InlineData("res://walk.fbx#Walk", "res://walk.fbx", "Walk")]
+    [InlineData("res://prop.obj#Idle", "res://prop.obj", "Idle")]
     [InlineData("res://c#/walk.glb#Walk #2", "res://c#/walk.glb", "Walk #2")]
     [InlineData("res://walk.glb#run.glb#Run", "res://walk.glb", "run.glb#Run")]
     [InlineData("res://walk.glb#", "res://walk.glb", "")]

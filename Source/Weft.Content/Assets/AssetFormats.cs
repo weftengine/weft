@@ -177,6 +177,15 @@ public static class AssetFormats
     /// <summary>A buffer a <c>.gltf</c> model refers to: not an asset of its own, but a change to it imports the model again.</summary>
     public static readonly AssetFormat GltfBuffer = Register(new(".bin", AssetFormKind.Source, "glTF buffer"));
 
+    /// <summary>An FBX model, a source.</summary>
+    public static readonly AssetFormat Fbx = Register(new(".fbx", AssetFormKind.Source, "FBX model", AssetType: "model"));
+
+    /// <summary>A Wavefront OBJ model, a source.</summary>
+    public static readonly AssetFormat Obj = Register(new(".obj", AssetFormKind.Source, "OBJ model", AssetType: "model"));
+
+    /// <summary>A material library an <c>.obj</c> model refers to: not an asset of its own, but a change to it imports the model again.</summary>
+    public static readonly AssetFormat ObjMaterial = Register(new(".mtl", AssetFormKind.Source, "OBJ material library"));
+
     /// <summary>A PNG image, a source.</summary>
     public static readonly AssetFormat Png = Register(new(".png", AssetFormKind.Source, "PNG image", AssetType: "texture"));
 
@@ -318,6 +327,9 @@ public static class AssetFormats
 
     /// <summary>Whether <paramref name="path"/> names an authored asset (a scene, a prefab) by its extension, not case-sensitive.</summary>
     public static bool IsAuthored(string path) => Find(path) is { Kind: AssetFormKind.Authored };
+
+    /// <summary>Whether <paramref name="format"/> is a model source (<see cref="Glb"/>, <see cref="Gltf"/>, <see cref="Fbx"/> or <see cref="Obj"/>).</summary>
+    public static bool IsModelSource(AssetFormat? format) => format is { Kind: AssetFormKind.Source, AssetType: "model" };
 
     /// <summary>The extensions of the formats of <paramref name="kind"/>, in the order they were registered.</summary>
     public static IReadOnlyList<string> ExtensionsOf(AssetFormKind kind)

@@ -26,7 +26,7 @@ public sealed class AssetKindsTests
     [Fact]
     public void TheEngineKindsAreRegisteredWithTheExtensionsOfTheirImporters()
     {
-        Assert.Equal([".glb", ".gltf"], AssetKinds.ExtensionsOf("model"));
+        Assert.Equal([".glb", ".gltf", ".fbx", ".obj"], AssetKinds.ExtensionsOf("model"));
         Assert.Equal([".png", ".jpg", ".jpeg", ".ktx2"], AssetKinds.ExtensionsOf("texture"));
         Assert.Equal([".wscn"], AssetKinds.ExtensionsOf("scene"));
         Assert.Equal([".wprf"], AssetKinds.ExtensionsOf("prefab"));

@@ -3,14 +3,16 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Weft.Editor.Assets;
+using Weft.Native.Tests;
 using Xunit;
+using UfbxApi = Weft.Native.Ufbx.Ufbx;
 
 namespace Weft.Editor.Tests;
 
 /// <summary>What a drop will do, decided before anything is copied: where files go, what is refused, what is never overwritten. Real files in a temp folder on the source side, a list of paths on the project's.</summary>
 public sealed class DropPlanTests
 {
-    private static readonly string[] s_importable = [".glb", ".gltf", ".png", ".jpg", ".jpeg", ".slang"];
+    private static readonly string[] s_importable = [".glb", ".gltf", ".fbx", ".obj", ".png", ".jpg", ".jpeg", ".slang"];
 
     private static DropPlan Plan(DropSource source, FakeTargets targets, string folder, ClashPolicy policy, params string[] relative) =>
         DropPlan.Make([.. relative.Select(source.FullPath)], folder, targets, s_importable, policy);
@@ -460,5 +462,116 @@ public sealed class DropPlanTests
         Assert.Equal("res://art/textures/a.png", Assert.Single(DropPlan.Make([source.FullPath("Textures")], "res://art", targets, s_importable).Files).Target);    // into the folder the project has
         DropPlan two = DropPlan.Make([source.FullPath("Textures/a.png"), source.FullPath("textures2/A.png")], "res://art", targets, s_importable);
         Assert.Equal(["res://art/a.png", "res://art/A 2.png"], two.Files.Select(p => p.Target));
+    }
+
+    [Fact]
+    public void AnObjBringsItsMtlAndTexturesAndAllowsMissingMtl()
+    {
+        using var source = new DropSource();
+        source.Write("crate/crate.obj", """
+            mtllib crate.mtl
+            v 0 0 0
+            v 1 0 0
+            v 0 1 0
+            usemtl Wood
+            f 1 2 3
+            """);
+        source.Write("crate/crate.mtl", """
+            newmtl Wood
+            Kd 1 1 1
+            map_Kd -s 1 1 wood.png
+            map_Bump -bm 0.5 textures/wood_n.png
+            map_Ks missing.png
+            """);
+        source.Write("crate/wood.png", TestAssets.Png(1));
+        source.Write("crate/textures/wood_n.png", TestAssets.Png(2));
+        source.Write("crate/wood.png.wimp", "<Import/>");
+        source.Write("bare/bare.obj", """
+            mtllib missing.mtl
+            v 0 0 0
+            v 1 0 0
+            v 0 1 0
+            f 1 2 3
+            """);
+
+        DropPlan plan = Plan(source, new FakeTargets(folders: ["res://models"]), "res://models", ClashPolicy.KeepBoth, "crate/crate.obj", "bare/bare.obj");
+
+        Assert.Empty(plan.Refused);
+        Assert.Equal(
+            ["res://models/bare.obj", "res://models/crate.mtl", "res://models/crate.obj", "res://models/textures/wood_n.png", "res://models/wood.png"],
+            plan.Files.Select(f => f.Target).Order(StringComparer.Ordinal));
+        Assert.Equal(["res://models/bare.obj", "res://models/crate.obj"], plan.Importable.Select(f => f.Target).Order(StringComparer.Ordinal));
+        Assert.All(plan.Files.Where(f => !f.Target.EndsWith(".obj", StringComparison.Ordinal)), f => Assert.True(f.IsCompanion));
+
+        // Dropping the folder consumes the .mtl and textures as companions rather than refusing the .mtl or importing textures standalone.
+        DropPlan folderPlan = DropPlan.Make([source.FullPath("crate")], "res://", new FakeTargets(), s_importable);
+        Assert.Empty(folderPlan.Refused);
+        Assert.Equal(["res://crate/crate.obj"], folderPlan.Importable.Select(f => f.Target));
+        Assert.Equal(
+            ["res://crate/crate.mtl", "res://crate/crate.obj", "res://crate/textures/wood_n.png", "res://crate/wood.png"],
+            folderPlan.Files.Select(f => f.Target).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void AnObjNeverBringsFilesOutsideItsFolder()
+    {
+        using var source = new DropSource();
+        source.Write("outside.mtl", "newmtl M\nmap_Kd outside.png\n");
+        source.Write("outside.png", TestAssets.Png());
+        source.Write("sub/mesh.obj", "mtllib ../outside.mtl\nmtllib local.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+        source.Write("sub/local.mtl", "newmtl M\nmap_Kd ../outside.png\n");
+
+        DropPlan plan = Plan(source, new FakeTargets(), "res://", ClashPolicy.KeepBoth, "sub/mesh.obj");
+
+        Assert.Empty(plan.Refused);
+        Assert.Equal(["res://local.mtl", "res://mesh.obj"], plan.Files.Select(f => f.Target).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void AnFbxBringsExistingTexturesBesideIt()
+    {
+        NativeRequirements.Require(typeof(UfbxApi).Assembly, "ufbx");
+        using var source = new DropSource();
+        source.Write("hero/hero.fbx", """
+            ; FBX 7.4.0 project file
+            FBXHeaderExtension:  {
+                FBXHeaderVersion: 1003
+                FBXVersion: 7400
+            }
+            Objects:  {
+                Texture: 700, "Texture::AlbedoTex", "" {
+                    Type: "TextureVideoClip"
+                    Version: 202
+                    TextureName: "Texture::AlbedoTex"
+                    FileName: "C:\Users\artist\albedo.png"
+                    RelativeFilename: ""
+                }
+                Texture: 701, "Texture::NormalTex", "" {
+                    Type: "TextureVideoClip"
+                    Version: 202
+                    TextureName: "Texture::NormalTex"
+                    FileName: "hero_normal.png"
+                    RelativeFilename: "hero_normal.png"
+                }
+                Texture: 702, "Texture::MissingTex", "" {
+                    Type: "TextureVideoClip"
+                    Version: 202
+                    TextureName: "Texture::MissingTex"
+                    FileName: "does_not_exist.png"
+                    RelativeFilename: "does_not_exist.png"
+                }
+            }
+            """);
+        source.Write("hero/albedo.png", TestAssets.Png(1));
+        source.Write("hero/textures/hero_normal.png", TestAssets.Png(2));
+
+        DropPlan plan = Plan(source, new FakeTargets(folders: ["res://models"]), "res://models", ClashPolicy.KeepBoth, "hero/hero.fbx");
+
+        Assert.Empty(plan.Refused);
+        Assert.Equal(
+            ["res://models/albedo.png", "res://models/hero.fbx", "res://models/textures/hero_normal.png"],
+            plan.Files.Select(f => f.Target).Order(StringComparer.Ordinal));
+        Assert.Equal(["res://models/hero.fbx"], plan.Importable.Select(f => f.Target));
+        Assert.All(plan.Files.Where(f => !f.Target.EndsWith(".fbx", StringComparison.Ordinal)), f => Assert.True(f.IsCompanion));
     }
 }

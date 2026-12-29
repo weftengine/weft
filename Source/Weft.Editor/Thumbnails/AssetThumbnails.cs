@@ -13,7 +13,7 @@ public enum ThumbnailKind
     /// <summary>An image (<c>.png</c>, <c>.jpg</c>, <c>.ktx2</c>, an imported <c>.wtex</c>): its pixels, made smaller, with no renderer.</summary>
     Image,
 
-    /// <summary>A model (<c>.glb</c>, <c>.gltf</c>): the model drawn by the engine's renderer, from a three-quarter view.</summary>
+    /// <summary>A model (<c>.glb</c>, <c>.gltf</c>, <c>.fbx</c>, <c>.obj</c>): the model drawn by the engine's renderer, from a three-quarter view.</summary>
     Model,
 
     /// <summary>A material (<c>.wmat</c>): a sphere drawn with the material's values and textures.</summary>
@@ -70,7 +70,7 @@ public static class AssetThumbnails
             return ThumbnailKind.Image;
         }
 
-        if (format == AssetFormats.Glb || format == AssetFormats.Gltf)
+        if (AssetFormats.IsModelSource(format))
         {
             return ThumbnailKind.Model;
         }

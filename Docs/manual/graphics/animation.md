@@ -1,8 +1,8 @@
 # Animation
 
-Weft imports skeletal skins and keyframed animation clips from glTF (`.gltf` / `.glb`), stores them in the imported model, and evaluates GPU compute skinning before shadow, depth, and forward passes (static meshes incur zero skinning cost).
+Weft imports skeletal skins and keyframed animation clips from glTF (`.gltf` / `.glb`) and [FBX](../assets/import.md#fbx-and-obj), stores them in the imported model, and evaluates GPU compute skinning before shadow, depth, and forward passes (static meshes incur zero skinning cost).
 
-## Importing from glTF
+## What is imported
 
 - **Skins:** Joint hierarchies, inverse bind matrices, rest poses, and 4-influence vertex weights (`JOINTS_0`, `WEIGHTS_0`). Nodes above or between the joints that are not joints themselves (a scaled and turned `Armature`) are kept as fixed transforms; a clip that moves such a node logs a warning and that movement is left out.
 - **Several skins:** A file with a skin for each mesh of a character (the body, the clothes, the hair) gets one skeleton with the joints of all of them, so one clip moves every mesh.

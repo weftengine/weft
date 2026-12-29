@@ -4,7 +4,7 @@
 
 ## Texture import jobs
 
-`ModelImporter` parses glTF with `ContentOptions.DeferTextures`, placing undecoded images in `ModelData.DeferredTextures` (keeping empty `ModelData.Textures` slots to preserve material indices) and running one **texture job** per image:
+`ModelImporter` parses models (glTF; FBX and OBJ [through it](loading.md#fbx-and-obj)) with `ContentOptions.DeferTextures`, placing undecoded images in `ModelData.DeferredTextures` (keeping empty `ModelData.Textures` slots to preserve material indices) and running one **texture job** per image:
 
 1. **Read** bytes on the dispatch thread (serialized disk I/O) and estimate memory from the image header.
 2. **Decode** via `stb_image` into native memory, downscale to `maxSize` (`ImageDecoder.Downscale`, linear-light area filter) into a `PixelPyramid`, free the decoded buffer, and generate mips in place.

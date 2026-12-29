@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using Weft.Content;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
@@ -60,7 +62,7 @@ public sealed record RefusedFile(string Path, string Reason);
 /// <item>Files go into the target folder, a dropped folder is recreated under it. Only a folder of <c>res://</c> that is writable is accepted (the folder of a package of the game under its <c>res://</c> path): never a pack or a mod of the player's.</item>
 /// <item>Only files the game uses are taken: what an importer takes (models, images, shaders), scenes and prefabs, and a short list of plain files (scripts, definitions, sounds, fonts, UI documents). Anything else is refused by name.</item>
 /// <item>A name the project cannot use (see <see cref="VfsPath.IsValidSegment"/>: a colon, a Windows device name, a trailing dot), a hidden file, a link (symbolic link or junction), an empty file, a file over <see cref="MaxFileBytes"/> or one that pushes the drop over <see cref="MaxTotalBytes"/> is refused. The target path is made only of validated names, so no dropped name can climb out of the folder.</item>
-/// <item>A glTF brings the files its <c>uri</c>s name (beside it or below it, never above); one that names a missing file, an absolute path or a path that climbs is refused whole. A file's <c>.wimp</c> beside it comes along.</item>
+/// <item>A glTF brings the files its <c>uri</c>s name (beside it or below it, never above); one that names a missing file, an absolute path or a path that climbs is refused whole. An OBJ brings the <c>.mtl</c> files its <c>mtllib</c> lines name and the supported textures they reference when present; an FBX brings the supported textures it names when they exist beside it. A file's <c>.wimp</c> beside it comes along.</item>
 /// <item>A name the project already has is never overwritten unless <see cref="ClashPolicy.Replace"/> was chosen (see there).</item>
 /// <item>A folder drop reads at most <see cref="MaxFiles"/> files and <see cref="MaxDepth"/> levels.</item>
 /// </list>
@@ -84,7 +86,14 @@ public sealed class DropPlan
 
     private static readonly string[] s_plainExtensions = [.. AssetFormats.ExtensionsOf(AssetFormKind.Plain), .. AssetFormats.ExtensionsOf(AssetFormKind.Manifest)];
 
-    private static readonly string[] s_companionExtensions = [AssetFormats.GltfBuffer.Extension, .. AssetFormats.ExtensionsOfType("texture")];
+    private static readonly string[] s_textureExtensions = [.. AssetFormats.ExtensionsOfType("texture")];
+
+    private static readonly string[] s_companionExtensions = [AssetFormats.GltfBuffer.Extension, AssetFormats.ObjMaterial.Extension, .. s_textureExtensions];
+
+    private static readonly HashSet<string> s_mtlTextureDirectives = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "map_Kd", "map_Ka", "map_Ks", "map_Ns", "map_d", "map_Ke", "map_Bump", "bump", "norm", "map_Pr", "map_Pm", "map_Ps", "map_RMA", "refl",
+    };
 
     private readonly List<PlannedFile> _files = [];
     private readonly List<RefusedFile> _refused = [];
@@ -213,9 +222,9 @@ public sealed class DropPlan
                 }
             }
 
-            // The files that bring others first (a glTF with its buffers, a file with its settings), so that what they carry is not taken a second time on its own.
-            List<Unit> units = [.. candidates.Where(c => IsGltf(c.Source)).Select(c => Group(c.Source, c.Folder)).OfType<Unit>()];
-            foreach ((string source, string target) in candidates.Where(c => !IsGltf(c.Source) && !_consumed.Contains(c.Source)))
+            // The files that bring others first (a glTF with its buffers, an OBJ with its .mtl and textures, an FBX with its textures), so that what they carry is not taken a second time on its own.
+            List<Unit> units = [.. candidates.Where(c => IsGroupedModel(c.Source)).Select(c => Group(c.Source, c.Folder)).OfType<Unit>()];
+            foreach ((string source, string target) in candidates.Where(c => !IsGroupedModel(c.Source) && !_consumed.Contains(c.Source)))
             {
                 if (Single(source, target) is { } unit)
                 {
@@ -395,9 +404,13 @@ public sealed class DropPlan
             }
         }
 
-        private static bool IsGltf(string path) => AssetFormats.Gltf.Matches(path);
+        private static bool IsGroupedModel(string path) =>
+            AssetFormats.Gltf.Matches(path) || AssetFormats.Obj.Matches(path) || AssetFormats.Fbx.Matches(path);
 
-        /// <summary>A file that is not a glTF: itself, and its <c>.wimp</c> when it has one beside it.</summary>
+        private static bool IsSupportedTexture(string path) =>
+            s_textureExtensions.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>A file that does not bring companion model files: itself, and its <c>.wimp</c> when it has one beside it.</summary>
         private Unit? Single(string source, string folder)
         {
             string name = Path.GetFileName(source);
@@ -417,8 +430,24 @@ public sealed class DropPlan
             return new Unit(folder, name, members);
         }
 
-        /// <summary>A glTF with the buffers and images it names.</summary>
+        /// <summary>A model file that can bring companion files (<c>.gltf</c>, <c>.obj</c>, or <c>.fbx</c>).</summary>
         private Unit? Group(string source, string folder)
+        {
+            if (AssetFormats.Obj.Matches(source))
+            {
+                return GroupObj(source, folder);
+            }
+
+            if (AssetFormats.Fbx.Matches(source))
+            {
+                return GroupFbx(source, folder);
+            }
+
+            return GroupGltf(source, folder);
+        }
+
+        /// <summary>A glTF with the buffers and images it names.</summary>
+        private Unit? GroupGltf(string source, string folder)
         {
             string name = Path.GetFileName(source);
             if (_consumed.Contains(source) || MakeItem(source, name, companion: false) is not { } primary)
@@ -499,6 +528,177 @@ public sealed class DropPlan
             return new Unit(folder, name, members);
         }
 
+        /// <summary>An OBJ with the <c>.mtl</c> libraries its <c>mtllib</c> lines name and the supported textures those libraries reference, when they exist beside or below it.</summary>
+        private Unit? GroupObj(string source, string folder)
+        {
+            string name = Path.GetFileName(source);
+            if (_consumed.Contains(source) || MakeItem(source, name, companion: false) is not { } primary)
+            {
+                return null;
+            }
+
+            long bytesBefore = _bytes - primary.Length;
+            List<string> mtlLines;
+            try
+            {
+                mtlLines = ObjMaterialLibraries(source);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                _bytes = bytesBefore;
+                plan._refused.Add(new RefusedFile(source, "it cannot be read: " + e.Message));
+                return null;
+            }
+
+            string directory = Path.GetDirectoryName(source)!;
+            string stem = Path.GetFileNameWithoutExtension(name);
+            var members = new List<Item> { primary };
+            var relatives = new HashSet<string>(PathComparer);
+            var mtlFiles = new List<string>();
+
+            foreach (string rawLine in mtlLines)
+            {
+                if (TryFindObjMtl(directory, rawLine) is { } found)
+                {
+                    AddMtl(found.FilePath, found.Relative);
+                    continue;
+                }
+
+                // OBJ allows space-separated library names on one mtllib line when the full line is not a single file with spaces.
+                foreach (string token in rawLine.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (TryFindObjMtl(directory, token) is { } tokenFound)
+                    {
+                        AddMtl(tokenFound.FilePath, tokenFound.Relative);
+                    }
+                }
+            }
+
+            foreach (string mtlPath in mtlFiles)
+            {
+                List<string> textureRefs;
+                try
+                {
+                    textureRefs = MtlTexturePaths(mtlPath);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                foreach (string rawTexture in textureRefs)
+                {
+                    if (TryFindModelTexture(directory, stem, rawTexture) is { } found && relatives.Add(found.Relative))
+                    {
+                        if (MakeItem(found.FilePath, found.Relative, companion: true) is { } companion)
+                        {
+                            members.Add(companion);
+                        }
+                    }
+                }
+            }
+
+            foreach (Item member in members)
+            {
+                _consumed.Add(member.Source);
+                _consumed.Add(member.Source + ImportSidecar.Suffix);
+            }
+
+            AddSidecar(source, name, members);
+            return new Unit(folder, name, members);
+
+            void AddMtl(string filePath, string relative)
+            {
+                if (!relatives.Add(relative))
+                {
+                    return;
+                }
+
+                if (MakeItem(filePath, relative, companion: true) is { } companion)
+                {
+                    members.Add(companion);
+                    mtlFiles.Add(filePath);
+                }
+            }
+        }
+
+        /// <summary>An FBX with the supported texture files it names when they exist beside it, in <c>textures/</c>, or in <c>&lt;name&gt;.fbm/</c>.</summary>
+        private Unit? GroupFbx(string source, string folder)
+        {
+            string name = Path.GetFileName(source);
+            if (_consumed.Contains(source) || MakeItem(source, name, companion: false) is not { } primary)
+            {
+                return null;
+            }
+
+            long bytesBefore = _bytes - primary.Length;
+            IReadOnlyList<string> textureRefs;
+            try
+            {
+                byte[] bytes = File.ReadAllBytes(source);
+                textureRefs = FbxConverter.ReferencedTextures(bytes, name);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                _bytes = bytesBefore;
+                plan._refused.Add(new RefusedFile(source, "it cannot be read: " + e.Message));
+                return null;
+            }
+
+            string directory = Path.GetDirectoryName(source)!;
+            string stem = Path.GetFileNameWithoutExtension(name);
+            var members = new List<Item> { primary };
+            var relatives = new HashSet<string>(PathComparer);
+
+            foreach (string rawTexture in textureRefs)
+            {
+                if (TryFindModelTexture(directory, stem, rawTexture) is { } found && relatives.Add(found.Relative))
+                {
+                    if (MakeItem(found.FilePath, found.Relative, companion: true) is { } companion)
+                    {
+                        members.Add(companion);
+                    }
+                }
+            }
+
+            foreach (Item member in members)
+            {
+                _consumed.Add(member.Source);
+                _consumed.Add(member.Source + ImportSidecar.Suffix);
+            }
+
+            AddSidecar(source, name, members);
+            return new Unit(folder, name, members);
+        }
+
+        private static (string FilePath, string Relative)? TryFindObjMtl(string directory, string raw)
+        {
+            // As the importer looks for it: a library named by an absolute path, or one outside the model's folder, is looked for beside the model.
+            if ((!FbxConverter.TryNormalizeRelative(raw, out string? relative) && !FbxConverter.TryNormalizeRelative(FbxConverter.LastSegment(raw.Replace('\\', '/')), out relative))
+                || !AssetFormats.ObjMaterial.Matches(relative))
+            {
+                return null;
+            }
+
+            string file = Path.Combine(directory, relative.Replace('/', Path.DirectorySeparatorChar));
+            return !LinkOnTheWay(directory, relative) && File.Exists(file) ? (file, relative) : null;
+        }
+
+        /// <summary>The texture a model names, in the first of the places the importer looks at (<see cref="FbxConverter.TextureCandidates"/>) that has it, below the model's folder: a drop never brings what is beside it.</summary>
+        private static (string FilePath, string Relative)? TryFindModelTexture(string directory, string modelStem, string raw)
+        {
+            foreach (string relative in FbxConverter.TextureCandidates(raw.Trim(), modelStem))
+            {
+                string file = Path.Combine(directory, relative.Replace('/', Path.DirectorySeparatorChar));
+                if (!relative.StartsWith("../", StringComparison.Ordinal) && IsSupportedTexture(relative) && !LinkOnTheWay(directory, relative) && File.Exists(file))
+                {
+                    return (file, relative);
+                }
+            }
+
+            return null;
+        }
+
         private static StringComparer PathComparer => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
         /// <summary>The file, or a folder between <paramref name="directory"/> and it, is a link (a folder linked to somewhere else would bring in files from anywhere).</summary>
@@ -555,7 +755,7 @@ public sealed class DropPlan
 
             if (companion && !isSidecar && !s_companionExtensions.Any(e => name.EndsWith(e, StringComparison.OrdinalIgnoreCase)))
             {
-                plan._refused.Add(new RefusedFile(source, "a model can bring only .bin buffers and PNG or JPEG images"));
+                plan._refused.Add(new RefusedFile(source, "a model can bring only .bin buffers, .mtl material libraries and supported images"));
                 return null;
             }
 
@@ -755,5 +955,138 @@ public sealed class DropPlan
 
         string[] segments = path.Split('/');
         return segments.Any(s => s.Length == 0 || s is "." or "..") ? null : string.Join('/', segments);
+    }
+
+    /// <summary>The <c>mtllib</c> arguments of an OBJ file.</summary>
+    private static List<string> ObjMaterialLibraries(string path)
+    {
+        var result = new List<string>();
+        using StreamReader reader = File.OpenText(path);
+        while (reader.ReadLine() is { } line)
+        {
+            ReadOnlySpan<char> span = StripComment(line);
+            if (!span.StartsWith("mtllib", StringComparison.OrdinalIgnoreCase) || span.Length <= 6 || !char.IsWhiteSpace(span[6]))
+            {
+                continue;
+            }
+
+            string value = span[6..].Trim().ToString();
+            if (value.Length > 0)
+            {
+                result.Add(value);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>The texture file paths named in a Wavefront <c>.mtl</c> file.</summary>
+    private static List<string> MtlTexturePaths(string path)
+    {
+        var result = new List<string>();
+        using StreamReader reader = File.OpenText(path);
+        while (reader.ReadLine() is { } line)
+        {
+            ReadOnlySpan<char> span = StripComment(line);
+            if (span.IsEmpty)
+            {
+                continue;
+            }
+
+            int space = IndexOfWhitespace(span);
+            if (space <= 0)
+            {
+                continue;
+            }
+
+            string keyword = span[..space].ToString();
+            if (!s_mtlTextureDirectives.Contains(keyword))
+            {
+                continue;
+            }
+
+            string? texture = ParseMtlTexturePath(span[space..]);
+            if (!string.IsNullOrEmpty(texture))
+            {
+                result.Add(texture);
+            }
+        }
+
+        return result;
+    }
+
+    private static ReadOnlySpan<char> StripComment(string line)
+    {
+        int hash = line.IndexOf('#', StringComparison.Ordinal);
+        ReadOnlySpan<char> span = hash >= 0 ? line.AsSpan(0, hash) : line.AsSpan();
+        return span.Trim();
+    }
+
+    private static int IndexOfWhitespace(ReadOnlySpan<char> span)
+    {
+        for (int i = 0; i < span.Length; i++)
+        {
+            if (char.IsWhiteSpace(span[i]))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>Skips Wavefront MTL map options (<c>-bm</c>, <c>-s</c>, <c>-o</c>, etc.) and returns the trailing texture path.</summary>
+    private static string? ParseMtlTexturePath(ReadOnlySpan<char> rest)
+    {
+        rest = rest.TrimStart();
+        while (!rest.IsEmpty && rest[0] == '-')
+        {
+            int end = IndexOfWhitespace(rest);
+            if (end < 0)
+            {
+                return null;
+            }
+
+            ReadOnlySpan<char> flag = rest[..end];
+            rest = rest[end..].TrimStart();
+
+            if (flag.Equals("-o", StringComparison.OrdinalIgnoreCase)
+                || flag.Equals("-s", StringComparison.OrdinalIgnoreCase)
+                || flag.Equals("-t", StringComparison.OrdinalIgnoreCase))
+            {
+                for (int n = 0; n < 3 && !rest.IsEmpty; n++)
+                {
+                    int tokenEnd = IndexOfWhitespace(rest);
+                    ReadOnlySpan<char> token = tokenEnd < 0 ? rest : rest[..tokenEnd];
+                    if (!double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+                    {
+                        break;
+                    }
+
+                    rest = tokenEnd < 0 ? [] : rest[tokenEnd..].TrimStart();
+                }
+            }
+            else if (flag.Equals("-mm", StringComparison.OrdinalIgnoreCase))
+            {
+                rest = SkipTokens(rest, 2);
+            }
+            else
+            {
+                rest = SkipTokens(rest, 1);
+            }
+        }
+
+        return rest.IsEmpty ? null : rest.Trim().ToString();
+    }
+
+    private static ReadOnlySpan<char> SkipTokens(ReadOnlySpan<char> span, int count)
+    {
+        for (int i = 0; i < count && !span.IsEmpty; i++)
+        {
+            int end = IndexOfWhitespace(span);
+            span = end < 0 ? [] : span[end..].TrimStart();
+        }
+
+        return span;
     }
 }

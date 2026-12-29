@@ -14,7 +14,7 @@ Weft.Runtime --game Samples/Mods --watch
 | --- | --- |
 | **`.luau`** (`require`d modules & [behaviours](../scripting/behaviours.md#hot-reload)) | Re-executed and updated **in place** (see below). Unrequired modules are not loaded. |
 | **Definitions & schemas** (`Content/`, `Schema/`) | Reloaded; `defs.on_change` listeners are invoked. |
-| **Models & images** (`.glb`, `.gltf`, `.bin`, images, `.wimp`) | Re-imported automatically (if `imported/index.xml` exists) and loaded again, by whichever address the game uses for them (`res://packages/core/car.glb` or `mod://core/car.glb`). |
+| **Models & images** (`.glb`, `.gltf`, `.fbx`, `.obj`, `.bin`, `.mtl`, images, `.wimp`) | Re-imported automatically (if `imported/index.xml` exists) and loaded again, by whichever address the game uses for them (`res://packages/core/car.glb` or `mod://core/car.glb`). |
 | **Animation clips** (in model files) | Every character that plays a clip of the file, also from another model or in a graph, goes on with the new one. |
 | **Shaders (`.slang`, `.vshd`)** | Re-imported and recompiled off-thread; pipelines swap at a frame boundary. Broken shaders keep the old pipeline and display errors in the [dev overlay](devtools.md). |
 | **Prefabs (`.wprf`)** | Live instances update **in place**, preserving entity IDs and overrides ([Prefabs](../scenes/prefabs.md#when-the-prefab-changes)). Broken/cyclic files keep the previous version. |

@@ -47,7 +47,7 @@ public enum BrowserIcon
     /// <summary>A physics material.</summary>
     PhysicsMaterial,
 
-    /// <summary>A model source (glTF).</summary>
+    /// <summary>A model source (glTF, FBX, OBJ).</summary>
     Model,
 
     /// <summary>An image.</summary>
@@ -169,6 +169,11 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
             return BrowserIcon.Other;
         }
 
+        if (AssetFormats.IsModelSource(format))
+        {
+            return BrowserIcon.Model;
+        }
+
         foreach ((AssetFormat known, BrowserIcon icon) in s_icons)
         {
             if (known == format)
@@ -217,8 +222,6 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
         (AssetFormats.PhysicsMaterial, BrowserIcon.PhysicsMaterial),
         (AssetFormats.SoundEvent, BrowserIcon.SoundEvent),
         (AssetFormats.Effect, BrowserIcon.Effect),
-        (AssetFormats.Glb, BrowserIcon.Model),
-        (AssetFormats.Gltf, BrowserIcon.Model),
         (AssetFormats.Png, BrowserIcon.Texture),
         (AssetFormats.Jpg, BrowserIcon.Texture),
         (AssetFormats.Jpeg, BrowserIcon.Texture),

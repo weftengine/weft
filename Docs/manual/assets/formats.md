@@ -1,6 +1,6 @@
 # File formats
 
-Engine-specific formats start with `w` (`.wscn`, `.wmdl`, `.wpak`, ...), except visual shaders (`.vshd`). Standard formats (`.luau`, `.slang`, `.rml`, `.rcss`, `.glb`, `.gltf`, `.png`, `.jpg`, `.ktx2`, `.hdr`, `.ogg`, `.wav`, `.flac`, `.mp3`, `.ttf`, `.otf`, `.xsd`) keep their extensions.
+Engine-specific formats start with `w` (`.wscn`, `.wmdl`, `.wpak`, ...), except visual shaders (`.vshd`). Standard formats (`.luau`, `.slang`, `.rml`, `.rcss`, `.glb`, `.gltf`, `.fbx`, `.obj`, `.png`, `.jpg`, `.ktx2`, `.hdr`, `.ogg`, `.wav`, `.flac`, `.mp3`, `.ttf`, `.otf`, `.xsd`) keep their extensions.
 
 - **XML formats** are UTF-8 text authored by users or tools (with embedded `.xsd` schemas).
 - **Binary formats** are generated caches or packs, little-endian, starting with a 4-byte magic. See [Binary formats](../../engine/content/binary-formats.md) for byte layouts.

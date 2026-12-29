@@ -50,7 +50,7 @@ public sealed class AutoImporter(EditorProject project)
     {
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(importers);
-        string[] extensions = [AssetFormats.GltfBuffer.Extension, .. importers.SelectMany(i => i.Extensions)]; // nothing imports a buffer, and the .gltf that reads it is imported again
+        string[] extensions = [AssetFormats.GltfBuffer.Extension, AssetFormats.ObjMaterial.Extension, .. importers.SelectMany(i => i.Extensions)]; // nothing imports a buffer or material library, and the model that reads it is imported again
         var result = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (string path in paths)

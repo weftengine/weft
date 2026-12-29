@@ -36,7 +36,7 @@ vfs.WriteAllText("user://saves/slot1.xml", xml); // user:// only
 | Subsystem | Integration |
 | --- | --- |
 | **Scripts** | `LuauVmOptions { Files = new VfsScriptFiles(vfs) }` + `vm.AddRoot("res://")`: supports `require("./x")`, `.luaurc`, `init.luau`, and virtual paths in errors/`OwnerOfModule`. |
-| **Models** | `ContentOptions.ReadFile = vfs.ReadAllBytes` with `GltfLoader.Load("res://models/car.gltf", options)`; reads external `.bin` and images relative to the model. |
+| **Models** | `ContentOptions.ReadFile = vfs.ReadAllBytes` with `ModelLoader.Load("res://models/car.gltf", options)` (glTF, FBX and OBJ); reads external `.bin`, `.mtl` and images relative to the model. |
 | **Textures** | Pass `vfs.ReadAllBytes(path)` to `ImageDecoder`, `Ktx2Loader`, or `TextureLoader` (`.wtex` / KTX 2). `maxSize` / `ContentOptions.MaxTextureSize` (`0` = unlimited) downscale before mips via `ImageDecoder.Downscale` (linear-light area filter; [Asset import](../../manual/assets/import.md#model-settings)). A file is measured from its header before anything is allocated: an image over 16384 x 16384 pixels (`maxPixels`), or a KTX 2 file whose levels are not in it or are bigger than a 2D texture of that size, is a `ContentException`. |
 | **Shaders** | Not VFS-backed yet; Slang compiles from real files beside the executable. |
 
@@ -60,6 +60,12 @@ ModelData model = GltfLoader.Load("Models/Sponza/Sponza.gltf", new ContentOption
 - **`Lights`:** `KHR_lights_punctual` in world space (position, direction, color, intensity in lux/candela, range, cone angles).
 
 Missing normals become flat normals; missing tangents use MikkTSpace (below). `OptimizeMeshes` (default on) runs meshoptimizer vertex deduplication and cache/fetch reordering. Both work on skinned meshes and on meshes with morph targets too: a vertex keeps its joints, weights and deltas, and two that differ in them are not merged. `BuildClusters` adds [cluster LODs](../graphics/cluster-lod.md) to static meshes over 4,096 triangles. Strips/fans expand to lists; points/lines skip with a warning. `TEXCOORD_0`/`1` are read (missing/out-of-range falls back to `TEXCOORD_0`). Draco and `EXT_meshopt_compression` throw `ContentException`, and so does a model over `ContentOptions.MaxVertices` (16 Mi by default) or with an image over `MaxImagePixels`.
+
+### FBX and OBJ
+
+`ModelLoader.Load` picks by extension: glTF goes to `GltfLoader`, `.fbx` and `.obj` to `FbxConverter`, which reads them with [ufbx](../native/native-libraries.md#ufbx-weftnativeufbx) and writes a `.glb` in memory that `GltfLoader` then reads. Skins, clips, deferred textures, optimization and limits so have one implementation. ufbx never opens a file: the bytes and the `.mtl` libraries come through `ContentOptions.ReadFile`, and its two allocators are capped (256 bytes for each vertex of `MaxVertices`, 4 GB at most). ufbx converts axes and units in the geometry, moves geometric transforms and pivots into it, and compensates for the way FBX inherits scale; clips are baked to 30 keys a second and only what differs from the rest pose is written.
+
+The keys of imported FBX and OBJ files include the version of ufbx (`IAssetImporter.FingerprintFor`), so a new one imports those again and leaves glTF alone. What is read is listed in [Asset import](../../manual/assets/import.md#fbx-and-obj).
 
 ### Tangents
 

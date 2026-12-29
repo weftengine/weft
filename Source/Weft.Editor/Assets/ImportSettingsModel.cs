@@ -1012,7 +1012,8 @@ public sealed class ImportSettingsModel
             // The index does not read: what is known stays, and the status says the rest.
         }
 
-        Info = new ImportInfo(SizeOf(files, Path), importer?.Name, importer is null ? "" : $"{importer.Fingerprint} (importer version {AssetImporter.ImporterVersion})", uid, artifact, artifact is null ? -1 : SizeOf(files, artifact), subAssets, dependencies, key);
+        string infoSource = Path.StartsWith("res://", StringComparison.Ordinal) ? Path["res://".Length..] : Path;
+        Info = new ImportInfo(SizeOf(files, Path), importer?.Name, importer is null ? "" : $"{importer.FingerprintFor(infoSource)} (importer version {AssetImporter.ImporterVersion})", uid, artifact, artifact is null ? -1 : SizeOf(files, artifact), subAssets, dependencies, key);
     }
 
     /// <summary>

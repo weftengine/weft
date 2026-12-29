@@ -964,7 +964,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
 
         AddText($"weft-import-{ImporterVersion}");
         AddText(importer.Name);
-        AddText(importer.Fingerprint);
+        AddText(importer.FingerprintFor(source));
         AddText(ImportSettings.KeyText(settingsText)); // without the uid: minting one must not import the asset again
         if (importer.UsesMaxSize(source) && !ImportSettings.SaysMaxSize(settingsText) && GameMaxSize() is > 0 and int gameMax)
         {
@@ -1234,7 +1234,7 @@ public sealed class ContentLoader(VirtualFileSystem files)
         }
 
         options ??= new ContentOptions();
-        return GltfLoader.Load(canonical, new ContentOptions
+        return ModelLoader.Load(canonical, new ContentOptions
         {
             TextureCaps = options.TextureCaps,
             GenerateMips = options.GenerateMips,

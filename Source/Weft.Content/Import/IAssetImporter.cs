@@ -14,6 +14,7 @@ using Weft.Content.Textures;
 using Weft.Core.Assets;
 using Weft.Core.Graphics;
 using Weft.Core.Logging;
+using UfbxApi = Weft.Native.Ufbx.Ufbx;
 
 namespace Weft.Content.Import;
 
@@ -56,6 +57,9 @@ public interface IAssetImporter
 
     /// <summary>Everything that changes what it writes and is not in the asset or its <c>.wimp</c>: its own version, the version and the options of the tools it calls.</summary>
     string Fingerprint { get; }
+
+    /// <summary>The fingerprint for <paramref name="source"/> (defaults to <see cref="Fingerprint"/>): an importer that converts some extensions through another tool adds that tool's version only for those files, so the rest keep their keys.</summary>
+    string FingerprintFor(string source) => Fingerprint;
 
     /// <summary>
     /// Whether the importer takes this file of one of its extensions. An importer for an extension that holds other things too (a node graph that is a material's shader, among the animation graphs) says no to
@@ -249,7 +253,7 @@ public sealed class ImportContext
 }
 
 /// <summary>
-/// glTF models into <see cref="WmdlFile"/>s (<c>imported/&lt;source&gt;.wmdl</c>), each of their textures into a <see cref="WtexFile"/> sub-asset (<c>imported/&lt;source&gt;/&lt;n&gt;.wtex</c>, the portable form: GPU-compressed unless the
+/// Model sources (glTF, FBX, OBJ) into <see cref="WmdlFile"/>s (<c>imported/&lt;source&gt;.wmdl</c>), each of their textures into a <see cref="WtexFile"/> sub-asset (<c>imported/&lt;source&gt;/&lt;n&gt;.wtex</c>, the portable form: GPU-compressed unless the
 /// settings say otherwise), and each of their materials into a <see cref="Weft.Content.Materials.MaterialAsset"/> sub-asset (<c>imported/&lt;source&gt;/m&lt;n&gt;.wmat</c>). A texture is written once however many materials use it, with the UID the sidecar keeps for it. The sidecar's <c>&lt;MaterialRemap/&gt;</c>, <c>&lt;Socket/&gt;</c> and <c>&lt;Clip/&gt;</c> elements go into the model file, and so does the collision shape its <c>&lt;Collision/&gt;</c> asks for (<see cref="ModelCollision"/>) and the ragdoll its <c>&lt;Ragdoll/&gt;</c> asks for (<see cref="ModelRagdoll"/>).
 /// </summary>
 /// <param name="parallelism">How many textures are imported at once and how much memory they may hold together; null for <see cref="ImportParallelism.Default"/>. The files are the same bytes whatever it is.</param>
@@ -264,6 +268,11 @@ public sealed class ModelImporter(ImportParallelism? parallelism = null) : IAsse
     public bool UsesMaxSize(string source) => true;
 
     public string Fingerprint => "7; wmdl " + WmdlFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; wtex " + WtexFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; " + BasisEncoder.Settings;
+
+    public string FingerprintFor(string source) =>
+        AssetFormats.Fbx.Matches(source) || AssetFormats.Obj.Matches(source)
+            ? Fingerprint + "; ufbx " + UfbxApi.SourceVersion.ToString(CultureInfo.InvariantCulture)
+            : Fingerprint;
 
     /// <summary>
     /// The names a model's materials and textures have as sub-assets: <c>material/&lt;name&gt;</c> (<c>material/&lt;index&gt;</c> for one with no name) and <c>texture/&lt;name&gt;</c>. Names are what a UID is kept by, so they
@@ -342,7 +351,7 @@ public sealed class ModelImporter(ImportParallelism? parallelism = null) : IAsse
 
     public ImportResult? Import(ImportContext context)
     {
-        ModelData model = GltfLoader.Load(context.SourcePath, new ContentOptions
+        ModelData model = ModelLoader.Load(context.SourcePath, new ContentOptions
         {
             TextureCaps = TextureCaps.None,
             OptimizeMeshes = context.Settings.Optimize,
