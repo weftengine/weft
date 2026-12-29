@@ -16,10 +16,12 @@ using Weft.Ecs;
 using Weft.Editor.Assets;
 using Weft.Editor.Editing;
 using Weft.Editor.Exporting;
+using Weft.Editor.Graphs;
 using Weft.Editor.Icons;
 using Weft.Editor.Input;
 using Weft.Editor.Panels;
 using Weft.Editor.Preview;
+using Weft.Editor.Recovery;
 using Weft.Editor.Search;
 using Weft.Editor.Thumbnails;
 using Weft.Editor.Windows;
@@ -236,6 +238,9 @@ public static unsafe partial class EditorApp
 
         private bool _quit;
 
+        /// <summary>The copies of the open project's unsaved work, and what an editor that did not close left of it.</summary>
+        private Autosave? _autosave;
+
         /// <summary>The game folder the user chose and the editor will switch to at the start of the next frame (a switch in the middle of a frame would draw half of it for each project).</summary>
         private string? _switchTo;
 
@@ -371,6 +376,10 @@ public static unsafe partial class EditorApp
 
         private void OnClosing(EditorProject project)
         {
+            // The copies of unsaved work stay: this also runs when the editor fails. A close that was asked for has removed them by now (see Release and SwitchProject).
+            _autosave?.Dispose();
+            _autosave = null;
+
             // The GPU may still be reading what the last frames drew from this project: wait before its models and renderer go.
             if (_export is { } export)
             {
@@ -475,6 +484,7 @@ public static unsafe partial class EditorApp
             _window.Title = WindowTitle(folder);
             CrashHandler.SetContext("Edited game", folder);
             Log.Info("Editor", $"Opened the project {folder}");
+            _autosave = new Autosave(project, Path.Combine(EditorFolder, "recovery"), TimeProvider.System, () => _prefs.AutosaveMinutes);
             project.ImportOutdated();
         }
 
@@ -554,12 +564,18 @@ public static unsafe partial class EditorApp
         public void Release()
         {
             PlatformHost.FilesDropped -= _drops.Handle;
+            _autosave?.End();
             _projects.Close();
             _prefs.Flush();
         }
 
         private void SwitchProject(string folder)
         {
+            if (Directory.Exists(folder))
+            {
+                _autosave?.End();   // the question about unsaved changes was answered: what was not saved was dropped on purpose
+            }
+
             if (!_projects.TryOpen(folder, null, out string? error)) // --user belongs to the folder of the command line only
             {
                 _window.Title = WindowTitle(_projects.Current?.GameFolder);
@@ -636,6 +652,7 @@ public static unsafe partial class EditorApp
                     project.EffectPreview.LiveCount ??= _particlesAlive ??= id => ctx.Viewport?.Renderer.ParticlesAliveOf(id) ?? -1;
                     project.Update(delta); // a script that stops in the debugger inside this call has the interface drawn by HeldFrame
                     _drops.Update(); // reports an import that has ended and places the models of a drop on the viewport
+                    _autosave?.Update();
                 }
 
                 RunFrame(project, delta, now, held: false);
@@ -1603,6 +1620,12 @@ public static unsafe partial class EditorApp
                 Gui.OpenPopup("Open project");
             }
 
+            // It waits for a message that is being read and for any other dialog, and comes back if one of them took its place.
+            if (project is not null && _autosave is { Offers.Count: > 0 } && Message is null && !Gui.AnyPopupOpen())
+            {
+                Gui.OpenPopup(RecoveryTitle);
+            }
+
             if (_leave.TakeOpen())
             {
                 Gui.OpenPopup("Unsaved changes");
@@ -1700,6 +1723,11 @@ public static unsafe partial class EditorApp
                 }
 
                 Gui.EndPopup();
+            }
+
+            if (project is not null && _autosave is { Offers.Count: > 0 } autosave && Gui.Modal(RecoveryTitle, autosave.NotNow))
+            {
+                DrawRecovery(project, autosave);
             }
 
             if (Gui.Modal("Unsaved changes", _leave.Cancel))
@@ -1836,6 +1864,59 @@ public static unsafe partial class EditorApp
             }
 
             return Gui.InputText(field, ref path, ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll);
+        }
+
+        private const string RecoveryTitle = "The editor closed before this was saved";
+
+        /// <summary>The copies of unsaved work that were found when the project opened (see <see cref="Autosave"/>).</summary>
+        private void DrawRecovery(EditorProject project, Autosave autosave)
+        {
+            foreach (RecoveryOffer offer in autosave.Offers)
+            {
+                string newer = offer.FileIsNewer ? "   (the file on disk is newer)" : "";
+                Ui.Text($"  {offer.Name}, {offer.Time.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}{newer}");
+            }
+
+            if (Gui.Button("Recover"))
+            {
+                Gui.ClosePopup();
+                IReadOnlyList<string> problems = autosave.Recover(path => OpenRecoveredGraph(project, path));
+                if (problems.Count > 0)
+                {
+                    Say("Not everything was recovered. What was not is kept, and offered again the next time:\n" + string.Join('\n', problems));
+                }
+            }
+
+            Gui.Tooltip("Opens what was kept, not saved: the game's files change only when you save.");
+            Gui.SameLine();
+            if (Gui.Button("Discard"))
+            {
+                Gui.ClosePopup();
+                autosave.Discard();
+            }
+
+            Gui.Tooltip("The copies are deleted.");
+            Gui.SameLine();
+            if (Gui.Button("Not now"))
+            {
+                Gui.ClosePopup();
+                autosave.NotNow();
+            }
+
+            Gui.EndPopup();
+        }
+
+        // The graph editor of the file's kind, open on it; null when it holds another graph's unsaved changes (or this one's).
+        private GraphEditorModel? OpenRecoveredGraph(EditorProject project, string path)
+        {
+            GraphPanelBase panel = AssetFormats.AnimationGraph.Matches(path) ? _animationGraph : _materialGraph;
+            if (panel.Model is { Dirty: true })
+            {
+                return null;
+            }
+
+            panel.OpenGraph(project, path);
+            return panel.Model;
         }
 
         /// <summary>What is not saved, before what the user asked for closes it (see <see cref="LeaveGate"/>).</summary>

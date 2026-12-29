@@ -54,6 +54,18 @@ public sealed class PreferencesTests : IDisposable
     }
 
     [Fact]
+    public void TheIntervalOfTheCopiesOfUnsavedWorkIsTwoMinutesAndAtMostSixty()
+    {
+        EditorPreferences first = Open();
+        Assert.Equal(2, first.AutosaveMinutes);
+        first.AutosaveMinutes = 100;
+        first.Flush();
+        Assert.Equal(60, Open().AutosaveMinutes);
+        first.AutosaveMinutes = -1;
+        Assert.Equal(0, first.AutosaveMinutes);
+    }
+
+    [Fact]
     public void ValuesSurviveAReopen()
     {
         EditorPreferences first = Open();

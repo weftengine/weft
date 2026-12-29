@@ -254,6 +254,9 @@ public sealed class EditorProject : IDisposable
     /// <summary>The top open prefab stage, or null when editing the scene.</summary>
     public PrefabStageEntry? ActiveStage => _stages.Count > 0 ? _stages[^1] : null;
 
+    /// <summary>The undo history of the scene, also while a prefab is open (<see cref="History"/> is the prefab's then).</summary>
+    internal EditHistory SceneHistory => _sceneHistory;
+
     /// <summary>True when a prefab is open for isolated editing.</summary>
     public bool InPrefabMode => _stages.Count > 0;
 
@@ -372,6 +375,9 @@ public sealed class EditorProject : IDisposable
 
     /// <summary>The last problem Play had (a script that failed): shown by the editor, cleared by the next Play.</summary>
     public string? PlayError { get; private set; }
+
+    /// <summary>Raised when Play is about to start the game, before anything of what is edited is touched.</summary>
+    public event Action? BeforePlay;
 
     /// <summary>Raised before the session is replaced, while it still exists: whatever was made from it (renderers, the models on the GPU) lets go first.</summary>
     public event Action? SessionReplacing;
@@ -511,7 +517,15 @@ public sealed class EditorProject : IDisposable
     /// Opens <paramref name="path"/> in a <see cref="PrefabStage"/> on top of the stage stack (or pops back to it if it is already open lower on the stack). Refuses while playing, or when returning to an outer
     /// open prefab while an inner stage still has unsaved changes.
     /// </summary>
-    public bool TryOpenPrefab(string path, out string? error)
+    public bool TryOpenPrefab(string path, out string? error) => TryOpenPrefab(path, null, out error);
+
+    /// <summary>
+    /// Opens the prefab at <paramref name="path"/> with the content of <paramref name="copy"/>, a copy of unsaved work: a stage that is not saved, over a file that stays as it is. False with a reason when the copy
+    /// does not load or the prefab is open already.
+    /// </summary>
+    internal bool TryRestorePrefab(string path, string copy, out string? error) => TryOpenPrefab(path, copy, out error);
+
+    private bool TryOpenPrefab(string path, string? copy, out string? error)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         if (IsPlaying)
@@ -525,6 +539,12 @@ public sealed class EditorProject : IDisposable
         {
             if (string.Equals(_stages[i].Path, resolved, StringComparison.Ordinal))
             {
+                if (copy is not null)
+                {
+                    error = "That prefab is open already.";
+                    return false;
+                }
+
                 if (i == _stages.Count - 1)
                 {
                     error = null;
@@ -548,8 +568,14 @@ public sealed class EditorProject : IDisposable
 
         try
         {
-            PrefabStage stage = PrefabStage.Open(Session, resolved);
+            PrefabStage stage = copy is null ? PrefabStage.Open(Session, resolved) : PrefabStage.Open(Session, resolved, copy);
             var entry = new PrefabStageEntry(stage);
+            if (copy is not null)
+            {
+                entry.History.Clear();
+                entry.History.MarkUnsaved();
+            }
+
             entry.Selected.Set(stage.Root);
             stage.World.PrefabsChanged += update =>
             {
@@ -746,6 +772,45 @@ public sealed class EditorProject : IDisposable
         _sceneHistory.MarkSaved();
         DiscardTerrainEdits();
         Log.Info("Editor", $"Opened {path}");
+    }
+
+    /// <summary>
+    /// Opens a scene from <paramref name="copy"/>, a copy of unsaved work, as the scene of the file <paramref name="path"/> (null: one that never had a file). It is not saved, and no file is written. False with a
+    /// reason, and the world as it was, when the copy does not load or something open would be lost.
+    /// </summary>
+    internal bool TryRestoreScene(string? path, string copy, out string? error)
+    {
+        error = SceneProblem ?? (SceneDirty || HasUnsavedPrefabs ? "Other unsaved changes are open." : null);
+        if (error is not null)
+        {
+            return false;
+        }
+
+        EndGameForScene();
+        ExitPrefabMode();
+        WorldSnapshot before = SceneWorld.Snapshot();
+        foreach (Entity root in SceneWorld.Roots())
+        {
+            SceneWorld.Destroy(root);
+        }
+
+        try
+        {
+            SceneWorld.LoadScene(copy);
+        }
+        catch (Exception e) when (IsFileProblem(e) || e is InvalidOperationException or ArgumentException)
+        {
+            SceneWorld.Restore(before);
+            error = e.Message;
+            return false;
+        }
+
+        ScenePath = path;
+        _sceneSelected.Clear();
+        _sceneHistory.Clear();
+        _sceneHistory.MarkUnsaved();
+        DiscardTerrainEdits();
+        return true;
     }
 
     // The unsaved ground of the scene that was closed is thrown away (as its other unsaved changes are): the library reads the files again when a terrain is next used.
@@ -1192,6 +1257,7 @@ public sealed class EditorProject : IDisposable
             return false;
         }
 
+        BeforePlay?.Invoke();
         ExitPrefabMode();
 
         // The play world is made from the scene file, so its entities have other ids than the edited ones (a script or the engine can make entities before the scene loads): the selection follows its

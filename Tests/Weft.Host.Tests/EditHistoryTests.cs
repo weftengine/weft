@@ -73,6 +73,18 @@ public sealed class EditHistoryTests : IDisposable
     }
 
     [Fact]
+    public void AStateMarkedUnsavedIsInNoFileUntilItIsSaved()
+    {
+        _history.MarkUnsaved();
+        Assert.False(_history.IsAtSavePoint);
+        _history.Execute(new RenameCommand(new WorldRef(() => _world), Make("a"), "b"));
+        Assert.True(_history.Undo());
+        Assert.False(_history.IsAtSavePoint);
+        _history.MarkSaved();
+        Assert.True(_history.IsAtSavePoint);
+    }
+
+    [Fact]
     public void AStepThatFailsStaysInTheHistory()
     {
         var command = new Stubborn();

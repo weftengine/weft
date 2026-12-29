@@ -104,6 +104,16 @@ public sealed class EditHistory
         _sealed = true;
     }
 
+    /// <summary>
+    /// The state the world is in now is in no file: <see cref="IsAtSavePoint"/> is false until the next <see cref="MarkSaved"/>, whatever is undone or redone. For a document that was brought back from a copy of
+    /// unsaved work.
+    /// </summary>
+    public void MarkUnsaved()
+    {
+        _savedRevision = -1;
+        _sealed = true;
+    }
+
     /// <summary>Takes the last step back; false when there is none. When the command throws, the step stays, and can be tried again.</summary>
     public bool Undo()
     {

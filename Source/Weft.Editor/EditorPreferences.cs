@@ -118,6 +118,9 @@ public sealed class EditorPreferences
     /// <summary>The accent colour of the theme, as <c>#RRGGBB</c>; text the editor cannot read as a colour is the default accent.</summary>
     public const string AccentKey = "editor.accent";
 
+    /// <summary>Every how many minutes a copy of unsaved work is kept (see <see cref="Recovery.Autosave"/>); 0 is never.</summary>
+    public const string AutosaveKey = "editor.autosave.minutes";
+
     /// <summary>The TCP port the Luau debugger of a game that plays in the editor listens on.</summary>
     public const string DebugPortKey = "editor.debug.port";
 
@@ -279,6 +282,7 @@ public sealed class EditorPreferences
         _store.Define(SettingDef.OfChoice(NavigationKey, "selected", NavigationModes, help: "Which navigation meshes the viewport draws: none, those of the selected volumes or all."));
         _store.Define(SettingDef.OfChoice(EffectsKey, "selected", EffectModes, help: "Which particle effects play in the viewport while editing: none, those of the selected entities or all."));
         _store.Define(SettingDef.OfBool(GameCameraKey, true));
+        _store.Define(SettingDef.OfNumber(AutosaveKey, 2, min: 0, max: 60, help: "Every how many minutes a copy of unsaved work is kept; 0 is never."));
         _store.Define(SettingDef.OfNumber(DebugPortKey, 4711, min: 1, max: 65535, help: "The port the Luau debugger listens on while a game plays (Debug > Luau debugger)."));
         _store.Define(SettingDef.OfBool(DebugWaitKey, false, help: "Play waits for a debugger to attach before the game's scripts start."));
         _store.Define(SettingDef.OfBool(GraphMinimapKey, false, help: "Draws a minimap in the node graph editors."));
@@ -303,6 +307,13 @@ public sealed class EditorPreferences
     {
         get => _store.GetNumber(CameraSpeedKey);
         set => _store.Set(CameraSpeedKey, Value.Float(value));
+    }
+
+    /// <summary>Every how many minutes a copy of unsaved work is kept, 0 to 60; 0 is never.</summary>
+    public double AutosaveMinutes
+    {
+        get => _store.GetNumber(AutosaveKey);
+        set => _store.Set(AutosaveKey, Value.Float(Math.Clamp(value, 0, 60)));
     }
 
     /// <summary>The port of the Luau debugger (1 to 65535).</summary>
@@ -567,7 +578,7 @@ public sealed class EditorPreferences
     public static string SceneKey(string gameFolder) => ProjectKey(gameFolder) + AssetFormats.Scene.Extension;
 
     /// <summary>What every key of a project starts with: <c>project.&lt;first 16 hex digits of the SHA-256 of its full path&gt;</c>.</summary>
-    private static string ProjectKey(string gameFolder)
+    internal static string ProjectKey(string gameFolder)
     {
         string full = Normalize(gameFolder);
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(OperatingSystem.IsLinux() ? full : full.ToLowerInvariant()));

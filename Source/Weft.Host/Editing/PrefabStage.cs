@@ -64,7 +64,32 @@ public sealed class PrefabStage : IDisposable
     /// <exception cref="Weft.Content.ContentException">The path is a <c>uid://</c> that no file has.</exception>
     /// <exception cref="FormatException">The text is not a reference, the file is not a prefab, its root is an instance of another prefab, or it would make more than <see cref="World.MaxLoadEntities"/> entities.</exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
-    public static PrefabStage Open(ScriptSession session, string path)
+    public static PrefabStage Open(ScriptSession session, string path) => Make(session, path, null);
+
+    /// <summary>
+    /// <see cref="Open(ScriptSession, string)"/> with the entities of <paramref name="contents"/> (a copy that <see cref="ContentsText"/> made of them) instead of the file's. The file is as it was: <see cref="Save"/>
+    /// writes them to it.
+    /// </summary>
+    /// <param name="session">The session whose files the stage uses.</param>
+    /// <param name="path">The prefab's path, as for <see cref="Open(ScriptSession, string)"/>.</param>
+    /// <param name="contents">The text of a prefab document.</param>
+    /// <exception cref="FormatException">The text is not a prefab that can be edited.</exception>
+    public static PrefabStage Open(ScriptSession session, string path, string contents)
+    {
+        ArgumentNullException.ThrowIfNull(contents);
+        return Make(session, path, contents);
+    }
+
+    /// <summary>What <see cref="Save"/> would write now, as text, without writing it.</summary>
+    /// <exception cref="InvalidOperationException">What would be written is not a prefab that loads.</exception>
+    /// <exception cref="ObjectDisposedException">The stage is disposed.</exception>
+    public string ContentsText()
+    {
+        ObjectDisposedException.ThrowIf(World.IsDestroyed, this);
+        return World.PrefabContentsText(Prefab, Root);
+    }
+
+    private static PrefabStage Make(ScriptSession session, string path, string? contents)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -73,7 +98,7 @@ public sealed class PrefabStage : IDisposable
         {
             PrefabLibrary library = world.Prefabs;
             uint prefab = library.Load(path);
-            Entity root = world.LoadPrefabContents(prefab);
+            Entity root = contents is null ? world.LoadPrefabContents(prefab) : world.LoadPrefabContents(prefab, contents);
             return new PrefabStage(session, world, prefab, library.PathOf(prefab) ?? path, root);
         }
         catch

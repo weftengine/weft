@@ -404,6 +404,8 @@ public sealed unsafe partial class SettingsWindow
         Number(s_interface, look, "Size of the interface", "The size of the texts, the icons and the room between them.", () => (float)_preferences.UiScale, v => _preferences.UiScale = v, 1f, 0.01f, 0.5f, 3f, "%.2f x");
         Toggle(s_interface, "Graph editors", "Map of the graph", "Draws a small map of the whole graph in the corner of the graph editors.", () => _preferences.GraphMinimap, v => _preferences.GraphMinimap = v, false);
 
+        Number(s_interface, "Unsaved work", "Keep a copy every", "The copy is offered back when the editor did not close as it should. 0 is never.", () => (float)_preferences.AutosaveMinutes, v => _preferences.AutosaveMinutes = MathF.Round(v), 2f, 0.1f, 0f, 60f, "%.0f min");
+
         Number(s_viewport, "Camera", "Fly speed", "How fast WASD flies while the right mouse button is held. Shift is three times as fast.", () => (float)_preferences.CameraSpeed, v => _preferences.CameraSpeed = v, 6f, 0.1f, GizmoSettings.MinCameraSpeed, GizmoSettings.MaxCameraSpeed, "%.1f m/s");
         const string tools = "Move, rotate and scale";
         Toggle(s_viewport, tools, "World axes", "The tools go along the axes of the world, not those of what is selected.", () => _gizmo.World, v => _gizmo.World = v, first.World);

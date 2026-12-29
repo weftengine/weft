@@ -385,10 +385,43 @@ public sealed unsafe partial class World
     /// <exception cref="ContentException">The prefab was named by a <c>uid://</c> that no file has.</exception>
     /// <exception cref="FileNotFoundException">There is no such file.</exception>
     /// <exception cref="FormatException">The file is not a prefab, its root is itself an instance of another prefab (it holds no entities of its own to edit), or it would make more than <see cref="MaxLoadEntities"/> entities. Nothing is made.</exception>
-    public Entity LoadPrefabContents(uint prefab)
+    public Entity LoadPrefabContents(uint prefab) => LoadPrefabContents(prefab, Prefabs.Require(prefab));
+
+    /// <summary>
+    /// <see cref="LoadPrefabContents(uint)"/> of what <paramref name="text"/> says instead of the file: the entities of a copy that <see cref="PrefabContentsText"/> made of them, to go on editing where it was
+    /// taken. Nothing is written; <see cref="SavePrefabContents"/> writes them to the prefab's file.
+    /// </summary>
+    /// <param name="prefab">The prefab the copy is of, a handle of <see cref="Prefabs"/>.</param>
+    /// <param name="text">The text of a prefab document.</param>
+    /// <returns>The root entity.</returns>
+    /// <exception cref="ContentException">The text is not XML.</exception>
+    /// <exception cref="FormatException">The text is not a prefab that can be edited (see <see cref="LoadPrefabContents(uint)"/>). Nothing is made.</exception>
+    public Entity LoadPrefabContents(uint prefab, string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        string origin = Prefabs.PathOf(prefab) ?? $"prefab {prefab}";
+        XmlNode document = XmlNode.Parse(text, origin);
+        PrefabDocument.Check(document, origin, warnNextId: false);
+        return LoadPrefabContents(prefab, document);
+    }
+
+    /// <summary>
+    /// What <see cref="SavePrefabContents"/> would write of these entities, as text, without writing it or changing anything: for a copy of work that is not saved.
+    /// </summary>
+    /// <param name="prefab">The prefab the entities were loaded from.</param>
+    /// <param name="root">The root entity <see cref="LoadPrefabContents(uint)"/> returned, with what is below it now.</param>
+    /// <exception cref="InvalidOperationException">What would be written is not a prefab that loads, or the world has no files or the prefab no file.</exception>
+    public string PrefabContentsText(uint prefab, Entity root)
+    {
+        VirtualFileSystem files = Files ?? throw new InvalidOperationException("this world has no files to read a prefab from");
+        PrefabLibrary library = Prefabs;
+        string path = library.PathOf(prefab) ?? throw new InvalidOperationException($"the prefab {prefab} is not a file this world can find");
+        return BuildPrefabFile(files, library, path, prefab, root).Document.ToXml();
+    }
+
+    private Entity LoadPrefabContents(uint prefab, XmlNode document)
     {
         PrefabLibrary library = Prefabs;
-        XmlNode document = library.Require(prefab);
         string origin = library.PathOf(prefab) ?? library.RefOf(prefab)?.ToString() ?? $"prefab {prefab}";
 
         // The file read as a scene whose entities have the file's ids: planned before anything is made, so that a file that is too big, or whose root is an instance of another prefab, makes nothing.
@@ -421,13 +454,13 @@ public sealed unsafe partial class World
     }
 
     /// <summary>
-    /// Writes the entities made by <see cref="LoadPrefabContents"/> (and what was done to them) back to the prefab's file, with the ids the file's entities have kept (new entities take <c>nextId</c> and
+    /// Writes the entities made by <see cref="LoadPrefabContents(uint)"/> (and what was done to them) back to the prefab's file, with the ids the file's entities have kept (new entities take <c>nextId</c> and
     /// are members of the file from then on), by the write <see cref="ApplyOverrides"/> uses: the file is checked first and read back after, and the instances of the prefab (and of the prefabs that
     /// nest it) follow it in every world that shares the library once their <see cref="ApplyPrefabUpdates"/> runs. A file that the entities say nothing new about is not written at all (a hand-written
     /// layout, with its comments, stays). When this throws nothing was announced to any world, and the file is as it was (see the <see cref="IOException"/> for the one case where it cannot be).
     /// </summary>
     /// <param name="prefab">The prefab the entities were loaded from.</param>
-    /// <param name="root">The root entity <see cref="LoadPrefabContents"/> returned, with what is below it now.</param>
+    /// <param name="root">The root entity <see cref="LoadPrefabContents(uint)"/> returned, with what is below it now.</param>
     /// <exception cref="InvalidOperationException">An update of this world is running; the file is not what the library read (it changed on the disk: <see cref="PrefabLibrary.Reload(string, int)"/> it); what would be written holds the prefab itself, directly or through another, or is not a prefab that loads; the file could not be read back (it was put back); the world has no files or the prefab no file.</exception>
     /// <exception cref="UnauthorizedAccessException">The file is not in a source that can be written, or is read-only (<see cref="CanWritePrefab"/>).</exception>
     /// <exception cref="IOException">A file that was written could not be put back after a failure: the message says so.</exception>

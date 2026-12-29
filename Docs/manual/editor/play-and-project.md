@@ -10,6 +10,20 @@ Press **Play** (**F5**) to run the scene in the Viewport using the scene's main 
 
 The arrow beside Play starts the game as a server with up to three clients, each in a window of its own, with the lag and loss you choose: see [Play in the editor with clients](../network/replication.md#play-in-the-editor-with-clients).
 
+## Unsaved work
+
+While something is not saved, the editor keeps a copy of it every 2 minutes, and always before Play starts. Change the interval, or turn the copies off with `0`, in **Edit > Settings**, page **Interface**, **Keep a copy every**. The preferences file has it as `editor.autosave.minutes` (`0` to `60`).
+
+The copies are in the editor's own folder, never in the game's, and do not count as saving. They cover the scene, the prefabs open with changes and the graphs open with changes. Terrain sculpting and painting, and the project settings, are not covered: save those yourself. A copy is removed when its document is saved or closed with **Do not save**, and for the scene and prefabs also when you undo back to what was saved. Quitting the editor or opening another project leaves no copies of what you were asked about.
+
+When the editor or the computer stops without the project being closed, opening it again lists what was kept, with the time of each copy and a note when the file on disk is newer:
+
+- **Recover** opens the copies as unsaved changes. The files of the game change only when you save.
+- **Discard** deletes them.
+- **Not now** asks again the next time.
+
+A copy that cannot be opened is reported and kept. So is a second copy of a document, from another run: it is offered the next time.
+
 ## Panels at the bottom
 
 - **Console**: the messages of the engine and the game. The buttons with a count show or hide the errors, the warnings and the rest; the message that is selected is written in full under the list. While the game plays, the line at the bottom runs Luau in it.

@@ -121,6 +121,47 @@ public sealed partial class GraphEditorModel
         }
     }
 
+    /// <summary>
+    /// Takes the graph <paramref name="text"/> says, a copy of unsaved work, as the graph that is open: not saved, and the file left as it is. Undo goes back to what the file held. A file that is gone or does not
+    /// load is no obstacle.
+    /// </summary>
+    /// <returns>False when the graph is read-only or the text is not a graph (<paramref name="problem"/> says why); nothing changed then.</returns>
+    public bool Restore(string text, out string? problem)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (ReadOnly)
+        {
+            problem = "This graph is read-only.";
+            return false;
+        }
+
+        GraphDocument copy;
+        try
+        {
+            copy = BlendInputs.Open(GraphDocument.Parse(text, Path, GraphDocument.FormatOf(Path)));
+        }
+        catch (ContentException e)
+        {
+            problem = e.Message;
+            return false;
+        }
+
+        _gesture = null;
+        if (LoadProblem is null)
+        {
+            _undo.Push(new Step(Root, null));
+        }
+
+        _redo.Clear();
+        LoadProblem = null;
+        Show(copy, []);
+        _nextId = Document.Nodes.Count + 1;
+        Dirty = true;
+        Compile();
+        problem = null;
+        return true;
+    }
+
     /// <summary>The file was moved to <paramref name="path"/>: the graph is saved there from now on.</summary>
     public void FollowMove(string path) => Path = VfsPath.Normalize(path);
 
