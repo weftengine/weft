@@ -86,6 +86,26 @@ static const uint DEBUG_SINGLE_SCATTERING = 2;     // FrameData::counts.y: the d
 static const uint DEBUG_SHADOW_CASCADES = 3;       // FrameData::counts.y: tint lit surfaces by the active directional shadow cascade (DebugView)
 static const uint DEBUG_AMBIENT_OCCLUSION = 4;     // FrameData::counts.y: display screen-space GTAO (DebugView)
 static const uint DEBUG_CLUSTERS = 5;              // FrameData::counts.y: a colour for each draw, so each cluster of a mesh drawn by clusters (DebugView)
+// The views that light a surface in place of the scene's own (DebugView): the picture is made as always.
+static const uint DEBUG_LIGHTING = 6;              // every surface a plain grey, without its normal map
+static const uint DEBUG_DETAIL_LIGHTING = 7;       // every surface a plain grey, with its normal map
+static const uint DEBUG_REFLECTIONS = 8;           // every surface a mirror
+// The views from here on show data, not light (DebugViews.IsData): what they write is what the display gets (tonemap.slang passes it on), without fog, sky or particles, and the exposure does not measure it (alpha 0).
+static const uint DEBUG_DATA = 16;
+static const uint DEBUG_UNLIT = 16;
+static const uint DEBUG_NORMALS = 17;
+static const uint DEBUG_ROUGHNESS = 18;
+static const uint DEBUG_METALLIC = 19;
+static const uint DEBUG_MATERIAL_OCCLUSION = 20;
+static const uint DEBUG_EMISSIVE = 21;
+static const uint DEBUG_DEPTH = 22;
+static const uint DEBUG_LOD_LEVELS = 23;
+static const uint DEBUG_TEXTURE_DENSITY = 24;
+static const uint DEBUG_MIP_LEVELS = 25;
+static const uint DEBUG_OVERDRAW = 26;             // view_modes.slang draws it: a count of surfaces, which the tone mapper's pass colours
+static const uint DEBUG_WIREFRAME = 27;            // view_modes.slang draws it
+static const float3 OVERDRAW_STEP = float3(0.10, 0.04, 0.015);     // DEBUG_OVERDRAW: what each surface adds to a pixel: dark red for one, orange for ten, white for many
+static const uint DEBUG_SHADED_WIREFRAME = 9;      // the lit picture; view_modes.slang draws the edges over it
 
 static const uint FLAG_ALPHA_MASK = 1;
 static const uint FLAG_ALPHA_BLEND = 2;
@@ -426,4 +446,24 @@ float sliceDepth(FrameData* frame, uint k)
 float sceneExposure(FrameData* frame)
 {
     return frame->exposure.z > 0.5 ? frame->exposureState[0].x * frame->exposure.y : frame->exposure.x;
+}
+
+// A colour of its own for each draw (the debug view of the clusters): a hash of the instance and the draw's first index (a direct draw's number, 0).
+float3 drawColor(uint instance, uint draw)
+{
+    uint h = (instance * 0x9E3779B1u) ^ (draw * 0x85EBCA77u);
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12;
+    return float3(float(h & 255u), float((h >> 8) & 255u), float((h >> 16) & 255u)) / 255.0 * 0.75 + 0.25;
+}
+
+// The colour of the edges drawn over the shaded picture (DEBUG_SHADED_WIREFRAME).
+static const float4 WIRE_OVER_SHADING = float4(0.0, 0.0, 0.0, 0.6);
+
+// A clip position a little nearer to the camera, so that the edges of a surface lie in front of it (the nearest depth is the greatest).
+float4 wirePosition(float4 clip)
+{
+    clip.z *= 1.0015;
+    return clip;
 }

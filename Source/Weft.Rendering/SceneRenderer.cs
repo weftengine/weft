@@ -235,7 +235,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             PixelFormat[] color = [PixelFormat.R16G16B16A16Sfloat];
             Pipeline Make(string entry, string name, bool depthTest) => scope.Add(device.CreateGraphicsPipeline(
                 new GraphicsPipelineDescription(debug.Code(entry), fragment, color, PixelFormat.D32Sfloat, CullMode: CullMode.None, DepthTest: depthTest, Blend: BlendMode.Alpha), name));
-            return new DebugPipelines(Make("lineVs", "Debug lines", true), Make("lineVs", "Debug lines (hidden)", false), Make("triangleVs", "Debug triangles", true));
+            return new DebugPipelines(Make("lineVs", "Debug lines", true), Make("lineVs", "Debug lines (hidden)", false), Make("triangleVs", "Debug triangles", true), Make("boundsVs", "Bounds", true));
         });
 
         _fogBackground = new ReloadablePipelines<FogPipelines>(shaders, "Fog pipelines", ["shaders://fog_background.slang"], scope =>
@@ -252,7 +252,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _linearClampSampler = device.CreateSampler(SamplerDescription.LinearClamp, "Post-process sampler");
         _linearClampSamplerIndex = device.Bindless.AddSampler(_linearClampSampler);
 
-        _pipelineGroups = [_clusters, _cull, _hiz, _depth, _shadow, _forward, _forwardRt, _rtAo, _gi, _pathTracer, _customShaders, _tonemap, _exposure, _gtao, _taa, _bloom, _skinning, _debugPipelines, _fogBackground, _particlePipelines, _terrainPipelines, _terrainRtPipelines, _terrainColorPipelines];
+        _pipelineGroups = [_clusters, _cull, _hiz, _depth, _shadow, _forward, _forwardRt, _rtAo, _gi, _pathTracer, _customShaders, _tonemap, _exposure, _gtao, _taa, _bloom, _skinning, _debugPipelines, _fogBackground, _particlePipelines, _terrainPipelines, _terrainRtPipelines, _terrainColorPipelines, _geometryViewPipelines, _terrainViewPipelines];
         if (_tlasInstances is not null)
         {
             _pipelineGroups.Add(_tlasInstances);
@@ -515,8 +515,10 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         Matrix4x4 view = camera.View;
         Matrix4x4 unjitteredProjection = camera.Projection(width / (float)height);
         // The path tracer makes the frame instead of the raster passes (it needs ray queries, and its pipeline): no TAA, no depth, no shadow maps, no clusters.
-        bool pathTracing = settings.PathTracing && _device.SupportsRayQuery && EnsurePathTracerPipelines();
-        bool enableTaa = settings.Taa && !pathTracing && width >= 1 && height >= 1;
+        bool pathTracing = settings.PathTracing && settings.Debug == DebugView.None && _device.SupportsRayQuery && EnsurePathTracerPipelines();
+        // A view of data is shown as it is; the edges of the triangles would tremble with the jitter.
+        bool dataView = DebugViews.IsData(settings.Debug);
+        bool enableTaa = settings.Taa && !dataView && settings.Debug != DebugView.ShadedWireframe && !pathTracing && width >= 1 && height >= 1;
         Vector2 jitterNdc = enableTaa ? PostProcessMath.TaaJitterNdc(_taaFrameIndex, width, height) : Vector2.Zero;
         Matrix4x4 projection = enableTaa ? PostProcessMath.ApplyJitter(unjitteredProjection, jitterNdc) : unjitteredProjection;
         float near = camera.Near;
@@ -570,17 +572,18 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         }
 
         Vector3 toSun = _gather.SunDirection.LengthSquared() > 1e-12f ? Vector3.Normalize(_gather.SunDirection) : Vector3.UnitY;
-        Vector4 lod = ClusterLodMath.Parameters(unjitteredProjection, height, near, settings.ClusterErrorPixels);
-        FrameInstances instances = WriteInstances(frame, slot, placements, rayInstanceCount, camera.Position, rayTracing, pathTracing, lod, toSun, ref pathHash);
 
         // The camera's basis is in the rows of its view matrix; the boxes are camera-relative already, so the frustum needs no offset. The cull pass and the CPU culling (blended draws, lights past the limit) test the same planes.
         var basisRight = new Vector3(view.M11, view.M21, view.M31);
         var basisUp = new Vector3(view.M12, view.M22, view.M32);
         var basisForward = new Vector3(-view.M13, -view.M23, -view.M33);
-        Frustum frustum = Frustum.FromCamera(basisRight, basisUp, basisForward, MathF.Tan(camera.VerticalFov * 0.5f), width / (float)height, near);
+        Frustum cameraFrustum = Frustum.FromCamera(basisRight, basisUp, basisForward, MathF.Tan(camera.VerticalFov * 0.5f), width / (float)height, near);
+        Frustum frustum = CullFrustum(settings, camera, cameraFrustum, basisRight, basisUp, basisForward, width / (float)height);
+        var lod = new LodChoice(ClusterLodMath.Parameters(unjitteredProjection, height, near, settings.ClusterErrorPixels), _frozenView?.EyeFrom(camera.Position) ?? Vector3.Zero);
+        FrameInstances instances = WriteInstances(frame, slot, placements, rayInstanceCount, camera.Position, rayTracing, pathTracing, lod, toSun, ref pathHash);
 
         // Lights: uploaded every frame so they can move.
-        LimitLights(frustum);
+        LimitLights(cameraFrustum);
         int lightCount = _gather.Lights.Count;
         FrameAllocation lightMemory = frame.Allocate(Math.Max(1, lightCount) * sizeof(GpuLight), 16);
         var gpuLights = (GpuLight*)lightMemory.Memory;
@@ -723,7 +726,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         (ImageHandle sunShadowMap, ImageHandle localShadowAtlas) = AddShadowPasses(graph, shadows, cull, frameAddress, skinnedVertices);
 
         bool giProbes = giPlan is { Volumes.Count: > 0 } && settings.GiDebugProbes;
-        bool hasDebugDraw = settings.DebugDraw is { IsEmpty: false } || giProbes;   // the probe spheres are drawn over the picture the same way
+        bool hasDebugDraw = settings.DebugDraw is { IsEmpty: false } || giProbes || settings.DebugOptions.ShowBounds || _frozenView is not null;   // all drawn over the picture the same way
         if (!pathTracing)
         {
             AddDepthPasses(graph, frame, frameAddress, depth, cull, occlusion, pyramid, skinnedVertices);
@@ -773,27 +776,33 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         else
         {
             AddForwardPass(graph, settings, frameData, frameAddress, new ForwardInputs(
-                depth, hdr, clusterLists, feedback, skinnedVertices, adaptedExposure, cull, occlusion.TwoPhases, hasSky, sunShadowMap, localShadowAtlas, rayForward ? tlas : default, giPlan, ao), background: fog.Density.X > 0f);
+                depth, hdr, clusterLists, feedback, skinnedVertices, adaptedExposure, cull, occlusion.TwoPhases, hasSky, sunShadowMap, localShadowAtlas, rayForward ? tlas : default, giPlan, ao), background: fog.Density.X > 0f && !dataView);
         }
 
         AddFeedbackReadback(graph, frame, slot, feedback, feedbackIds);
 
         // TAA's output is also its history: the particles are drawn into a copy of it (which exposure, bloom and the tone mapper then read), so that they are not blended into the frames that follow.
         TaaResult taa = enableTaa ? AddTaa(graph, settings, frameAddress, hdr, depth, width, height, camera.Position, hasDebugDraw || particlePlan is not null, particlePlan is not null) : new TaaResult(hdr, hdr, null);
-        if (particlePlan is not null)
+        if (DebugViews.IsGeometry(settings.Debug) || settings.Debug == DebugView.ShadedWireframe)
+        {
+            AddGeometryView(graph, settings.Debug, frameAddress, depth, taa.Tonemap, cull, occlusion.TwoPhases, skinnedVertices);
+        }
+
+        if (particlePlan is not null && (!dataView || settings.Debug == DebugView.Overdraw))
         {
             AddParticleDraw(graph, particlePlan, particleHandles, depth, taa.Tonemap, frameAddress, new ForwardInputs(
-                depth, hdr, clusterLists, feedback, skinnedVertices, adaptedExposure, cull, occlusion.TwoPhases, hasSky, sunShadowMap, localShadowAtlas, default, giPlan, ao));
+                depth, hdr, clusterLists, feedback, skinnedVertices, adaptedExposure, cull, occlusion.TwoPhases, hasSky, sunShadowMap, localShadowAtlas, default, giPlan, ao), count: settings.Debug == DebugView.Overdraw);
         }
 
         if (exposure.Auto)
         {
+            // A view of data is not light: nothing in it is measured (its alpha is 0), and the exposure stays.
             // The sky (with the fog in front of it) and the path tracer, which has no depth, are measured too. Not the flat background, also not through a fog: it is a display-referred colour, whose
             // luminance would follow the exposure it is measured for.
-            AddExposurePasses(graph, settings, exposure, frameAddress, taa.Post, pathTracing ? default : depth, width, height, hasSky || pathTracing, exposureState, histogram);
+            AddExposurePasses(graph, settings, exposure, frameAddress, taa.Post, pathTracing ? default : depth, width, height, (hasSky && !dataView) || pathTracing, exposureState, histogram);
         }
 
-        ImageHandle bloom = AddBloom(graph, settings, taa.Post, width, height);
+        ImageHandle bloom = dataView ? default : AddBloom(graph, settings, taa.Post, width, height);
         if (giProbes)
         {
             AddGiProbePasses(graph, giPlan!, depth, taa.Tonemap, frameAddress, settings.GiDebugInactive);
@@ -802,6 +811,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         if (settings.DebugDraw is { IsEmpty: false } debug)
         {
             AddDebugDraw(graph, frame, settings, debug, camera.Position, frameAddress, depth, taa.Tonemap);   // over the lit scene
+        }
+
+        if (!pathTracing)
+        {
+            AddCullingLines(graph, frame, settings, camera.Position, frameAddress, instances.Meshes, depth, taa.Tonemap);
         }
 
         AddTonemap(graph, frame, settings, taa.Tonemap, bloom, output, target.Format);
@@ -881,11 +895,13 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private void AddForwardPass(RenderGraph graph, RenderSettings settings, GpuFrameData* frameData, ulong frameAddress, ForwardInputs inputs, bool background)
     {
         bool rayForward = inputs.Tlas.IsValid;
+        bool data = DebugViews.IsData(settings.Debug);
+        bool geometry = DebugViews.IsGeometry(settings.Debug);   // drawn by a pass of its own, over what this one cleared
         CullHandles cull = inputs.Cull;
         graph.AddPass("Forward", PassType.Graphics, pass =>
         {
             pass.ReadDepth(inputs.Depth);
-            pass.WriteColor(inputs.Hdr, new Vector4(settings.SkyColor, 1f));
+            pass.WriteColor(inputs.Hdr, data ? new Vector4(settings.Debug switch { DebugView.Depth => Vector3.One, DebugView.Overdraw => Vector3.Zero, _ => s_dataBackground }, 0f) : new Vector4(settings.SkyColor, 1f));
             pass.Read(inputs.ClusterLists);
             if (inputs.Feedback.IsValid)
             {
@@ -917,6 +933,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             ReadSampledIfValid(pass, inputs.Ao);
             pass.Execute(context =>
             {
+                if (geometry)
+                {
+                    return;
+                }
+
                 if (inputs.SunShadowMap.IsValid)
                 {
                     frameData->ShadowMaps.X = context.Image(inputs.SunShadowMap).SampledIndex;
@@ -951,7 +972,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 }
 
                 DrawTerrain(recorder, frameAddress, 2, 0, 0);
-                if (inputs.Sky)
+                if (inputs.Sky && !data)
                 {
                     _sky!.Draw(recorder, frameAddress);
                 }

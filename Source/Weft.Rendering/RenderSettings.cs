@@ -6,26 +6,6 @@ using Weft.Rendering.Graph;
 
 namespace Weft.Rendering;
 
-public enum DebugView
-{
-    None = 0,
-
-    /// <summary>Shades each pixel by how many lights its cluster has: blue none, green a few, red many.</summary>
-    ClusterLights = 1,
-
-    /// <summary>Shades without the multiple-scattering energy compensation (see <c>Docs/manual/graphics/materials.md</c>): what the single-scattering GGX alone gives, to see how much light the compensation adds (rough metals).</summary>
-    SingleScattering = 2,
-
-    /// <summary>Tints each lit pixel by the directional shadow cascade that shadows it (red, green, blue, yellow).</summary>
-    ShadowCascades = 3,
-
-    /// <summary>Displays the denoised Ground-Truth Ambient Occlusion buffer on opaque and masked geometry.</summary>
-    AmbientOcclusion = 4,
-
-    /// <summary>Gives each draw a colour of its own: each cluster of a mesh drawn by clusters (Docs/engine/graphics/cluster-lod.md), each mesh instance of the others.</summary>
-    Clusters = 5,
-}
-
 /// <summary>The tone mapper that turns the exposed HDR image into the display's range. See <c>Docs/manual/graphics/tone-mapping.md</c>.</summary>
 public enum Tonemapper : byte
 {
@@ -122,7 +102,15 @@ public sealed class RenderSettings
     /// <summary>The EV100 of <see cref="ExposureMode.Fixed"/> and <see cref="ExposureMode.Camera"/> (and the start of <see cref="ExposureMode.Auto"/>), before the compensation.</summary>
     public float ManualEv100 => ExposureMode == ExposureMode.Camera ? ExposureMath.Ev100(MathF.Max(Aperture, 0.1f), MathF.Max(ShutterSeconds, 1e-6f), MathF.Max(Iso, 1f)) : Ev100;
 
-    public DebugView Debug { get; set; }
+    /// <summary>What to show of how the picture is made, shared with whoever chooses it: see <see cref="DebugViewOptions"/>.</summary>
+    public DebugViewOptions DebugOptions { get; init; } = new();
+
+    /// <summary>What the picture shows: <see cref="DebugViewOptions.View"/> of <see cref="DebugOptions"/>. Any but <see cref="DebugView.None"/> is drawn without the path tracer.</summary>
+    public DebugView Debug
+    {
+        get => DebugOptions.View;
+        set => DebugOptions.View = value;
+    }
 
     /// <summary>
     /// What the HDR image is cleared to where nothing is drawn. It is a display-referred color, not a luminance: the exposure does not change it (1 is the brightest the exposure shows without tone mapping). A scene with a

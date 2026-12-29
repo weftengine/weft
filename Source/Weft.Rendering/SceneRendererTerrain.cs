@@ -363,9 +363,9 @@ public sealed unsafe partial class SceneRenderer
 
     /// <summary>
     /// Draws the terrains of the plan into the view <paramref name="view"/> (0 the camera's, 1 + c the sun's cascade c, <see cref="LocalShadowView"/> + t the local lights' shadow tile t): one instanced draw of the patch grid for each, in the depth prepass (<paramref name="pass"/> 0), a cascade (1)
-    /// or the forward pass (2). <paramref name="viewProjAddress"/> is the cascade's view-projection (0 for the camera's).
+    /// or the forward pass (2). <paramref name="viewProjAddress"/> is the cascade's view-projection (0 for the camera's). <paramref name="instead"/> is a pipeline to draw with in place of the pass's: a debug view's.
     /// </summary>
-    private void DrawTerrain(CommandRecorder recorder, ulong frameAddress, int pass, int view, ulong viewProjAddress)
+    private void DrawTerrain(CommandRecorder recorder, ulong frameAddress, int pass, int view, ulong viewProjAddress, Pipeline? instead = null)
     {
         if (_terrainPlan is not { } plan || !_terrainPipelines.IsMade)
         {
@@ -390,7 +390,7 @@ public sealed unsafe partial class SceneRenderer
                 continue;
             }
 
-            Pipeline pipeline = pass switch
+            Pipeline pipeline = instead ?? pass switch
             {
                 0 => draw.Holes ? pipelines.DepthHoles : pipelines.DepthOpaque,
                 1 => draw.Holes ? pipelines.ShadowHoles : pipelines.ShadowOpaque,

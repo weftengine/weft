@@ -89,6 +89,8 @@ public sealed unsafe partial class MetalDevice : GraphicsDevice
 
     public override bool SupportsAnisotropy => true;
 
+    public override bool SupportsEdges => true;
+
     public override bool SupportsDrawIndirectCount => false;
 
     public override bool SupportsSamplerFilterMinMax => false;
@@ -380,7 +382,7 @@ public sealed unsafe partial class MetalDevice : GraphicsDevice
 
             // Without a depth test the depth state always passes and never writes (a pipeline with a depth attachment still needs a state).
             DepthStencil* depth = Mtl.DepthStencilCreate(_device, description.DepthTest ? (int)description.DepthCompare : (int)CompareOp.Always, description.DepthTest && description.DepthWrite ? 1 : 0);
-            return new MetalPipeline(pipeline, depth, (int)description.CullMode, description.FrontFace == FrontFace.CounterClockwise, (int)description.Topology);
+            return new MetalPipeline(pipeline, depth, (int)description.CullMode, description.FrontFace == FrontFace.CounterClockwise, (int)description.Topology, description.Edges);
         }
         finally
         {

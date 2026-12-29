@@ -89,7 +89,7 @@ public sealed unsafe partial class VulkanDevice
                 var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
                 var rasterization = new VkPipelineRasterizationStateCreateInfo
                 {
-                    PolygonMode = VkPolygonMode.Fill,
+                    PolygonMode = description.Edges ? VkPolygonMode.Line : VkPolygonMode.Fill,
                     CullMode = description.CullMode.ToVulkan(),
                     LineWidth = 1f,
                 };

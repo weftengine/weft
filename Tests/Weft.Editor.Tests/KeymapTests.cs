@@ -98,7 +98,8 @@ public sealed class KeymapTests
             "graph.undo=Ctrl+Z/Graph", "graph.redo=Ctrl+Y,Ctrl+Shift+Z/Graph", "graph.save=Ctrl+S/Graph", "graph.duplicate=Ctrl+D/Graph", "graph.delete=Delete,Backspace/Graph",
             "selection.clear=Escape/Viewport", "view.frame=F/Viewport",
             "view.ortho=Numpad5,5/Viewport", "view.front=Numpad1,1/Viewport", "view.back=Ctrl+Numpad1,Ctrl+1/Viewport", "view.right=Numpad3,3/Viewport", "view.left=Ctrl+Numpad3,Ctrl+3/Viewport",
-            "view.top=Numpad7,7/Viewport", "view.bottom=Ctrl+Numpad7,Ctrl+7/Viewport", "gizmo.move=W/Viewport", "gizmo.rotate=E/Viewport", "gizmo.scale=R/Viewport",
+            "view.top=Numpad7,7/Viewport", "view.bottom=Ctrl+Numpad7,Ctrl+7/Viewport", "view.final=Alt+1/Viewport", "view.unlit=Alt+2/Viewport", "view.wireframe=Alt+3/Viewport", "view.shaded_wireframe=Alt+4/Viewport", "view.lighting=Alt+5/Viewport",
+            "gizmo.move=W/Viewport", "gizmo.rotate=E/Viewport", "gizmo.scale=R/Viewport",
             "view.fly_forward=W/ViewportFly", "view.fly_back=S/ViewportFly", "view.fly_left=A/ViewportFly", "view.fly_right=D/ViewportFly", "view.fly_up=E/ViewportFly", "view.fly_down=Q/ViewportFly",
         ];
         Assert.Equal(expected, keymap.Actions.Select(a => $"{a.Id}={string.Join(",", keymap.Bindings(a.Id).Select(c => c.ToString(false)))}/{a.Context}"));

@@ -279,9 +279,9 @@ public sealed unsafe partial class SceneRenderer
 
     /// <summary>
     /// "Particles": every range drawn with one indirect draw, far to near (the instances' order), into <paramref name="target"/> (the picture the exposure, the bloom and the tone mapper read), with no depth attachment: the
-    /// fragment shader reads <paramref name="depth"/>, so what the scene hides is not drawn and what is close in front of it fades.
+    /// fragment shader reads <paramref name="depth"/>, so what the scene hides is not drawn and what is close in front of it fades. With <paramref name="count"/> every particle adds the same little (<see cref="DebugView.Overdraw"/>).
     /// </summary>
-    private void AddParticleDraw(RenderGraph graph, ParticleFramePlan plan, ParticleHandles handles, ImageHandle depth, ImageHandle target, ulong frameAddress, ForwardInputs lighting)
+    private void AddParticleDraw(RenderGraph graph, ParticleFramePlan plan, ParticleHandles handles, ImageHandle depth, ImageHandle target, ulong frameAddress, ForwardInputs lighting, bool count)
     {
         graph.AddPass("Particles", PassType.Graphics, pass =>
         {
@@ -323,7 +323,7 @@ public sealed unsafe partial class SceneRenderer
                     (int range, ParticleBlend blend) = plan.Draws[job];
                     if (bound != blend)
                     {
-                        recorder.BindPipeline(blend switch { ParticleBlend.Alpha => pipelines.Alpha, ParticleBlend.Premultiplied => pipelines.Premultiplied, _ => pipelines.Additive });
+                        recorder.BindPipeline(count ? pipelines.Additive : blend switch { ParticleBlend.Alpha => pipelines.Alpha, ParticleBlend.Premultiplied => pipelines.Premultiplied, _ => pipelines.Additive });
                         bound = blend;
                     }
 

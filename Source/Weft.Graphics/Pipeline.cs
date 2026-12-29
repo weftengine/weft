@@ -26,7 +26,7 @@ public enum BlendMode
 /// <summary>
 /// Everything that makes a graphics pipeline (front faces are counter-clockwise by default, as in glTF). Geometry is pulled from buffers by the vertex shader (no vertex input state), depth is reverse-Z
 /// (the near plane is 1, so <see cref="DepthCompare"/> is greater-or-equal), and the pipelines render with dynamic rendering into
-/// attachments of these formats.
+/// attachments of these formats. With <see cref="Edges"/> the triangles' edges are drawn in place of their surfaces, one pixel wide (needs <see cref="GraphicsDevice.SupportsEdges"/>).
 /// </summary>
 public sealed record GraphicsPipelineDescription(
     ShaderCode Vertex,
@@ -39,7 +39,8 @@ public sealed record GraphicsPipelineDescription(
     bool DepthTest = false,
     bool DepthWrite = false,
     CompareOp DepthCompare = CompareOp.GreaterOrEqual,
-    BlendMode Blend = BlendMode.Opaque);
+    BlendMode Blend = BlendMode.Opaque,
+    bool Edges = false);
 
 /// <summary>A compiled pipeline; bind it with <see cref="CommandRecorder.BindPipeline"/>.</summary>
 public abstract class Pipeline : IDisposable

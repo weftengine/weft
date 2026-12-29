@@ -218,9 +218,9 @@ public static unsafe partial class Mtl
     [DllImport(LibraryName, EntryPoint = "weft_mtl_render_encoder_set_pipeline", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void RenderEncoderSetPipeline(RenderEncoder* encoder, RenderPipeline* pipeline);
 
-    /// <summary>`cull`: 0 none, 1 front, 2 back (MTLCullMode). `front_ccw`: 1 when counter-clockwise triangles are front faces.</summary>
+    /// <summary>`cull`: 0 none, 1 front, 2 back (MTLCullMode). `front_ccw`: 1 when counter-clockwise triangles are front faces. `edges`: 1 draws the triangles' edges in place of their surfaces.</summary>
     [DllImport(LibraryName, EntryPoint = "weft_mtl_render_encoder_set_rasterizer", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern void RenderEncoderSetRasterizer(RenderEncoder* encoder, int cull, int front_ccw);
+    public static extern void RenderEncoderSetRasterizer(RenderEncoder* encoder, int cull, int front_ccw, int edges);
 
     [DllImport(LibraryName, EntryPoint = "weft_mtl_render_encoder_set_scissor", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void RenderEncoderSetScissor(RenderEncoder* encoder, uint x, uint y, uint width, uint height);

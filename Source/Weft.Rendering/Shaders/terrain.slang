@@ -152,6 +152,31 @@ TerrainDepthOutput terrainDepthVs(uint vertexId : SV_VertexID, uint nodeIndex : 
     return output;
 }
 
+// The debug views that draw the geometry (view_modes.slang): the edges of the patches, a colour for each level of detail, and the count of surfaces.
+struct TerrainViewOutput
+{
+    float4 position : SV_Position;
+    nointerpolation float4 color : TEXCOORD0;
+};
+
+[shader("vertex")]
+TerrainViewOutput terrainViewVs(uint vertexId : SV_VertexID, uint nodeIndex : SV_VulkanInstanceID)
+{
+    TerrainVertex v = terrainVertex(vertexId, nodeIndex);
+    uint view = push.frame->counts.y;
+    float4 clip = mul(float4(v.world, 1.0), push.frame->viewProj);
+    TerrainViewOutput output;
+    output.position = clipPosition(view == DEBUG_OVERDRAW ? clip : wirePosition(clip));
+    output.color = view == DEBUG_OVERDRAW ? float4(OVERDRAW_STEP, 0.0) : (view == DEBUG_WIREFRAME ? float4(levelColor(v.info & 15u), 1.0) : WIRE_OVER_SHADING);
+    return output;
+}
+
+[shader("fragment")]
+float4 terrainViewFs(TerrainViewOutput input) : SV_Target
+{
+    return input.color;
+}
+
 [shader("vertex")]
 TerrainDepthOutput terrainShadowVs(uint vertexId : SV_VertexID, uint nodeIndex : SV_VulkanInstanceID)
 {
@@ -298,6 +323,12 @@ float4 terrainForwardFs(TerrainForwardOutput input) : SV_Target
         return float4(heatmap(level + 1u) * (0.35 + 0.65 * saturate(dot(groundNormal, toEye))), 0.0);
     }
 
+    if (frame->counts.y == DEBUG_LOD_LEVELS)
+    {
+        float3 toEye = normalize(frame->cameraPosition.xyz - input.worldPosition);
+        return float4(levelColor(level) * (0.35 + 0.65 * saturate(dot(groundNormal, toEye))), 0.0);
+    }
+
     // The 4 layers with the greatest weights, and the weights made 1 again.
     float weights[TERRAIN_MAX_LAYERS];
     terrainWeights(input.terrainXZ, weights);
@@ -319,6 +350,17 @@ float4 terrainForwardFs(TerrainForwardOutput input) : SV_Target
     float2 detail = float2(0.0);
     float detailZ = 0.0;
     taken = 0;
+    if (frame->counts.y == DEBUG_TEXTURE_DENSITY || frame->counts.y == DEBUG_MIP_LEVELS)
+    {
+        // The layer that shows the most speaks for the pixel.
+        float most;
+        uint top = strongestLayer(weights, 0u, most);
+        Material material = push.draw->layers[top].material[0];
+        float2 uv = transformUv(material.transforms[0], material.transforms[1], input.terrainXZ / max(push.draw->layers[top].tiling, 1e-3));
+        float3 toEye = normalize(frame->cameraPosition.xyz - input.worldPosition);
+        return float4(textureView(frame->counts.y, material.textures0.x, material.streamSizes[0][0], uv, input.worldPosition) * (0.35 + 0.65 * saturate(dot(groundNormal, toEye))), 0.0);
+    }
+
     for (uint k = 0; k < active; k++)
     {
         float weight;

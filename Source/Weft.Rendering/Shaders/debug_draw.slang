@@ -30,26 +30,21 @@ float3 srgbToLinear(float3 c)
 float4 unpackColor(uint bits)
 {
     float4 c = float4(bits & 0xFF, (bits >> 8) & 0xFF, (bits >> 16) & 0xFF, (bits >> 24) & 0xFF) / 255.0;
-    return float4(srgbToLinear(c.rgb), c.a * push.alpha);
+    float3 shown = push.frame->counts.y >= DEBUG_DATA ? c.rgb : srgbToLinear(c.rgb);   // a view of data is not encoded
+    return float4(shown, c.a * push.alpha);
 }
 
-[shader("vertex")]
-DebugOutput lineVs(uint vertexId : SV_VertexID)
+// The corner (0 to 5) of the quad of the line from `first` to `second`, both offsets from the camera.
+DebugOutput lineCorner(float3 first, float3 second, uint colorBits, uint corner)
 {
     FrameData* frame = push.frame;
-    uint line = vertexId / 6;
-    uint corner = vertexId % 6;
-
-    float4 first = push.data[line * 2];
-    float4 second = push.data[line * 2 + 1];
-    uint colorBits = asuint(first.w);
 
     // The quad's corners: 0 (a, left), 1 (a, right), 2 (b, left), 3 (b, left), 4 (a, right), 5 (b, right).
     bool atEnd = corner == 2 || corner == 3 || corner == 5;
     float side = (corner == 1 || corner == 4 || corner == 5) ? 1.0 : -1.0;
 
-    float4 viewA = mul(float4(first.xyz, 1.0), frame->view);
-    float4 viewB = mul(float4(second.xyz, 1.0), frame->view);
+    float4 viewA = mul(float4(first, 1.0), frame->view);
+    float4 viewB = mul(float4(second, 1.0), frame->view);
     float nearPlane = frame->clusterParams.x;
 
     DebugOutput output;
@@ -81,6 +76,32 @@ DebugOutput lineVs(uint vertexId : SV_VertexID)
     clip.xy += normal * (side * push.thickness * 0.5) / halfScreen * clip.w;
     output.position = clipPosition(clip);
     return output;
+}
+
+[shader("vertex")]
+DebugOutput lineVs(uint vertexId : SV_VertexID)
+{
+    uint line = vertexId / 6;
+    float4 first = push.data[line * 2];
+    return lineCorner(first.xyz, push.data[line * 2 + 1].xyz, asuint(first.w), vertexId % 6);
+}
+
+// The boxes around the frame's mesh instances (RenderSettings.ShowBounds): 12 edges for each instance, from its record. `data` is not read; `unused.x` is the colour.
+[shader("vertex")]
+DebugOutput boundsVs(uint vertexId : SV_VertexID, uint instanceIndex : SV_VulkanInstanceID)
+{
+    Instance* instance = push.frame->instances + instanceIndex;
+    float3 center = instance->boxCenter.xyz;
+    float3 extents = instance->boxExtents.xyz;
+
+    // Edges 0-3 go along x, 4-7 along y, 8-11 along z; the edge's number modulo 4 says on which side of the other two axes.
+    uint edge = vertexId / 6;
+    uint axis = edge / 4;
+    float s = (edge & 1) != 0 ? 1.0 : -1.0;
+    float t = (edge & 2) != 0 ? 1.0 : -1.0;
+    float3 side = axis == 0 ? float3(0.0, s, t) : (axis == 1 ? float3(s, 0.0, t) : float3(s, t, 0.0));
+    float3 along = axis == 0 ? float3(1.0, 0.0, 0.0) : (axis == 1 ? float3(0.0, 1.0, 0.0) : float3(0.0, 0.0, 1.0));
+    return lineCorner(center + (side - along) * extents, center + (side + along) * extents, push.unused.x, vertexId % 6);
 }
 
 [shader("vertex")]

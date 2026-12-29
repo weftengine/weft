@@ -64,7 +64,7 @@ public sealed unsafe partial class SceneRenderer
     private sealed record BloomPipelines(Pipeline Downsample, Pipeline Upsample);
 
     /// <summary>The debug lines (depth-tested, and a faint pass without the test for what is hidden) and triangles.</summary>
-    private sealed record DebugPipelines(Pipeline Lines, Pipeline HiddenLines, Pipeline Triangles);
+    private sealed record DebugPipelines(Pipeline Lines, Pipeline HiddenLines, Pipeline Triangles, Pipeline Bounds);
 
     /// <summary>
     /// What a frame does about its exposure: the scene's luminance (cd/m2) is multiplied by it in the forward pass. With auto-exposure it is the one the previous frame's histogram led to (<see cref="UseAdapted"/>: so no
@@ -523,9 +523,15 @@ public sealed unsafe partial class SceneRenderer
     {
         bool hasBloom = bloom.IsValid;
         float bloomIntensity = hasBloom ? MathF.Max(settings.BloomIntensity, 0f) : 0f;   // finite: AddBloom made the image only for a positive intensity
+        bool data = DebugViews.IsData(settings.Debug);
         uint gradeFrame = _gradeFrameIndex++;
         uint lutIndex = EnsureLut(frame, settings.Lut);
         uint gradeFlags = ColorGradingMath.Prepare(settings, lutIndex, _linearClampSamplerIndex, gradeFrame, out GpuTonemapGrading grading);
+        if (data)
+        {
+            gradeFlags = 0;   // the image is what the display gets
+        }
+
         ulong gradingAddress = 0;
         if (gradeFlags != 0)
         {
@@ -550,7 +556,7 @@ public sealed unsafe partial class SceneRenderer
                 {
                     Texture = context.Image(hdr).SampledIndex,
                     Sampler = _clampSamplerIndex,
-                    Tonemapper = (uint)settings.Tonemapper,
+                    Tonemapper = data ? 2u : (uint)settings.Tonemapper,
                     BloomTexture = hasBloom ? context.Image(bloom, SubresourceRange.Mip(0)).SampledIndex : 0u,
                     BloomSampler = _linearClampSamplerIndex,
                     BloomIntensity = bloomIntensity,

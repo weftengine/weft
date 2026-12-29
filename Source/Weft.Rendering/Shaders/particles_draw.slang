@@ -205,6 +205,9 @@ float4 particlesFs(ParticleOutput input) : SV_Target
 
     // What the target gets by the blend mode: additive adds the light times the coverage (it adds no alpha: light is not coverage), alpha takes the colour as it is, and the premultiplied one is all of it times the alpha.
     float alpha = input.color.a * fade;
+    if (frame->counts.y == DEBUG_OVERDRAW)
+        return gap > 0.0 ? float4(OVERDRAW_STEP, 0.0) : float4(0.0, 0.0, 0.0, 0.0);
+
     float3 base = input.color.rgb * texel.rgb;
     if (blend == BLEND_ALPHA)
         return float4(finiteColor(base + input.fogLight), texel.a * alpha);

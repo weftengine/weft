@@ -132,7 +132,6 @@ public sealed unsafe class ViewportPanel
         }
 
         ctx.FollowStage(size.X / size.Y);
-        renderer.Settings.Debug = ctx.Gizmo.View;
         uint index = renderer.Acquire(frame, (uint)(size.X * density), (uint)(size.Y * density));
         Wanted = true;
         ImGui.Image(new ImTextureRef { TexID = index }, Gui.V(size), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 });
@@ -228,24 +227,15 @@ public sealed unsafe class ViewportPanel
         }
 
         Gui.SameLine(0f);
-        (DebugView view, string viewName, _) = Array.Find(s_views, v => v.View == g.View);
-        if (EditorUi.ToolButton(ctx.Icons, IconId.Sun, "vp_view", "What the picture shows: the scene as it is, or one part of how it is made", active: view != DebugView.None, text: viewName, menu: true))
+        DebugViewInfo view = DebugViews.Of(ctx.Project.Session.DebugView.View);
+        if (EditorUi.ToolButton(ctx.Icons, IconId.Sun, "vp_view", "What the picture shows: the scene as it is, or one part of how it is made", active: view.View != DebugView.None, text: view.Name, menu: true))
         {
             Gui.OpenMenu("vp_view_menu");
         }
 
         if (Gui.BeginPopup("vp_view_menu"))
         {
-            foreach ((DebugView one, string name, string what) in s_views)
-            {
-                if (Gui.MenuItem(name, null, g.View == one))
-                {
-                    g.View = one;
-                }
-
-                Gui.Tooltip(what);
-            }
-
+            DrawViewMenu(ctx);
             Gui.EndPopup();
         }
 
@@ -257,7 +247,7 @@ public sealed unsafe class ViewportPanel
 
         if (Gui.BeginPopup("vp_show_menu"))
         {
-            DrawShowMenu(g);
+            DrawShowMenu(g, ctx.Project.Session.DebugView);
             Gui.EndPopup();
         }
 
@@ -305,15 +295,37 @@ public sealed unsafe class ViewportPanel
     /// <summary>What the button at the right end of the bar does: the viewport takes the room of all the panels, or gives it back.</summary>
     public Action? ToggleAlone { get; init; }
 
-    private static readonly (DebugView View, string Name, string What)[] s_views =
+    // The views with a key of their own.
+    private static readonly (string Action, DebugView View)[] s_viewKeys =
     [
-        (DebugView.None, "Final picture", "The scene as the game shows it"),
-        (DebugView.ClusterLights, "Lights per cluster", "How many lights reach each part of the picture: blue none, green a few, red many"),
-        (DebugView.ShadowCascades, "Shadow cascades", "Which cascade of the sun's shadow each pixel uses"),
-        (DebugView.AmbientOcclusion, "Ambient occlusion", "Only how much ambient light corners and creases get"),
-        (DebugView.Clusters, "Mesh clusters", "Each cluster of a mesh in a color of its own"),
-        (DebugView.SingleScattering, "Single scattering", "Rough metals without the light that bounces more than once in them"),
+        ("view.final", DebugView.None),
+        ("view.unlit", DebugView.Unlit),
+        ("view.lighting", DebugView.Lighting),
+        ("view.wireframe", DebugView.Wireframe),
+        ("view.shaded_wireframe", DebugView.ShadedWireframe),
     ];
+
+    private static void DrawViewMenu(EditorContext ctx)
+    {
+        DebugViewOptions options = ctx.Project.Session.DebugView;
+        string group = "";
+        foreach (DebugViewInfo info in DebugViews.All)
+        {
+            if (info.Group != group)
+            {
+                group = info.Group;
+                Gui.SeparatorText(group);
+            }
+
+            string? action = Array.Find(s_viewKeys, key => key.View == info.View).Action;
+            if (Gui.MenuItem(info.Name, action is null ? null : ctx.Shortcut(action), options.View == info.View))
+            {
+                ctx.Gizmo.ChangeView(options, o => o.View = info.View);
+            }
+
+            Gui.Tooltip(info.Description);
+        }
+    }
 
     private static void DrawCameraMenu(EditorContext ctx)
     {
@@ -349,7 +361,7 @@ public sealed unsafe class ViewportPanel
     }
 
     /// <summary>What is drawn over the scene: the grid, the icons and outlines, the shapes of colliders, the meshes of the navigation, and the effects that play while the scene is edited.</summary>
-    private static void DrawShowMenu(GizmoSettings g)
+    private static void DrawShowMenu(GizmoSettings g, DebugViewOptions view)
     {
         if (Gui.MenuItem("Grid", null, g.ShowGrid))
         {
@@ -361,6 +373,20 @@ public sealed unsafe class ViewportPanel
             g.ShowHelpers = !g.ShowHelpers;
         }
 
+        if (Gui.MenuItem("Bounds of meshes", null, view.ShowBounds))
+        {
+            bool shown = !view.ShowBounds;
+            g.ChangeView(view, o => o.ShowBounds = shown);
+        }
+
+        Gui.Tooltip("The box around every mesh, which decides whether it is drawn");
+        if (Gui.MenuItem("Freeze the culling", null, view.FreezeCulling))
+        {
+            bool frozen = !view.FreezeCulling;
+            g.ChangeView(view, o => o.FreezeCulling = frozen);
+        }
+
+        Gui.Tooltip("What is left out of the picture, and the levels of detail, stay as they are for this place: fly away to look at them");
         Choice("Colliders", (int)g.Colliders, mode => g.Colliders = (ColliderGizmoMode)mode);
         Choice("Navigation meshes", (int)g.Navigation, mode => g.Navigation = (NavigationGizmoMode)mode);
         Choice("Particle effects", (int)g.Effects, mode => g.Effects = (EffectPreviewMode)mode);
@@ -896,6 +922,14 @@ public sealed unsafe class ViewportPanel
             if (ctx.Pressed(action, keys))
             {
                 camera.Look(view);
+            }
+        }
+
+        foreach ((string action, DebugView view) in s_viewKeys)
+        {
+            if (ctx.Pressed(action, keys))
+            {
+                ctx.Gizmo.ChangeView(ctx.Project.Session.DebugView, o => o.View = view);
             }
         }
 

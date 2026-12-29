@@ -106,7 +106,7 @@ public sealed unsafe partial class SceneRenderer
     /// What the cull passes' workgroups test: the first <see cref="InstanceGroups"/> the frame's <see cref="Instances"/>, the others one of the <see cref="ChunkCount"/> chunks of clusters at <see cref="Chunks"/>
     /// each, chosen by <see cref="Lod"/> (<see cref="GpuCullData.Lod"/>). A thread's number is also its place in the occlusion marks.
     /// </summary>
-    private readonly record struct CullWork(uint Instances, uint ChunkCount, ulong Chunks, Vector4 Lod)
+    private readonly record struct CullWork(uint Instances, uint ChunkCount, ulong Chunks, LodChoice Lod)
     {
         public uint InstanceGroups => (Instances + CullGroupSize - 1) / CullGroupSize;
 
@@ -291,7 +291,7 @@ public sealed unsafe partial class SceneRenderer
     {
         DepthPyramid? pyramid = null;
         bool twoPhases = false;
-        if (settings.OcclusionCulling && settings.CullDraws && !pathTracing && _ranges.Count > 0 && width >= 1 && height >= 1)
+        if (settings.OcclusionCulling && _frozenView is null && settings.CullDraws && !pathTracing && _ranges.Count > 0 && width >= 1 && height >= 1)
         {
             if (_pyramid is null || _pyramid.DepthWidth != width || _pyramid.DepthHeight != height)
             {
@@ -332,7 +332,7 @@ public sealed unsafe partial class SceneRenderer
     /// are the main camera's frustum, each cascade's box and each shadow-casting light's sphere (the six tiles of a point light draw what one sphere lists). The counters are zeroed first (and, without draws that take
     /// their count from the GPU, the commands: an unused one has an instance count of 0); a copy of them goes to this slot's readback buffer for the statistics. It comes before every pass that draws.
     /// </summary>
-    private CullHandles AddFrameCull(RenderGraph graph, Frame frame, int slot, ulong frameAddress, in Frustum frustum, in ShadowPlan shadows, bool cullEnabled, int instanceCount, in OcclusionPlan occlusion, ImageHandle pyramid, Vector4 lod)
+    private CullHandles AddFrameCull(RenderGraph graph, Frame frame, int slot, ulong frameAddress, in Frustum frustum, in ShadowPlan shadows, bool cullEnabled, int instanceCount, in OcclusionPlan occlusion, ImageHandle pyramid, LodChoice lod)
     {
         List<GpuCullView> views = _cullViews;
         views.Clear();
@@ -392,7 +392,7 @@ public sealed unsafe partial class SceneRenderer
     /// hidden); the camera's view then tests against the pyramid and marks what it hides in a buffer with a number for every thread. The workgroups after the instances' test the frame's chunks of clusters
     /// (<see cref="CullWork"/>), each cluster chosen by <paramref name="lod"/>.
     /// </summary>
-    private CullHandles AddCullPasses(RenderGraph graph, Frame frame, int slot, ulong frameAddress, ReadOnlySpan<GpuCullView> views, bool cullEnabled, int instanceCount, in OcclusionPlan occlusion, ImageHandle pyramid, int[] viewWeights, Vector4 lod)
+    private CullHandles AddCullPasses(RenderGraph graph, Frame frame, int slot, ulong frameAddress, ReadOnlySpan<GpuCullView> views, bool cullEnabled, int instanceCount, in OcclusionPlan occlusion, ImageHandle pyramid, int[] viewWeights, LodChoice lod)
     {
         bool countFromGpu = UseDrawIndirectCount;
         bool twoPhases = occlusion.TwoPhases;
@@ -505,7 +505,8 @@ public sealed unsafe partial class SceneRenderer
         data.InstanceCount = work.Instances;
         data.Chunks = work.Chunks;
         data.InstanceGroups = work.InstanceGroups;
-        data.Lod = work.Lod;
+        data.Lod = work.Lod.Parameters;
+        data.Eye = new Vector4(work.Lod.Eye, 0f);
         data.LodTriangleCounter = (uint)DrawRanges.LodTriangleCounter(viewCount, _ranges.Count);
         if (occlusion.Pyramid is not { } pyramid || !occlusion.TwoPhases)
         {

@@ -18,7 +18,7 @@ Shader compilation errors appear in red at the top of the overlay while hot-relo
 | **Network** | *(Replication sessions only)* Per-peer ping, connection quality, bandwidth in/out, snapshot size, entity count, and interpolation buffer depth. |
 | **GPU passes** | 240-frame stacked GPU-time graph and per-section timing table for every render graph pass. |
 | **Render graph** | Active vs. culled passes, pass types, barriers, outputs, and shared transient images. |
-| **Lighting** | Draw/light/cluster counts, live exposure, view mode (final, cluster heatmap, *Mesh clusters* LOD view), *LOD error* pixel threshold, FOV, cluster range, and ray-tracing / [GI probe](../graphics/global-illumination.md) toggles on RT-capable GPUs. |
+| **Lighting** | Draw/light/cluster counts, live exposure, [view mode](../graphics/view-modes.md), *Bounds of meshes*, *Freeze the culling*, *LOD error* pixel threshold, FOV, cluster range, and ray-tracing / [GI probe](../graphics/global-illumination.md) toggles on RT-capable GPUs. |
 | **Debug** | *Physics shapes* and *Navigation* debug overlays, plus *Freeze the world* (pauses scripts/physics/animation so the [path tracer](../graphics/path-tracer.md) can converge). |
 
 ## Dear ImGui for Luau scripts

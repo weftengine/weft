@@ -1939,6 +1939,27 @@ public sealed class WorldRenderingTests : Weft.Graphics.Tests.GpuTest
         Assert.True(DistinctColors(shotDebug) > 1, "the body's wireframe and the script's line are in the picture");
     }
 
+    [Theory]
+    [InlineData("depth", 255)] // nothing there: as far as it can be
+    [InlineData("overdraw", 0)] // nothing there: no surface
+    public void AScriptChoosesWhatThePictureShows(string view, byte value)
+    {
+        using var scratch = new Scratch();
+        string game = Scene(scratch, $$"""
+            local eye = world:create_entity()
+            world:set(eye, world:component("Transform"), { Position = Vector3(0, 0, 0), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+            world:set(eye, world:component("CameraComponent"), { FovDegrees = 60, Near = 0.05, ClusterFar = 100 })
+            world:add(eye, world:component("MainCamera"))
+            assert(debug_draw.get_view() == "final")
+            debug_draw.set_view("{{view}}")
+            assert(debug_draw.get_view() == "{{view}}")
+            """);
+        string shot = Path.Combine(scratch.Root, "view.png");
+        Assert.Equal(0, Commands.Run(Options("--game", game, "--user", Path.Combine(scratch.Root, "user"), "--headless", "--size", "160x90", "--frames", "2", "--screenshot", shot)));
+        Assert.Equal((value, value, value), PixelAt(shot, 80, 45));
+        Assert.Equal(1, DistinctColors(shot));
+    }
+
     private static (byte R, byte G, byte B) PixelAt(string screenshot, int x, int y)
     {
         Weft.Content.TextureData image = Weft.Content.ImageDecoder.Decode("shot", File.ReadAllBytes(screenshot), srgb: false, Weft.Content.SamplerData.Default, generateMips: false);

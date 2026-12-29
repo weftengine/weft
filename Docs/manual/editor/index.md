@@ -98,6 +98,11 @@ Every shortcut is a row of one table, the keymap, and can be changed in **Edit >
 | Left view | Ctrl+Numpad3 or Ctrl+3 | Viewport focused |
 | Top view | Numpad7 or 7 | Viewport focused |
 | Bottom view | Ctrl+Numpad7 or Ctrl+7 | Viewport focused |
+| The final picture | Alt+1 | Viewport focused |
+| The scene without light | Alt+2 | Viewport focused |
+| Wireframe | Alt+3 | Viewport focused |
+| Shaded wireframe | Alt+4 | Viewport focused |
+| The light alone | Alt+5 | Viewport focused |
 | Move tool | W | Viewport focused |
 | Rotate tool | E | Viewport focused |
 | Scale tool | R | Viewport focused |

@@ -126,6 +126,7 @@ nav:
           - Fog and haze: manual/graphics/fog.md
           - Exposure and tone mapping: manual/graphics/tone-mapping.md
           - Post-processing: manual/graphics/post-processing.md
+          - View modes: manual/graphics/view-modes.md
           - Debug drawing: manual/graphics/debug-drawing.md
           - Texture streaming: manual/graphics/texture-streaming.md
           - Model streaming: manual/graphics/model-streaming.md
@@ -189,6 +190,7 @@ nav:
           - Ray tracing: engine/graphics/ray-tracing.md
           - Global illumination: engine/graphics/gi.md
           - Cluster levels of detail: engine/graphics/cluster-lod.md
+          - Debug views: engine/graphics/debug-views.md
           - Particles: engine/graphics/particles.md
           - Path tracer: engine/graphics/path-tracer.md
           - BSDF: engine/graphics/bsdf.md

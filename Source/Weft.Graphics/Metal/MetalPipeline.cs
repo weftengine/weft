@@ -19,13 +19,14 @@ public sealed unsafe class MetalPipeline : Pipeline
         Group = group;
     }
 
-    internal MetalPipeline(MtlRenderPipeline* render, MtlDepthStencil* depthStencil, int cull, bool frontCounterClockwise, int primitive)
+    internal MetalPipeline(MtlRenderPipeline* render, MtlDepthStencil* depthStencil, int cull, bool frontCounterClockwise, int primitive, bool edges)
     {
         _render = render;
         _depthStencil = depthStencil;
         Cull = cull;
         FrontCounterClockwise = frontCounterClockwise;
         Primitive = primitive;
+        Edges = edges;
     }
 
     public bool IsCompute => _compute is not null;
@@ -45,6 +46,9 @@ public sealed unsafe class MetalPipeline : Pipeline
 
     /// <summary>MTLPrimitiveType (the engine's <see cref="PrimitiveTopology"/>).</summary>
     internal int Primitive { get; }
+
+    /// <summary>The triangles' edges are drawn, not their surfaces (<see cref="GraphicsPipelineDescription.Edges"/>).</summary>
+    internal bool Edges { get; }
 
     public override void Dispose()
     {

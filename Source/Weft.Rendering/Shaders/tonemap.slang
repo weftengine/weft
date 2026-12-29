@@ -33,7 +33,7 @@ struct TonemapPush
 {
     uint texture;
     uint sampler;
-    uint tonemapper;    // 0: GT7, 1: Khronos PBR Neutral
+    uint tonemapper;    // 0: GT7, 1: Khronos PBR Neutral, 2: none (the debug views that show data write what the display gets)
     uint bloomTexture;
     uint bloomSampler;
     float bloomIntensity;
@@ -385,6 +385,9 @@ float4 tonemapFs(FullscreenOutput input) : SV_Target
 {
     float3 hdr = gTextures[push.texture].SampleLevel(gSamplers[push.sampler], input.uv, 0).rgb;
     hdr = float3(gtSanitize(hdr.r), gtSanitize(hdr.g), gtSanitize(hdr.b));     // for both tone mappers: an infinity or a NaN is not a color
+    if (push.tonemapper == 2)
+        return float4(saturate(hdr), 1.0);
+
     if (push.bloomTexture != 0 && push.bloomIntensity > 0.0)
     {
         float3 bloom = gTextures[push.bloomTexture].SampleLevel(gSamplers[push.bloomSampler], input.uv, 0).rgb;

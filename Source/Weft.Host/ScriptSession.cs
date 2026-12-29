@@ -196,6 +196,17 @@ public sealed partial class ScriptSession : IDisposable
     /// <summary>What a session is made of, filled in one by one while it starts, and ended in one place whether the session ran or did not get that far.</summary>
     private sealed class Parts : IDisposable
     {
+        /// <summary>From the start on what the scripts draw and choose to see goes here: the first of them run before the session is made.</summary>
+        public Parts()
+        {
+            DebugDrawLibrary.Target = DebugDraw;
+            DebugDrawLibrary.ViewTarget = DebugView;
+        }
+
+        public DebugDraw DebugDraw { get; } = new();
+
+        public DebugViewOptions DebugView { get; } = new();
+
         public World? World;
         public LuauVm? Vm;
         public LuauVm? DeclarationVm;
@@ -251,6 +262,11 @@ public sealed partial class ScriptSession : IDisposable
             Navigation?.Dispose(); // before the world and the physics: it holds queries on the first and bakes from the second
             Physics?.Dispose(); // before the world: it has an observer in it
             World?.Dispose();
+            if (ReferenceEquals(DebugDrawLibrary.Target, DebugDraw))
+            {
+                DebugDrawLibrary.Target = null;
+                DebugDrawLibrary.ViewTarget = null;
+            }
         }
     }
 
@@ -286,14 +302,18 @@ public sealed partial class ScriptSession : IDisposable
         DeclarationVm = parts.DeclarationVm;
         DebugServer = parts.DebugServer;
         parts.TerrainPhysics = _terrainPhysics = new TerrainPhysics(World, Physics, Terrain);
-        DebugDrawLibrary.Target = DebugDraw;
+        DebugDraw = parts.DebugDraw;
+        DebugView = parts.DebugView;
     }
 
     /// <summary>
     /// The debug lines and shapes of this frame: scripts add to it (<c>debug_draw</c>), and so does the physics world when its <see cref="PhysicsWorld.DebugDraw"/> is on. The loops draw it with the world and
     /// <see cref="EndFrame"/> clears it.
     /// </summary>
-    public DebugDraw DebugDraw { get; } = new();
+    public DebugDraw DebugDraw { get; }
+
+    /// <summary>What the person at this session chose to see of how the picture is made: the scripts change it (<c>debug_draw.set_view</c>), and so do the dev overlay and the editor's menu. The renderers of the session read it.</summary>
+    public DebugViewOptions DebugView { get; }
 
     /// <summary>
     /// The player's settings, the scripts' <c>settings</c> global: <c>user://settings.xml</c> of a game, in memory for a single script. The engine's keys (window, graphics, audio) are defined, and the
@@ -1425,11 +1445,6 @@ public sealed partial class ScriptSession : IDisposable
         }
 
         _editingWorlds.Clear();
-        if (ReferenceEquals(DebugDrawLibrary.Target, DebugDraw))
-        {
-            DebugDrawLibrary.Target = null;
-        }
-
         Settings.Flush(); // what changed in the last second is not lost
         if (DebugServer is { } debugServer)
         {

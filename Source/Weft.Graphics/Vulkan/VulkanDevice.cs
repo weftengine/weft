@@ -36,6 +36,7 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
     private bool _supportsAstc;
     private bool _supportsAnisotropy;
     private bool _supportsMultiDrawIndirect;
+    private bool _supportsEdges;
     private bool _supportsDrawIndirectCount;
     private bool _supportsSamplerFilterMinMax;
     private bool _supportsRayQuery;
@@ -106,6 +107,8 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
     public override bool SupportsAstc => _supportsAstc;
 
     public override bool SupportsAnisotropy => _supportsAnisotropy;
+
+    public override bool SupportsEdges => _supportsEdges;
 
     /// <summary>The sum of the sizes of the heaps the driver marks device-local.</summary>
     public override ulong DeviceLocalBytes
@@ -474,6 +477,7 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
                 TextureCompressionBC = supported.Features.TextureCompressionBC,
                 TextureCompressionASTC_LDR = supported.Features.TextureCompressionASTC_LDR,
                 MultiDrawIndirect = supported.Features.MultiDrawIndirect,
+                FillModeNonSolid = supported.Features.FillModeNonSolid,
                 DrawIndirectFirstInstance = supported.Features.DrawIndirectFirstInstance,
                 ShaderInt64 = 1,
                 ShaderStorageImageExtendedFormats = 1,
@@ -568,6 +572,7 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
         _supportsBc = enabled.TextureCompressionBC != 0;
         _supportsAstc = enabled.TextureCompressionASTC_LDR != 0;
         _supportsMultiDrawIndirect = enabled.MultiDrawIndirect != 0;
+        _supportsEdges = enabled.FillModeNonSolid != 0;
         _supportsDrawIndirectCount = enabled12.DrawIndirectCount != 0;
         _supportsSamplerFilterMinMax = enabled12.SamplerFilterMinmax != 0;
         _supportsRayQuery = rayQuery;

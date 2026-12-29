@@ -441,6 +441,24 @@ public class GpuTerrainTests(GpuFixture gpu) : GpuTest(gpu)
             }
 
             Assert.True(colours.Count > 3, $"{colours.Count} colours");
+
+            // The views that draw the geometry, and those of its cost: the ground is in each, unlike the others (Docs/engine/graphics/debug-views.md).
+            byte[]? last = null;
+            foreach (DebugView view in new[] { DebugView.LodLevels, DebugView.Wireframe, DebugView.Overdraw, DebugView.TextureDensity, DebugView.WorldNormals })
+            {
+                debug.Debug = view;
+                byte[] image = rig.Render(source, camera, debug);
+                (byte R, byte G, byte B) corner = (image[0], image[1], image[2]);
+                int covered = 0;
+                for (int i = 0; i < image.Length; i += 4)
+                {
+                    covered += Math.Abs(image[i] - corner.R) + Math.Abs(image[i + 1] - corner.G) + Math.Abs(image[i + 2] - corner.B) > 20 ? 1 : 0;
+                }
+
+                Assert.True(covered > image.Length / 4 / 20, $"{view}: {covered} pixels are not the background");
+                Assert.NotEqual(last, image);
+                last = image;
+            }
         }
         finally
         {

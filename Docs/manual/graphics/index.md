@@ -20,6 +20,7 @@ How a game's picture is made, from the point of view of the person making the ga
 | Control exposure and the final look | [Exposure and tone mapping](tone-mapping.md) |
 | Have light bounce around a room (light probes) | [Global illumination](global-illumination.md) |
 | Add ambient occlusion, temporal anti-aliasing and bloom | [Post-processing](post-processing.md) |
+| See one part of the picture alone: the light, the triangles, the overdraw | [View modes](view-modes.md) |
 | Draw lines and shapes for debugging | [Debug drawing](debug-drawing.md) |
 | Keep large textures within the video memory | [Texture streaming](texture-streaming.md) |
 | Load big models without a hitch, and give back the ones nobody draws | [Model streaming](model-streaming.md) |

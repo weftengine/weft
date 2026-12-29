@@ -29,7 +29,7 @@ Load models with `models:load(path)` (accepts mounted paths or `uid://…`; see 
 
 Non-skinned meshes with > 4,096 triangles automatically build **cluster levels of detail** during import when `optimize` is enabled (the default; see [Importing](../assets/import.md)). The renderer selects per-cluster LODs each frame so geometric error stays below one pixel without cracks.
 
-- Inspect cluster/triangle counts, adjust the *LOD error* slider (`0` disables LOD), or enable the *Mesh clusters* debug view in the `F1` dev overlay (*Lighting*).
+- Inspect cluster/triangle counts, adjust the *LOD error* slider (`0` disables LOD), or choose the *Levels of detail* or *Mesh clusters* [view](view-modes.md) in the `F1` dev overlay (*Lighting*).
 - Shadow maps follow camera LODs; ray-traced effects (shadows, reflections, GI, path tracer) always use full-resolution meshes.
 
 ## Lights

@@ -281,6 +281,22 @@ public sealed class GizmoSettings
 
     public bool PreferGameCamera { get; set; } = true;
 
-    /// <summary>What the picture of the viewport shows: the scene as it is, or one part of how it is made. Not kept in the preferences.</summary>
-    public Weft.Rendering.DebugView View { get; set; }
+    /// <summary>What was last chosen in the viewport's menus of how the picture is made (see <see cref="ChangeView"/>). Not kept in the preferences.</summary>
+    private readonly Weft.Rendering.DebugViewOptions _view = new();
+
+    /// <summary>Changes what <paramref name="session"/> shows of how the picture is made, for the sessions after it too: the choice stays when the game is played and stopped. What a script chooses goes with its session.</summary>
+    public void ChangeView(Weft.Rendering.DebugViewOptions session, Action<Weft.Rendering.DebugViewOptions> change)
+    {
+        change(session);
+        change(_view);
+    }
+
+    /// <summary>Gives a new <paramref name="session"/> what was chosen before, unless its scripts have chosen already.</summary>
+    public void KeepView(Weft.Rendering.DebugViewOptions session)
+    {
+        if (session.IsDefault)
+        {
+            session.CopyFrom(_view);
+        }
+    }
 }

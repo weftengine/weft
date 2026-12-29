@@ -97,6 +97,9 @@ public abstract unsafe class GraphicsDevice : IDisposable
 
     public abstract bool SupportsAnisotropy { get; }
 
+    /// <summary>A pipeline can draw the edges of its triangles (<see cref="GraphicsPipelineDescription.Edges"/>): every desktop GPU can.</summary>
+    public abstract bool SupportsEdges { get; }
+
     /// <summary>
     /// How much memory the GPU keeps its own resources in, in bytes: the size of the device-local heaps of a Vulkan GPU, the recommended working set of a Metal one (which is shared with the system when the memory is unified).
     /// A budget for textures is a share of it. 0 when the API does not say.

@@ -59,6 +59,7 @@ public sealed class ViewportRenderer : IDisposable
         _device = device;
         _shaders = shaders;
         _session = session;
+        Settings = new RenderSettings { DebugOptions = session.DebugView };
         Renderer = new SceneRenderer(device, shaders)
         {
             TextureQuality = EngineSettings.GetTextureQuality(session.Settings),
@@ -106,7 +107,7 @@ public sealed class ViewportRenderer : IDisposable
     public bool HasDrawnFrame => Array.Exists(_slots, static s => s.Rendered);
 
     /// <summary>The renderer settings applied each frame in the viewport.</summary>
-    public RenderSettings Settings { get; } = new();
+    public RenderSettings Settings { get; }
 
     private void OnSettingChanged(string key)
     {

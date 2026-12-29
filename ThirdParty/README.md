@@ -271,7 +271,8 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
 - Version: 0.25.0 (`v0.25.0`, 29903ab594e6c569e41ec1bf683aff23a5356116, 2026-12-13)
 - License: MIT or public domain, as you choose (`ufbx/LICENSE.txt`)
 - Vendored: `ufbx.c` and `ufbx.h`, unchanged.
-- Built: `./build.sh native` (`Native/ufbx/`) as a shared library. The header has no export macro, so the target exports every symbol (default visibility; `WINDOWS_EXPORT_ALL_SYMBOLS`).
+- Built: `./build.sh native` (`Native/ufbx/`) as a shared library from `ufbx_shared.c`. The header has no export macro, so the target exports every symbol (default visibility; `WINDOWS_EXPORT_ALL_SYMBOLS`), and that file
+  exports the constants on Windows, which CMake leaves out.
 - Bound by: `Tools/Weft.Build/Bindings/Configs/ufbx.json` into `Source/Weft.Native.Ufbx`.
 
 ## stb_image

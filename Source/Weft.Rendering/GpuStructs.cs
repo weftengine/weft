@@ -368,13 +368,18 @@ public struct GpuLodCluster
     public Vector4 ParentBounds;
 
     public uint FirstIndex;
-    public uint IndexCount;
+
+    /// <summary>How many indices it has (bits 0 to 23) and its level of detail (bits 24 to 31), which the debug views show: see <see cref="Pack"/>.</summary>
+    public uint IndexCountLevel;
 
     /// <summary>Its error, in the mesh's units (0 at level 0).</summary>
     public float Error;
 
     /// <summary>Its parent's error: <see cref="float.PositiveInfinity"/> where nothing replaces it.</summary>
     public float ParentError;
+
+    /// <summary>The value of <see cref="IndexCountLevel"/>.</summary>
+    public static uint Pack(uint indexCount, int level) => indexCount | ((uint)level << 24);
 }
 
 /// <summary>Up to 64 clusters of one instance drawn by clusters, which one workgroup of the cull pass tests (<c>ClusterChunk</c> in <c>cull.slang</c>), 16 bytes.</summary>
@@ -492,6 +497,9 @@ public struct GpuCullData
 
     /// <summary>The choice of the clusters (<see cref="ClusterLodMath"/>): x the pixels a unit of error at a distance of 1 covers, y the nearest distance an error is seen from, z unused, w the threshold in pixels.</summary>
     public Vector4 Lod;
+
+    /// <summary>xyz: the place the clusters are chosen from, relative to the camera: zero, or where the culling was frozen (<see cref="RenderSettings.FreezeCulling"/>).</summary>
+    public Vector4 Eye;
 }
 
 /// <summary>Push constants of the cull pass.</summary>
@@ -515,7 +523,9 @@ public struct GpuDebugPush
 
     /// <summary>Multiplies the colors' alpha: less than one for the part of a line that is hidden.</summary>
     public float Alpha;
-    public uint Unused0;
+
+    /// <summary>The colour of the boxes around the meshes (<c>boundsVs</c>), which has no <see cref="Data"/>.</summary>
+    public uint Color;
     public uint Unused1;
 }
 
@@ -586,7 +596,7 @@ public struct GpuTonemapPush
     public uint Texture;
     public uint Sampler;
 
-    /// <summary>A <see cref="Tonemapper"/>.</summary>
+    /// <summary>A <see cref="Tonemapper"/>, or 2 to show the image as it is (a view of data: <see cref="DebugViews.IsData"/>).</summary>
     public uint Tonemapper;
 
     /// <summary>Upsampled bloom texture bindless index (0 when bloom is disabled).</summary>

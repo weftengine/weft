@@ -506,7 +506,7 @@ public sealed unsafe class GpuModel : IDisposable
             firsts[i] = cursor;
             foreach (ClusterData c in model.Meshes[i].Clusters?.Clusters ?? [])
             {
-                clusters[cursor++] = new GpuLodCluster { Bounds = c.Bounds, ParentBounds = c.ParentBounds, FirstIndex = c.FirstIndex, IndexCount = c.IndexCount, Error = c.Error, ParentError = c.ParentError };
+                clusters[cursor++] = new GpuLodCluster { Bounds = c.Bounds, ParentBounds = c.ParentBounds, FirstIndex = c.FirstIndex, IndexCountLevel = GpuLodCluster.Pack(c.IndexCount, c.Level), Error = c.Error, ParentError = c.ParentError };
             }
         }
 

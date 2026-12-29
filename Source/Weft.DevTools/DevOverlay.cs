@@ -77,6 +77,10 @@ public sealed class DevOverlayData
 /// </summary>
 public sealed class DevOverlay
 {
+    // The combo of the views: the views of a group are next to each other, the group before the name.
+    private static readonly DebugViewInfo[] s_views = [.. DebugViews.All];
+    private static readonly string[] s_viewNames = [.. DebugViews.All.Select(info => info.Group.Length == 0 ? info.Name : $"{info.Group}: {info.Name}")];
+
     private const int HistoryLength = 240;
 
     private readonly float[] _frameTimes = new float[HistoryLength];
@@ -508,10 +512,22 @@ public sealed class DevOverlay
                 settings.DevExposure = exposure;
             }
 
-            int view = (int)settings.Debug;
-            if (Ui.Combo("View", ref view, "Final image", "Cluster lights (heatmap)", "Single scattering", "Shadow cascades", "Ambient occlusion", "Mesh clusters"))
+            int view = Array.FindIndex(s_views, info => info.View == settings.Debug);
+            if (Ui.Combo("View", ref view, s_viewNames))
             {
-                settings.Debug = (DebugView)view;
+                settings.Debug = s_views[view].View;
+            }
+
+            bool bounds = settings.DebugOptions.ShowBounds;
+            if (Ui.Checkbox("Bounds of meshes", ref bounds))
+            {
+                settings.DebugOptions.ShowBounds = bounds;
+            }
+
+            bool freeze = settings.DebugOptions.FreezeCulling;
+            if (Ui.Checkbox("Freeze the culling", ref freeze))
+            {
+                settings.DebugOptions.FreezeCulling = freeze;
             }
 
             float lodError = settings.ClusterErrorPixels;

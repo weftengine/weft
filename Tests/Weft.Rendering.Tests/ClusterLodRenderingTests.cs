@@ -134,7 +134,7 @@ public class ClusterLodRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         long triangles = 0;
         foreach (ClusterData c in s_grid.Clusters!.Clusters)
         {
-            var cluster = new GpuLodCluster { Bounds = c.Bounds, ParentBounds = c.ParentBounds, FirstIndex = c.FirstIndex, IndexCount = c.IndexCount, Error = c.Error, ParentError = c.ParentError };
+            var cluster = new GpuLodCluster { Bounds = c.Bounds, ParentBounds = c.ParentBounds, FirstIndex = c.FirstIndex, IndexCountLevel = GpuLodCluster.Pack(c.IndexCount, c.Level), Error = c.Error, ParentError = c.ParentError };
             if (ClusterLodMath.IsDrawn(cluster, world, lod))
             {
                 triangles += c.IndexCount / 3;
@@ -460,5 +460,60 @@ public class ClusterLodRenderingTests(GpuFixture gpu) : GpuTest(gpu)
 
             Assert.True(differing == 0, $"frame {frame}: {differing} pixels changed colour");
         }
+    }
+
+    [Fact]
+    public void TheViewOfTheLevelsColoursTheMeshWhiteNearAndOtherwiseFar()
+    {
+        using var rig = new Rig(Device);
+        using RenderScene scene = GridScene(rig.Renderer);
+
+        // White is level 0; the view shades it, but leaves it grey.
+        static (int White, int Coloured) Count(byte[] pixels)
+        {
+            int white = 0;
+            int coloured = 0;
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                int most = Math.Max(pixels[i], Math.Max(pixels[i + 1], pixels[i + 2]));
+                int least = Math.Min(pixels[i], Math.Min(pixels[i + 1], pixels[i + 2]));
+                if (most - least > 25)
+                {
+                    coloured++;
+                }
+                else if (most > 60)
+                {
+                    white++;
+                }
+            }
+
+            return (white, coloured);
+        }
+
+        (int white, int coloured) = Count(rig.Render(scene, Looking(9), Settings(errorPixels: 1e-6f, debug: DebugView.LodLevels)));
+        Assert.True(white > 1000 && coloured == 0, $"as it is: {white} white, {coloured} coloured");
+        (white, coloured) = Count(rig.Render(scene, Looking(40), Settings(errorPixels: 8f, debug: DebugView.LodLevels)));
+        Assert.True(white == 0 && coloured > 50, $"coarse: {white} white, {coloured} coloured");
+    }
+
+    [Fact]
+    public void FrozenTheLevelsOfDetailAreThoseOfThePlace()
+    {
+        using var rig = new Rig(Device);
+        using RenderScene scene = GridScene(rig.Renderer);
+        RenderSettings settings = Settings(errorPixels: 1f);
+        _ = rig.Render(scene, Looking(150), settings);
+        long far = rig.Renderer.ReadExactStats()!.LodTriangles;
+
+        settings.DebugOptions.FreezeCulling = true;
+        _ = rig.Render(scene, Looking(9), settings);
+        long near = rig.Renderer.ReadExactStats()!.LodTriangles;
+        _ = rig.Render(scene, Looking(150), settings);
+        Assert.Equal(near, rig.Renderer.ReadExactStats()!.LodTriangles);
+        Assert.True(near > 2 * far, $"{near} triangles near, {far} far");
+
+        settings.DebugOptions.FreezeCulling = false;
+        _ = rig.Render(scene, Looking(150), settings);
+        Assert.Equal(far, rig.Renderer.ReadExactStats()!.LodTriangles);
     }
 }

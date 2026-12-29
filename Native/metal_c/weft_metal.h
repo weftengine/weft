@@ -332,8 +332,8 @@ WEFT_METAL_API void weft_mtl_render_encoder_set_pipeline(WeftMtlRenderEncoder* e
 
 WEFT_METAL_API void weft_mtl_render_encoder_set_depth_stencil(WeftMtlRenderEncoder* encoder, WeftMtlDepthStencil* state);
 
-/** `cull`: 0 none, 1 front, 2 back (MTLCullMode). `front_ccw`: 1 when counter-clockwise triangles are front faces. */
-WEFT_METAL_API void weft_mtl_render_encoder_set_rasterizer(WeftMtlRenderEncoder* encoder, int32_t cull, int32_t front_ccw);
+/** `cull`: 0 none, 1 front, 2 back (MTLCullMode). `front_ccw`: 1 when counter-clockwise triangles are front faces. `edges`: 1 draws the triangles' edges in place of their surfaces. */
+WEFT_METAL_API void weft_mtl_render_encoder_set_rasterizer(WeftMtlRenderEncoder* encoder, int32_t cull, int32_t front_ccw, int32_t edges);
 
 WEFT_METAL_API void weft_mtl_render_encoder_set_viewport(WeftMtlRenderEncoder* encoder, double x, double y, double width, double height, double near_depth, double far_depth);
 

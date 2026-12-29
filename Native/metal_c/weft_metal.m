@@ -856,11 +856,12 @@ void weft_mtl_render_encoder_set_depth_stencil(WeftMtlRenderEncoder* encoder, We
     [GET(id<MTLRenderCommandEncoder>, encoder) setDepthStencilState:GET(id<MTLDepthStencilState>, state)];
 }
 
-void weft_mtl_render_encoder_set_rasterizer(WeftMtlRenderEncoder* encoder, int32_t cull, int32_t front_ccw)
+void weft_mtl_render_encoder_set_rasterizer(WeftMtlRenderEncoder* encoder, int32_t cull, int32_t front_ccw, int32_t edges)
 {
     id<MTLRenderCommandEncoder> object = GET(id<MTLRenderCommandEncoder>, encoder);
     [object setCullMode:(MTLCullMode)cull];
     [object setFrontFacingWinding:front_ccw != 0 ? MTLWindingCounterClockwise : MTLWindingClockwise];
+    [object setTriangleFillMode:edges != 0 ? MTLTriangleFillModeLines : MTLTriangleFillModeFill];
 }
 
 void weft_mtl_render_encoder_set_viewport(WeftMtlRenderEncoder* encoder, double x, double y, double width, double height, double near_depth, double far_depth)

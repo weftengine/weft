@@ -37,14 +37,14 @@ The tools are in the toolbar at the top of the window:
 ![The bar over the picture, its parts marked with numbers](../../assets/screenshots/editor/viewport-toolbar.png){ width="910" }
 
 1. **Camera**: perspective or orthographic, the six views along an axis, **Show the selection**, and back to where the camera started.
-2. **View**: the final picture, or one part of how it is made: lights per cluster, shadow cascades, ambient occlusion, mesh clusters, single scattering.
-3. **Show**: what is drawn over the scene: the grid, the icons of lights and cameras with the outlines of what is selected, [colliders](../physics/rigidbody-and-colliders.md#in-the-editor), [navigation meshes](../navigation/navigation.md#in-the-editor), and the [particle effects](../graphics/particle-effects.md#in-the-editor) that play while you edit.
+2. **View**: the final picture, or one part of how it is made: unlit, wireframe, the light alone, normals, overdraw, levels of detail and more. See [View modes](../graphics/view-modes.md).
+3. **Show**: what is drawn over the scene: the grid, the icons of lights and cameras with the outlines of what is selected, the [bounds of the meshes](../graphics/view-modes.md#bounds-and-frozen-culling), [colliders](../physics/rigidbody-and-colliders.md#in-the-editor), [navigation meshes](../navigation/navigation.md#in-the-editor), and the [particle effects](../graphics/particle-effects.md#in-the-editor) that play while you edit.
 4. **Speed**: how fast the camera flies, in metres per second.
 5. **Viewport alone** (`F11`): hides the other panels, or shows them again.
 
 While the game plays, a button after **Show** chooses between the game's camera and the editor's.
 
-![The Show list: Grid, Icons and outlines, Colliders, Navigation meshes and Particle effects; the last three each have None, Of what is selected, and All](../../assets/screenshots/editor/viewport-show-list.png){ width="380" }
+![The Show list: Grid, Icons and outlines, Bounds of meshes, Freeze the culling, Colliders, Navigation meshes and Particle effects; the last three each have None, Of what is selected, and All](../../assets/screenshots/editor/viewport-show-list.png){ width="380" }
 
 A selected light shows what it reaches: the sphere of a point light, the cones of a spot light, the direction of a sun. The box of a selected [GiVolume](../graphics/global-illumination.md) is drawn too.
 

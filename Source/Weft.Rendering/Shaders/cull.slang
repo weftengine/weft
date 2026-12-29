@@ -38,7 +38,7 @@ struct LodCluster
     float4 bounds;
     float4 parentBounds;
     uint firstIndex;
-    uint indexCount;
+    uint indexCountLevel;            // the indices in bits 0..23, its level of detail in bits 24..31
     float error;
     float parentError;
 };
@@ -93,6 +93,7 @@ struct CullData
     uint instanceGroups;             // the workgroups of 64 that test the instances
     uint lodTriangleCounter;         // the index in the counters of the triangles the camera's views drew by clusters
     float4 lod;                      // x: the pixels a unit of error covers at a distance of 1, y: the nearest distance an error is seen from, w: the threshold in pixels (ClusterLodMath)
+    float4 eye;                      // xyz: where the choice of the clusters is made from, relative to the camera: 0, or the place the culling was frozen at (RenderSettings.FreezeCulling)
 };
 
 struct CullPush
@@ -153,25 +154,25 @@ float axisScale(float4x4 world)
     return max(max(length(world[0].xyz), length(world[1].xyz)), length(world[2].xyz));
 }
 
-// How many pixels an error (in the mesh's units) covers, seen from the camera (the origin: the world matrix is camera-relative) at the nearest point of the sphere; 0 for none, infinite for an infinite one
+// How many pixels an error (in the mesh's units) covers, seen from `eye` (relative to the camera, as the world matrix is) at the nearest point of the sphere; 0 for none, infinite for an infinite one
 // (ClusterLodMath.ProjectedError).
-float projectedError(float4 sphere, float error, float4x4 world, float scale, float4 lod)
+float projectedError(float4 sphere, float error, float4x4 world, float scale, float4 lod, float3 eye)
 {
     if (error <= 0.0)
         return 0.0;
     if (isinf(error))
         return error;
     float3 center = mul(float4(sphere.xyz, 1.0), world).xyz;
-    float distance = max(length(center) - (sphere.w * scale), lod.y);
+    float distance = max(length(center - eye) - (sphere.w * scale), lod.y);
     return error * scale * lod.x / distance;
 }
 
 // The camera's choice: the cluster's error looks small enough and its parent's does not. The clusters of a group share their parent's sphere and error, so they all choose alike, and one level is drawn at each
 // place of the mesh.
-bool chosen(LodCluster* cluster, float4x4 world, float scale, float4 lod)
+bool chosen(LodCluster* cluster, float4x4 world, float scale, float4 lod, float3 eye)
 {
-    return projectedError(cluster->bounds, cluster->error, world, scale, lod) <= lod.w
-        && projectedError(cluster->parentBounds, cluster->parentError, world, scale, lod) > lod.w;
+    return projectedError(cluster->bounds, cluster->error, world, scale, lod, eye) <= lod.w
+        && projectedError(cluster->parentBounds, cluster->parentError, world, scale, lod, eye) > lod.w;
 }
 
 // Whether the box (camera-relative, as the record has it) is hidden by the pyramid: the nearest depth it can have is farther than the farthest depth the pyramid holds over the box's footprint (reverse-Z: the
@@ -219,7 +220,8 @@ bool hiddenByPyramid(CullData* data, float3 center, float3 extents)
 }
 
 // Appends a draw of instance `index` (indexCount indices from firstIndex) to its range in a view's commands.
-void appendCommand(CullData* data, uint range, uint viewIndex, uint indexCount, uint firstIndex, uint index)
+// The `level` of detail goes with it for the debug views, in the field that is added to the indices' values: the shaders take it off again (SV_VertexID is the index's own value), except Metal's.
+void appendCommand(CullData* data, uint range, uint viewIndex, uint indexCount, uint firstIndex, uint index, uint level)
 {
     uint slot;
     InterlockedAdd(data->counters[(viewIndex * data->rangeCount) + range], 1u, slot);
@@ -231,22 +233,27 @@ void appendCommand(CullData* data, uint range, uint viewIndex, uint indexCount, 
     command[0] = indexCount;
     command[1] = 1;
     command[2] = firstIndex;
+#ifndef WEFT_METAL
+    command[3] = level;
+#else
     command[3] = 0;
+#endif
     command[4] = index;
 }
 
 // Appends the draw of an instance to its range in a view's commands.
 void listInstance(CullData* data, Instance* instance, uint index, uint viewIndex)
 {
-    appendCommand(data, instance->range, viewIndex, instance->indexCount, instance->firstIndex, index);
+    appendCommand(data, instance->range, viewIndex, instance->indexCount, instance->firstIndex, index, 0u);
 }
 
 // Appends the draw of a cluster of instance `index` to the instance's range in a view's commands; a view of the camera's also counts its triangles.
 void listCluster(CullData* data, Instance* instance, uint index, LodCluster* cluster, uint viewIndex, bool camera)
 {
-    appendCommand(data, instance->range, viewIndex, cluster->indexCount, instance->firstIndex + cluster->firstIndex, index);
+    uint indexCount = cluster->indexCountLevel & 0xFFFFFFu;
+    appendCommand(data, instance->range, viewIndex, indexCount, instance->firstIndex + cluster->firstIndex, index, cluster->indexCountLevel >> 24);
     if (camera)
-        InterlockedAdd(data->counters[data->lodTriangleCounter], cluster->indexCount / 3);
+        InterlockedAdd(data->counters[data->lodTriangleCounter], indexCount / 3);
 }
 
 // Where a cluster is, as a box the views and the pyramid test: the cube around its sphere, camera-relative.
@@ -269,7 +276,7 @@ void cullCluster(CullData* data, uint chunkIndex, uint lane, uint thread, uint v
     Instance* instance = push.frame->instances + chunk->instance;
     LodCluster* cluster = chunk->clusters + lane;
     float scale = axisScale(instance->world);
-    if (!chosen(cluster, instance->world, scale, data->lod))
+    if (!chosen(cluster, instance->world, scale, data->lod, data->eye.xyz))
         return;
 
     if (data->cullEnabled != 0)

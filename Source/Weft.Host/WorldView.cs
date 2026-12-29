@@ -29,6 +29,7 @@ public sealed class WorldView : IDisposable
         _shaders = shaders;
         _session = session;
         _overlay = overlay;
+        Settings = new RenderSettings { DebugOptions = session.DebugView };
         _world = new RenderWorld(session.World, session.Models, session.Environments, session.Materials, session.Animation, session.Particles, session.Terrain, session.Textures);
         EngineSettings.ApplyBudgets(session.Settings, null, session.Models);
         EngineSettings.ApplyGraphics(_session.Settings, Settings);
@@ -36,7 +37,7 @@ public sealed class WorldView : IDisposable
     }
 
     /// <summary>The renderer settings applied each frame (driven by <see cref="EngineSettings"/> and any <see cref="PostProcess"/> component in the world).</summary>
-    public RenderSettings Settings { get; } = new();
+    public RenderSettings Settings { get; }
 
     /// <summary>
     /// Whether the renderer streams the world textures (see <see cref="SceneRenderer.TextureStreaming"/>); read when the renderer is made, at the first frame that needs it. A view that draws one image to keep (a screenshot)

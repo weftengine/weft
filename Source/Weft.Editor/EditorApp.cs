@@ -557,6 +557,7 @@ public static unsafe partial class EditorApp
         private void MakeViewport()
         {
             EditorProject project = _projects.Current!;
+            ctx.Gizmo.KeepView(project.Session.DebugView);
             ctx.Viewport = new ViewportRenderer(_device, _shaders, project.Session, _loop.FramesInFlight, project.IsPlaying, () => ctx.ViewportFocused, () => ctx.ViewportHovered);
         }
 

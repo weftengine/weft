@@ -2,16 +2,6 @@
 // forward.slang (common.slang, the BSDF, the environment, the light probes, the shadows and, for the variant that traces rays, the ray-traced shadows and reflections) and after the includer's push constants: they
 // are a struct whose first two members are the frame (FrameData*) and, for the debug view of the clusters, the first command of an indirect draw (uint*, 0 for a direct one), and are named `push`.
 
-// A colour of its own for each draw (the debug view of the clusters): a hash of the instance and the draw's first index (a direct draw's number, 0).
-float3 drawColor(uint instance, uint draw)
-{
-    uint h = (instance * 0x9E3779B1u) ^ (draw * 0x85EBCA77u);
-    h ^= h >> 15;
-    h *= 0x2C1B3C6Du;
-    h ^= h >> 12;
-    return float3(float(h & 255u), float((h >> 8) & 255u), float((h >> 16) & 255u)) / 255.0 * 0.75 + 0.25;
-}
-
 // The widest anisotropic filtering the materials' samplers allow (GpuModel.MaxAnisotropy): the hardware samples a sharper level than the pixel's footprint is wide when the footprint is long and thin, by
 // up to this ratio, and the feedback below has to ask for the level it samples.
 static const float MAX_ANISOTROPY = 8.0;
@@ -87,17 +77,123 @@ float4 sampleTexture(Material material, uint slot, uint texture, uint sampler, f
     return gTextures[texture].Sample(gSamplers[sampler], transformed);
 }
 
+// Blue at 0, then cyan, green, yellow, and red at 1.
+float3 viewRamp(float t)
+{
+    t = saturate(t);
+    return float3(saturate(1.5 - abs(4.0 * t - 3.0)), saturate(1.5 - abs(4.0 * t - 2.0)), saturate(1.5 - abs(4.0 * t - 1.0)));
+}
+
 // How many lights a cluster has: nothing is dark, then blue, cyan, green, yellow and red from one light to eight or more.
 float3 heatmap(uint count)
 {
     if (count == 0)
         return float3(0.02, 0.02, 0.02);
 
-    float t = saturate(float(count - 1) / 7.0);
-    return float3(saturate(1.5 - abs(4.0 * t - 3.0)), saturate(1.5 - abs(4.0 * t - 2.0)), saturate(1.5 - abs(4.0 * t - 1.0)));
+    return viewRamp(float(count - 1) / 7.0);
 }
 
 // The geometric frame of the pixel: the normal and, when the material uses a normal map, a clearcoat normal map or anisotropy, the tangent and bitangent that go with it. Seen from behind (a
+
+// ---- The debug views that show data in place of light (DEBUG_DATA and up): the colours are what the display gets, not light ----
+
+float3 displayColor(float3 c)
+{
+    c = saturate(c);
+    return select(c <= 0.0031308, c * 12.92, 1.055 * pow(c, 1.0 / 2.4) - 0.055);
+}
+
+// Every level of detail its own colour: 0 (the mesh or the ground as it is) white, then red, orange, yellow, green, cyan, blue, violet, and dark from there.
+float3 levelColor(uint level)
+{
+    static const float3 COLORS[8] = {
+        float3(0.92, 0.92, 0.92), float3(0.90, 0.22, 0.20), float3(0.95, 0.55, 0.15), float3(0.93, 0.86, 0.25),
+        float3(0.30, 0.75, 0.30), float3(0.25, 0.75, 0.85), float3(0.25, 0.40, 0.90), float3(0.60, 0.30, 0.80) };
+    return level < 8 ? COLORS[level] : float3(0.35, 0.35, 0.40) / float(level - 7);
+}
+
+// DEBUG_TEXTURE_DENSITY and DEBUG_MIP_LEVELS: the base color texture at `uv` (the coordinates it is sampled at), whose full size is `packedSize` when it is streamed. A surface without the texture is grey.
+float3 textureView(uint view, uint texture, uint packedSize, float2 uv, float3 worldPosition)
+{
+    float2 dx = ddx(uv);
+    float2 dy = ddy(uv);
+    float3 px = ddx(worldPosition);
+    float3 py = ddy(worldPosition);
+    if (texture == 0)
+        return float3(0.25, 0.25, 0.25);
+
+    uint width;
+    uint height;
+    uint levels;
+    gTextures[NON_UNIFORM(texture)].GetDimensions(0, width, height, levels);
+    float2 loaded = float2(float(width), float(height));
+    float2 size = packedSize != 0 ? float2(float(packedSize & 0xFFFFu), float(packedSize >> 16)) : loaded;
+    if (view == DEBUG_TEXTURE_DENSITY)
+    {
+        // Texels a metre: the root of the texels over the square metres that the pixel covers. 32 is blue, 256 green, 2048 red.
+        float2 tx = dx * size;
+        float2 ty = dy * size;
+        float texels = abs(tx.x * ty.y - tx.y * ty.x);
+        float area = length(cross(px, py));
+        return viewRamp((log2(sqrt(texels / max(area, 1e-20)) + 1e-6) - 5.0) / 6.0);
+    }
+
+    float wanted;
+    if (!footprintLevel(dx, dy, size, wanted))
+        return float3(0.25, 0.25, 0.25);
+
+    // Magenta: the level the pixel needs is not loaded yet (or does not fit in the budget), so it is blurred.
+    float missing = log2(max(size.x, 1.0) / max(loaded.x, 1.0));
+    if (missing > max(floor(wanted), 0.0) + 0.5)
+        return float3(1.0, 0.0, 1.0);
+
+    return levelColor(uint(clamp(wanted, 0.0, 15.0)));
+}
+
+// The colour of a data view, from the surface of a pixel. (The overdraw and the wireframe are drawn by view_modes.slang.)
+float3 surfaceView(FrameData* frame, uint view, uint instance, uint draw, Material material, float2 uv0, float2 uv1, float3 worldPosition, float3 baseColor, float metallic, float roughness, float occlusion, float3 emissive, float3 N, float3 geometricNormal, float3 V)
+{
+    switch (view)
+    {
+    case DEBUG_UNLIT:
+        return displayColor(baseColor);
+    case DEBUG_NORMALS:
+        return N * 0.5 + 0.5;
+    case DEBUG_ROUGHNESS:
+        return float3(roughness, roughness, roughness);
+    case DEBUG_METALLIC:
+        return float3(metallic, metallic, metallic);
+    case DEBUG_MATERIAL_OCCLUSION:
+        return float3(occlusion, occlusion, occlusion);
+    case DEBUG_EMISSIVE:
+        return displayColor(emissive * sceneExposure(frame));
+    case DEBUG_DEPTH:
+    {
+        // Black at the camera, half at 20 m, white far away.
+        float depth = max(-mul(float4(worldPosition, 1.0), frame->view).z, 0.0);
+        float shade = depth / (depth + 20.0);
+        return float3(shade, shade, shade);
+    }
+    case DEBUG_LOD_LEVELS:
+    {
+        uint level = 0;
+#ifndef WEFT_METAL
+        if (uint64_t(push.commands) != 0)
+            level = push.commands[draw * 5u + 3u];      // the cull pass left it there (appendCommand)
+#endif
+        return levelColor(level) * (0.35 + 0.65 * saturate(dot(geometricNormal, V)));
+    }
+    case DEBUG_TEXTURE_DENSITY:
+    case DEBUG_MIP_LEVELS:
+    {
+        float2 uv = ((material.textures1.z >> SLOT_BASE_COLOR) & 1u) != 0 ? uv1 : uv0;
+        uv = transformUv(material.transforms[SLOT_BASE_COLOR * 2], material.transforms[SLOT_BASE_COLOR * 2 + 1], uv);
+        return textureView(view, material.textures0.x, material.streamSizes[0][0], uv, worldPosition) * (0.35 + 0.65 * saturate(dot(geometricNormal, V)));
+    }
+    default:
+        return baseColor;
+    }
+}
 
 // The lighting of the forward pass, from the surface of a pixel: the sun and its shadow, the lights of the pixel's cluster, the environment (or the two-colour hemisphere) and the light probes, the layers of the BSDF
 // (specular, anisotropy, clearcoat, sheen: read from `material` where its `flags` say it has them), the exposure, and the debug views. The pixel's own surface is what the caller worked out: `baseColor`, `metallic`,
@@ -110,6 +206,26 @@ float4 shadeForward(
     float3 N, float3 T, float3 B, float3 geometricNormal, float3 V, float3 faceNormal)
 {
     FrameData* frame = push.frame;
+    uint view = frame->counts.y;
+    if (view >= DEBUG_DATA)
+    {
+        float3 shown = surfaceView(frame, view, instance, draw, material, uv0, uv1, worldPosition, baseColor.rgb, metallic, roughness, saturate(occlusion / max(gtao, 1e-3)), emissive, N, geometricNormal, V);
+        return float4(finiteColor(shown), (flags & FLAG_ALPHA_BLEND) != 0 ? alpha : 0.0);
+    }
+
+    if (view >= DEBUG_LIGHTING && view <= DEBUG_REFLECTIONS)
+    {
+        // The light alone: the surface is a plain grey, or a mirror, without the layers of its material.
+        bool mirror = view == DEBUG_REFLECTIONS;
+        baseColor.rgb = mirror ? float3(0.95, 0.95, 0.95) : float3(0.5, 0.5, 0.5);
+        metallic = mirror ? 1.0 : 0.0;
+        roughness = mirror ? 0.045 : 1.0;
+        emissive = float3(0.0, 0.0, 0.0);
+        flags &= ~(FLAG_SPECULAR | FLAG_ANISOTROPY | FLAG_CLEARCOAT | FLAG_SHEEN);
+        if (view == DEBUG_LIGHTING)
+            N = geometricNormal;
+    }
+
     BsdfSurface surface;
     if ((flags & FLAG_SPECULAR) != 0)
     {

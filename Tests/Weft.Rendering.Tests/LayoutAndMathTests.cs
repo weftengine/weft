@@ -20,7 +20,7 @@ public class LayoutAndMathTests
         Assert.Equal(80, Unsafe.SizeOf<GpuShadowCascade>());
         Assert.Equal(96, Unsafe.SizeOf<GpuLocalShadow>());
         Assert.Equal(16, Unsafe.SizeOf<GpuShadowPush>());
-        Assert.Equal(224, Unsafe.SizeOf<GpuCullData>());
+        Assert.Equal(240, Unsafe.SizeOf<GpuCullData>());
         Assert.Equal(192, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.Chunks)));   // cull.slang's CullData: after the camera's delta, the chunks, two uints and the choice's float4
         Assert.Equal(208, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.Lod)));
         Assert.Equal(48, Unsafe.SizeOf<GpuLodCluster>());       // cull.slang's LodCluster: two spheres, two uints, two errors

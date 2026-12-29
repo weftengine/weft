@@ -40,7 +40,8 @@ public class ShaderCompilationTests
     [InlineData("ibl.slang", new[] { "downsampleFace", "prefilterFace", "projectSh" })]
     [InlineData("sky.slang", new[] { "skyVs", "skyFs" })]
     [InlineData("fog_background.slang", new[] { "fogVs", "fogFs" })]
-    [InlineData("debug_draw.slang", new[] { "lineVs", "triangleVs", "debugFs" })]
+    [InlineData("debug_draw.slang", new[] { "lineVs", "triangleVs", "boundsVs", "debugFs" })]
+    [InlineData("view_modes.slang", new[] { "wireVs", "overdrawVs", "viewFs" })]
     [InlineData("tlas_instances.slang", new[] { "buildTlasInstances" })]
     [InlineData("rt_trace.slang", new[] { "traceRays" })]
     [InlineData("pathtrace.slang", new[] { "pathTrace" }, "rt_material.slang")]
@@ -53,7 +54,7 @@ public class ShaderCompilationTests
     [InlineData("particles_sim.slang", new[] { "particlesReset", "particlesSimulate", "particlesEmit", "particlesArgs" }, "particles_common.slang", "particles_noise.slang")]
     [InlineData("particles_draw.slang", new[] { "particlesVs", "particlesFs" }, "particles_common.slang", "shadows.slang", "gi.slang", "environment.slang")]
     [InlineData("particles_sort.slang", new[] { "particlesSortLocal", "particlesSortStep", "particlesSortMerge" }, "particles_common.slang")]
-    [InlineData("terrain.slang", new[] { "terrainDepthVs", "terrainShadowVs", "terrainHolesFs", "terrainForwardVs", "terrainForwardFs" }, "forward_common.slang", "shadows.slang", "gi.slang", "environment.slang", "bsdf.slang")]
+    [InlineData("terrain.slang", new[] { "terrainDepthVs", "terrainShadowVs", "terrainHolesFs", "terrainForwardVs", "terrainForwardFs", "terrainViewVs", "terrainViewFs" }, "forward_common.slang", "shadows.slang", "gi.slang", "environment.slang", "bsdf.slang")]
     public void AShippedShaderCompilesWithItsEntryPointsAndTheModulesItShares(string file, string[] entryPoints, params string[] modules)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
