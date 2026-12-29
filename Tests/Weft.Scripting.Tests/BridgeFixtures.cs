@@ -26,6 +26,8 @@ public enum Traits
 [WeftClass(Creatable = true)]
 public partial class Animal : EngineObject
 {
+    /// <summary>How many were destroyed on this thread: other tests, which run beside, destroy theirs on their own.</summary>
+    [ThreadStatic]
     public static int DestroyedCount;
 
     /// <summary>What it is called.</summary>
