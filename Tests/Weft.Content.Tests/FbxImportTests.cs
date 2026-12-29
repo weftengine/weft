@@ -346,6 +346,7 @@ public sealed class FbxImportTests
         using var folder = new TempFolder();
         string path = Path.Combine(folder.Root, "stretch.fbx");
         string fbx = FbxFixtures.AnimationOnlyClip()
+            .ReplaceLineEndings("\n") // a checkout on Windows has the other line ends
             .Replace("""P: "Lcl Translation", "Lcl Translation", "", "A",0,0,0""", """P: "Lcl Scaling", "Lcl Scaling", "", "A",2,1,1""", StringComparison.Ordinal)
             .Replace("""P: "Lcl Translation", "Lcl Translation", "", "A",0,100,0""", """P: "InheritType", "enum", "", "",2""", StringComparison.Ordinal)
             .Replace("\"Lcl Translation\"\n", "\"Lcl Scaling\"\n", StringComparison.Ordinal);
