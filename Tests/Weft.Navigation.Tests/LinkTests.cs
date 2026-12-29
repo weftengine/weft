@@ -233,6 +233,80 @@ public sealed class LinkTests : NavigationFixture
     }
 
     [Fact]
+    public void AnAgentThatOnlySteersIsNeverPutAnywhereByALink()
+    {
+        Entity volume = Gap();
+        Entity link = AddLink(new Double3(-3, 0, 0), new Vector3(6, 0, 0));
+        Entity agent = AddAgent(West, new NavAgent { SteerOnly = true });
+        Frame();
+        bool Step(Func<bool> done)
+        {
+            Transform at = Ecs.Get<Transform>(agent);
+            at.Position += Navigation.GetVelocity(agent) * (1f / 60);
+            Ecs.Set(agent, at);
+            return done();
+        }
+
+        Assert.True(Navigation.SetDestination(agent, East));
+        Assert.True(RunUntil(() => Step(() => Navigation.GetLink(agent) == link && PositionOf(agent).X > -1), 900));
+
+        // The mesh is replaced while it is over the gap, and its crossing is cut short there: it stays where it is.
+        _ = BakeToFile(volume, "again.wnav");
+        Double3 here = PositionOf(agent);
+        Run(3);
+        Assert.Equal(here, PositionOf(agent));
+        Assert.Equal(link, Navigation.GetLink(agent));
+        Assert.True(Navigation.FinishLink(agent));
+        Run(3);
+        Assert.Equal(here, PositionOf(agent));
+        Assert.Equal(0ul, Navigation.GetLink(agent).Id);
+
+        // What moves it takes it to the other side: it is led on from there.
+        Ecs.Set(agent, Transform.At(new Double3(4, 0, 0)));
+        Assert.True(RunUntil(() => Step(() => Navigation.HasArrived(agent)), 900), $"the agent is at {PositionOf(agent)}");
+
+        // The same in the crowd it began in.
+        Assert.True(Navigation.SetDestination(agent, West));
+        Assert.True(RunUntil(() => Step(() => Navigation.GetLink(agent) == link && PositionOf(agent).X < 1), 900));
+        here = PositionOf(agent);
+        Assert.True(Navigation.FinishLink(agent));
+        Run(3);
+        Assert.Equal(here, PositionOf(agent));
+    }
+
+    [Fact]
+    public void ACrossingThatBeginsAndEndsInOneUpdateSaysSoInThatOrder()
+    {
+        _ = Gap();
+        _ = AddLink(new Double3(-3, 0, 0), new Vector3(6, 0, 0), new NavLink { Speed = 10_000 });
+        Entity agent = AddAgent(West, new NavAgent { MaxSpeed = 20, MaxAcceleration = 100 });
+        int update = 0;
+        var said = new List<(string, int)>();
+        _ = Navigation.LinkStarted.Connect((_, _) => said.Add(("start", update)));
+        _ = Navigation.LinkEnded.Connect((_, _) => said.Add(("end", update)));
+        Frame();
+        Assert.True(Navigation.SetDestination(agent, East));
+        for (; update < 100 && said.Count < 2; update++)
+        {
+            Navigation.Update(0.25f);
+        }
+
+        Assert.Equal([("start", said[0].Item2), ("end", said[0].Item2)], said);
+    }
+
+    [Fact]
+    public void ALinkConnectsGroundRightAtTheBorderOfTheVolume()
+    {
+        // The ground goes on past the volume: the mesh ends at its border, where no tile follows.
+        AddFloor(size: 60);
+        Entity volume = AddVolume();
+        _ = BakeToFile(volume);
+        Entity[] links = [AddLink(new Double3(6, 0, 2), new Vector3(6, 0, 0)), AddLink(new Double3(2, 0, 6), new Vector3(0, 0, 6)), AddLink(new Double3(-12, 0, -12), new Vector3(4, 0, 4)), AddLink(new Double3(12, 0, 12), new Vector3(-4, 0, -4))];
+        Frame();
+        Assert.All(links, link => Assert.True(Navigation.IsLinkConnected(link), Navigation.WhyNotConnected(link)));
+    }
+
+    [Fact]
     public void AnObstacleOnAnEndClosesTheLinkUntilItGoes()
     {
         Entity volume = Gap(dynamic: true);
@@ -365,19 +439,53 @@ public sealed class LinkTests : NavigationFixture
             _ = AddAgent(new Double3(-10 + (i % 10 * 0.7), 0, -10 + (i / 10 * 0.8)));
         }
 
+        double x = PositionOf(second).X;
         Run(2);
         Assert.True(Navigation.CrowdCapacity(volume) > 64);
+        Assert.Equal(link, Navigation.GetLink(second));
+        Assert.InRange(PositionOf(second).X, x, x + 0.1); // it goes on over the gap at its speed
         Assert.True(RunUntil(() => Navigation.HasArrived(second), 900), $"the agent is at {PositionOf(second)}");
 
-        // The mesh goes, and the agent with it.
+        // Another mesh takes the place of this one.
+        int ended = 0;
+        _ = Navigation.LinkEnded.Connect((_, _) => ended++);
         Entity third = AddAgent(new Double3(-5, 0, 3));
         Frame();
         OntoTheLink(third, -4);
+        ended = 0;
+        x = PositionOf(third).X;
+        uint again = BakeToFile(volume, "again.wnav");
+        Run(2);
+        Assert.Equal(link, Navigation.GetLink(third));
+        Assert.InRange(PositionOf(third).X, x, x + 0.1);
+        Assert.True(Navigation.SetDestination(third, new Double3(8, 0, -6))); // it can be sent elsewhere on its way
+        Assert.False(Navigation.SetDestination(third, new Double3(0, 0, -6)));
+        Assert.True(RunUntil(() => Navigation.HasArrived(third), 900), $"the agent is at {PositionOf(third)}");
+        Assert.Equal(-6, PositionOf(third).Z, 0.6);
+        Assert.Equal(1, ended);
+
+        // The mesh goes and none comes: the agent lands, and stands there.
+        Entity fourth = AddAgent(new Double3(-5, 0, 3));
+        Frame();
+        OntoTheLink(fourth, 2);
+        Ecs.Ensure<NavMeshVolume>(volume).NavMesh = 0;
+        Assert.True(RunUntil(() => Navigation.GetLink(fourth).Id == 0, 600));
+        Assert.True((PositionOf(fourth) - new Double3(3, 0, 0)).Length() < 0.3, $"the agent is at {PositionOf(fourth)}");
+        Assert.Equal(2, ended);
+
+        // A script that takes the agent off the link ends it at once, whatever crowd it is in.
+        Ecs.Ensure<NavMeshVolume>(volume).NavMesh = again;
+        Run(2);
+        Ecs.Set(fourth, Transform.At(new Double3(-5, 0, 3)));
+        Run(2);
+        OntoTheLink(fourth, 2);
         Ecs.Ensure<NavMeshVolume>(volume).NavMesh = 0;
         Run(2);
-        Assert.Equal(0ul, Navigation.GetLink(third).Id);
-        Ecs.Destroy(third);
+        Assert.Equal(link, Navigation.GetLink(fourth));
+        Ecs.Set(fourth, Transform.At(new Double3(-5, 0, 3)));
         Run(2);
+        Assert.Equal(0ul, Navigation.GetLink(fourth).Id);
+        Assert.Equal(new Double3(-5, 0, 3), PositionOf(fourth));
     }
 
     [Theory]

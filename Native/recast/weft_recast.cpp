@@ -862,6 +862,9 @@ int32_t AddTileData(dtNavMesh* mesh, const uint8_t* data, size_t size)
     return NV_OK;
 }
 
+// How many tiles there may be over each other in one place of a mesh that has links (the engine's dynamic meshes have up to 3).
+constexpr int kMaxTileLayers = 4;
+
 // Which tile, of the 3 by 3 round a box, a point is in, as Detour's builder has it: 0xff is the box itself (its low borders count as in it, its high ones do not).
 unsigned char SideOf(const NvVec3& p, const dtMeshHeader& h)
 {
@@ -883,29 +886,33 @@ bool StartsIn(const NvLink& link, const dtMeshHeader& h)
 }
 
 // The data of a tile with `links` in place of the off-mesh connections it has: the ground is copied, and what Detour's builder adds for connections (two vertices, a polygon and the connection for each that starts
-// in the tile, and room for the links of both ends) is added again. A buffer of dtAlloc; null when there is no memory or no room for the polygons.
-DtBuffer Weave(const dtMeshTile& tile, const std::vector<NvLink>& links, int& outSize)
+// in the tile, and room for the links of both ends) is added again. The tile takes as many links as it has room for in `maxPolys` polygons; `outAll` says whether that is all of them. A buffer of dtAlloc; null when
+// there is no memory.
+DtBuffer Weave(const dtMeshTile& tile, const std::vector<NvLink>& links, int maxPolys, int& outSize, bool& outAll)
 {
     const dtMeshHeader& h = *tile.header;
     const int groundPolys = h.offMeshBase, groundVerts = h.vertCount - 2 * h.offMeshConCount;
+    const int room = std::min({maxPolys, 0xffff - 1, groundPolys + (0xffff - 1 - groundVerts) / 2}) - groundPolys;
     std::vector<const NvLink*> stored;
-    int ends = 0;
+    int landing = 0;
+    outAll = true;
     for (const NvLink& link : links)
     {
         if (StartsIn(link, h))
         {
-            stored.push_back(&link);
-            ends++;
+            if (static_cast<int>(stored.size()) < room)
+                stored.push_back(&link);
+            else
+                outAll = false;
         }
         if (SideOf(link.end, h) == 0xff)
-            ends++;
+            landing++;
     }
     const int count = static_cast<int>(stored.size());
-    if (groundVerts + 2 * count >= 0xffff || groundPolys + count >= 0xffff)
-        return nullptr;
 
-    // The room for the links of the ground is a link for each edge and two more for one on the border of the tile.
-    int maxLinks = 2 * ends;
+    // Detour makes a link both ways between the ground and a connection's start, one to the ground at its end in each layer of the tile there, and one back from that ground. The room for the links of the ground is a
+    // link for each edge and two more for one on the border of the tile.
+    int maxLinks = (2 + kMaxTileLayers) * count + landing;
     for (int i = 0; i < groundPolys; i++)
         for (int j = 0; j < tile.polys[i].vertCount; j++)
             maxLinks += (tile.polys[i].neis[j] & DT_EXT_LINK) ? 3 : 1;
@@ -976,20 +983,19 @@ DtBuffer Weave(const dtMeshTile& tile, const std::vector<NvLink>& links, int& ou
     return data;
 }
 
-// Puts a tile in again with the links it should have.
+// Puts a tile in again with the links it should have: NV_ERR_FULL when it has no room for all of them (it then has those with the lowest ids).
 int32_t Reweave(dtNavMesh* mesh, const dtMeshTile* tile, const std::vector<NvLink>& links)
 {
     int size = 0;
-    DtBuffer data = Weave(*tile, links, size);
+    bool all = true;
+    DtBuffer data = Weave(*tile, links, mesh->getParams()->maxPolys, size, all);
     if (!data)
         return NV_ERR_MEMORY;
-    if (reinterpret_cast<const dtMeshHeader*>(data.get())->polyCount > mesh->getParams()->maxPolys)
-        return NV_ERR_FULL; // the tile stays as it is
     mesh->removeTile(mesh->getTileRef(tile), nullptr, nullptr);
     if (dtStatusFailed(mesh->addTile(data.get(), size, DT_TILE_FREE_DATA, 0, nullptr)))
         return NV_ERR_FULL;
     data.release();
-    return NV_OK;
+    return all ? NV_OK : NV_ERR_FULL;
 }
 
 bool SameLink(const NvLink& a, const NvLink& b)
@@ -1367,7 +1373,8 @@ NvBlob* nv_navmesh_serialize(const NvNavMesh* mesh)
         {
             // Without the links, and without what Detour wrote in the tile while it was in use: the same mesh is always the same bytes.
             int size = 0;
-            const DtBuffer ground = Weave(*tile, {}, size);
+            bool all = true;
+            const DtBuffer ground = Weave(*tile, {}, mesh->mesh->getParams()->maxPolys, size, all);
             if (!ground)
                 return nullptr;
             w.U32(static_cast<uint32_t>(size));

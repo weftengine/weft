@@ -16,8 +16,7 @@ public sealed partial class NavigationSystem
 
     private readonly HashSet<ulong> _warnedLinks = [];
     private readonly List<uint> _goneLinks = [];
-    private readonly List<(Entity Agent, Entity Link)> _linkStarts = [];
-    private readonly List<(Entity Agent, Entity Link)> _linkEnds = [];
+    private readonly List<(Entity Agent, Entity Link, bool Over)> _linkEvents = [];
 
     /// <summary>A link that is switched on, with its ends in the world.</summary>
     private readonly record struct FoundLink(Entity Entity, NavLink Link, Double3 Start, Double3 End, bool HasEnd);
@@ -50,7 +49,7 @@ public sealed partial class NavigationSystem
         public bool Seen;
     }
 
-    /// <summary>An agent's way over a link.</summary>
+    /// <summary>An agent's way over a link, in the space of its volume: it needs neither the link nor the crowd or the mesh it began in, which may go before it is over.</summary>
     private sealed class Crossing
     {
         public Entity Link;
@@ -150,7 +149,7 @@ public sealed partial class NavigationSystem
 
     /// <summary>
     /// Ends the crossing of a link, for a link whose <see cref="NavLink.Motion"/> is <see cref="NavLinkMotion.Manual"/>: the agent on <paramref name="entity"/> walks on from the link's end in the next update, and is put there if it is not
-    /// near it. A crossing of another motion is cut short in the same way.
+    /// near it (an agent that is <see cref="NavAgent.SteerOnly"/> is never put anywhere: it goes on from where it is). A crossing of another motion is cut short in the same way.
     /// </summary>
     /// <returns>False when the agent is not on a link.</returns>
     /// <exception cref="ValueException">The entity has no <see cref="NavAgent"/>.</exception>
@@ -296,12 +295,18 @@ public sealed partial class NavigationSystem
             return LinkProblem.NoEnd;
         }
 
+        // A tile has its low borders and not its high ones: an end on the outer border of the volume would be in none.
+        Vector3 most = (settings.Size / 2) - new Vector3(settings.CellSize / 8);
+        state.Start = Inside(state.Start);
+        state.End = Inside(state.End);
+
         float tile = settings.BakeTileSize * settings.CellSize;
         int across = Math.Abs(Column(state.Start.X, settings.Size.X) - Column(state.End.X, settings.Size.X));
         int along = Math.Abs(Column(state.Start.Z, settings.Size.Z) - Column(state.End.Z, settings.Size.Z));
         return across > 1 || along > 1 ? LinkProblem.TooLong : LinkProblem.None;
 
         int Column(float at, float size) => (int)MathF.Floor((at + (size / 2)) / tile);
+        Vector3 Inside(Vector3 at) => new(Math.Clamp(at.X, -most.X, most.X), at.Y, Math.Clamp(at.Z, -most.Z, most.Z));
     }
 
     private static void GiveLinks(VolumeState volume, NavMeshInstance mesh)
@@ -386,12 +391,12 @@ public sealed partial class NavigationSystem
             Speed = speed,
             ByOthers = link.Link.Motion == NavLinkMotion.Manual || state.Settings.SteerOnly,
         };
-        _linkStarts.Add((state.Entity, link.Entity));
+        _linkEvents.Add((state.Entity, link.Entity, false));
         return true;
     }
 
-    // Moves an agent on over its link.
-    private void Cross(AgentState state, VolumeState volume, NavCrowd crowd, Crossing crossing, float time)
+    // Moves an agent on over its link. Without a crowd (its own went with a bake, or was made bigger) it only gets to the end, and joins one from there.
+    private void Cross(AgentState state, VolumeState volume, NavCrowd? crowd, Crossing crossing, float time)
     {
         if (!_ecs.TryGet(state.Entity, out Transform transform))
         {
@@ -420,14 +425,12 @@ public sealed partial class NavigationSystem
             state.Velocity = over || distance == 0 ? default : left / distance * crossing.Speed;
             if (over)
             {
-                crowd.LeaveLink(state.Index);
+                crowd?.LeaveLink(state.Index);
 
-                // It walks on from where it is, if that is about the end of the link.
-                position = crossing.End;
-                if (distance <= TeleportDistance && crowd.Move(state.Index, here - crossing.End, out Vector3 reached))
-                {
-                    position = state.Settings.SteerOnly ? here : reached;
-                }
+                // It walks on from where it is, if that is about the end of the link. One that only steers is wherever what moves it says.
+                Vector3 reached = here;
+                bool near = distance <= TeleportDistance && (crowd is null || crowd.Move(state.Index, here - crossing.End, out reached));
+                position = state.Settings.SteerOnly ? here : near ? reached : crossing.End;
             }
         }
         else
@@ -440,18 +443,18 @@ public sealed partial class NavigationSystem
             state.Velocity = (position - here) / time;
             if (over)
             {
-                crowd.LeaveLink(state.Index);
+                crowd?.LeaveLink(state.Index);
             }
         }
 
         if (over)
         {
             state.Crossing = null;
-            _linkEnds.Add((state.Entity, crossing.Link));
+            _linkEvents.Add((state.Entity, crossing.Link, true));
         }
         else
         {
-            crowd.PlaceOnLink(state.Index, position);
+            crowd?.PlaceOnLink(state.Index, position);
         }
 
         Double3 at = position == here ? world.Position : World(volume, position);
@@ -462,28 +465,18 @@ public sealed partial class NavigationSystem
     // Once every agent has moved: a handler may send agents elsewhere or change the world.
     private void EmitLinks()
     {
-        if (_linkStarts.Count == 0 && _linkEnds.Count == 0)
+        if (_linkEvents.Count == 0)
         {
             return;
         }
 
-        (Entity Agent, Entity Link)[] ends = [.. _linkEnds];
-        (Entity Agent, Entity Link)[] starts = [.. _linkStarts];
-        _linkEnds.Clear();
-        _linkStarts.Clear();
-        foreach ((Entity agent, Entity link) in ends)
+        (Entity Agent, Entity Link, bool Over)[] events = [.. _linkEvents];
+        _linkEvents.Clear();
+        foreach ((Entity agent, Entity link, bool over) in events)
         {
             if (_ecs.IsAlive(agent))
             {
-                LinkEnded.Emit(agent, link);
-            }
-        }
-
-        foreach ((Entity agent, Entity link) in starts)
-        {
-            if (_ecs.IsAlive(agent))
-            {
-                LinkStarted.Emit(agent, link);
+                (over ? LinkEnded : LinkStarted).Emit(agent, link);
             }
         }
     }

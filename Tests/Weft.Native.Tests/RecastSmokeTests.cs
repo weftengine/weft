@@ -126,10 +126,11 @@ public unsafe class RecastSmokeTests
             Assert.True(Query != null);
         }
 
-        public static Navigation From(NvBakeConfig config, World world, NvAreaVolume[]? volumes = null)
+        public static Navigation From(NvBakeConfig config, World world, NvAreaVolume[]? volumes = null, uint polygonsPerTile = 0)
         {
             NvNavMeshDesc desc;
             Assert.Equal((int)NvStatus.Ok, RecastApi.NavmeshDesc(&config, 1, &desc));
+            desc.MaxPolysPerTile = polygonsPerTile == 0 ? desc.MaxPolysPerTile : polygonsPerTile;
             NvNavMesh* mesh = RecastApi.NavmeshCreate(&desc);
             Assert.True(mesh != null);
             foreach (byte[]? tile in BakeTiles(config, world, volumes))
@@ -612,6 +613,43 @@ public unsafe class RecastSmokeTests
         Assert.Equal((int)NvStatus.Ok, RecastApi.NavmeshSetLinks(nav.Mesh, null, 0));
         Assert.Equal(NvStatus.Partial, nav.FindPath(Point(-8, 0), Point(8, 0), out _));
         Assert.Equal(before, Saved(nav.Mesh));
+    }
+
+    [Fact]
+    public void ManyLinksFromOneTileToTheNextAreAllConnected()
+    {
+        Require();
+        using Navigation nav = Navigation.From(Config(), new World()); // tiles meet at x = 4.8
+        NvLink[] links = [.. Enumerable.Range(0, 40).Select(i => Link((uint)i + 1, Point(3, -4 + (i * 0.2f)), Point(6, -4 + (i * 0.2f))))];
+        fixed (NvLink* at = links)
+        {
+            Assert.Equal((int)NvStatus.Ok, RecastApi.NavmeshSetLinks(nav.Mesh, at, (uint)links.Length));
+        }
+
+        Assert.All(links, link => Assert.True(RecastApi.NavmeshLinkConnected(nav.Mesh, link.Id), $"the link {link.Id}"));
+    }
+
+    [Fact]
+    public void ATileWithoutRoomForAllOfItsLinksHasSomeAndNoneThatWasTakenAway()
+    {
+        Require();
+        uint most = BakeTiles(Config(), new World()).Max(tile => tile is null ? 0u : BitConverter.ToUInt32(tile, PolygonCountAt));
+        using Navigation nav = Navigation.From(Config(), new World(), polygonsPerTile: most + 3);
+        bool Connected(uint id) => RecastApi.NavmeshLinkConnected(nav.Mesh, id);
+        NvLink gone = Link(9, Point(-2, 0), Point(2, 0));
+        Assert.Equal((int)NvStatus.Ok, RecastApi.NavmeshSetLinks(nav.Mesh, &gone, 1));
+        Assert.True(Connected(9));
+
+        NvLink[] links = [.. Enumerable.Range(0, 20).Select(i => Link((uint)i + 10, Point(-2, -4 + (i * 0.4f)), Point(2, -4 + (i * 0.4f))))];
+        fixed (NvLink* at = links)
+        {
+            Assert.Equal((int)NvStatus.ErrFull, RecastApi.NavmeshSetLinks(nav.Mesh, at, (uint)links.Length));
+        }
+
+        Assert.False(Connected(9));
+        Assert.All(links, link => Assert.Equal(link.Id < links[0].Id + 3, Connected(link.Id)));
+        Assert.Equal((int)NvStatus.Ok, RecastApi.NavmeshSetLinks(nav.Mesh, null, 0));
+        Assert.False(Connected(10));
     }
 
     [Fact]
