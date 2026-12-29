@@ -13,8 +13,9 @@
 #include <lexbor/dom/interfaces/text.h>
 #include <lexbor/html/html.h>
 
-#include "DocumentHeader.h"
-#include "XMLParseTools.h"
+// Of RmlUi's sources: a document's header is filled, and data brackets are read, as RmlUi does it.
+#include "Core/DocumentHeader.h"
+#include "Core/XMLParseTools.h"
 
 namespace
 {
