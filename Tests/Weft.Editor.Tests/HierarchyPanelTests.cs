@@ -125,6 +125,30 @@ public sealed unsafe class HierarchyPanelTests
         Assert.Equal(instance, seen.Contains("opened"));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(200)]
+    public void TheRowsAreDrawnWithoutAnImGuiError(int entities)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("ImGui's output is read through libc here.");
+        }
+
+        NativeRequirements.Require(typeof(ImGui).Assembly, "cimgui");
+        using var rig = new ProjectRig();
+        for (int i = 0; i < entities; i++)
+        {
+            rig.Project.CreateEmpty();
+        }
+
+        using var panel = new PanelRig(rig);
+        string output = RenderGraphPanelTests.CaptureNativeOutput(() => panel.Frames(3));
+
+        Assert.True(!output.Contains("imgui-error", StringComparison.Ordinal), output);
+    }
+
     // Only the rows that can be seen are drawn: selecting has to work with the ones that are not.
     [Fact]
     public void ARangeOfALongSceneIsSelectedFromARowThatIsScrolledAway()

@@ -30,7 +30,7 @@ public sealed unsafe partial class RenderGraphPanelTests
     /// ImGui reports a mistake it recovers from (an item missing after a SetCursorPos, say) on the process's standard output; this runs <paramref name="draw"/> with that output going to a file and returns what
     /// was written. A Windows C runtime is not the one libc names, so there the test cannot look.
     /// </summary>
-    private static string CaptureNativeOutput(Action draw)
+    internal static string CaptureNativeOutput(Action draw)
     {
         string path = Path.Combine(Path.GetTempPath(), "weft-imgui-" + Guid.NewGuid().ToString("N") + ".txt");
         _ = FlushAll(0);

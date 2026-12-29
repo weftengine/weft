@@ -796,6 +796,7 @@ public sealed unsafe class HierarchyPanel
 
         ImGui.ImGuiListClipperEnd(clipper);
         ImGui.ImGuiListClipperDestroy(clipper);
+        ImGui.Dummy(new ImVec2());     // a row ends by moving the cursor below its marks, and ImGui wants an item after the last such move
     }
 
     private void DrawRow(EditorContext ctx, int index, bool locked)
