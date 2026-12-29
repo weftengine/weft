@@ -164,6 +164,28 @@ public sealed class EditingTests : IDisposable
     }
 
     [Fact]
+    public void WhatAnOriginalNamesInTheCopiedBranchItsCopyNamesInTheCopy()
+    {
+        Entity door = Make("door");
+        Entity handle = Make("handle", door);
+        Entity frame = Make("frame");
+        _world.Set(door, new Marks { Target = handle });
+        _world.Set(handle, new Marks { Target = door });
+        _world.Set(frame, new Marks { Target = door });
+
+        Entity copy = _world.Clone(door);
+        Entity copiedHandle = Assert.Single(_world.Children(copy));
+        Assert.Equal(copiedHandle, _world.Get<Marks>(copy).Target);
+        Assert.Equal(copy, _world.Get<Marks>(copiedHandle).Target);
+        Assert.Equal(handle, _world.Get<Marks>(door).Target);           // the original is untouched
+
+        // What is not copied is named as before, and what is copied together is named together.
+        Assert.Equal(door, _world.Get<Marks>(_world.Clone(frame)).Target);
+        Entity[] both = _world.Clone([frame, door]);
+        Assert.Equal(both[1], _world.Get<Marks>(both[0]).Target);
+    }
+
+    [Fact]
     public void ACloneHasTheBytesOfTheOriginalWhenItJoinsTheTableOfTheOriginalAndTheTableGrows()
     {
         // Setting the last component on the copy moves it into the original's table, which grows and moves its memory: the bytes come from the original's table before that, not through a pointer into it.

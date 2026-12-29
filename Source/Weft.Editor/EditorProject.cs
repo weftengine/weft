@@ -1756,7 +1756,7 @@ public sealed class EditorProject : IDisposable
         }
 
         string name = top.Count == 1 ? "Duplicate " + (World.GetName(top[0]) ?? "entity") : $"Duplicate {top.Count} entities";
-        var command = new CreateEntitiesCommand(WorldRef, name, () => [.. top.Select(root => World.Clone(root))]);
+        var command = new CreateEntitiesCommand(WorldRef, name, () => World.Clone(top));
         History.Execute(command);
         History.Seal();
         Selected.Set(command.Entities);
