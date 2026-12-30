@@ -139,6 +139,16 @@ Pages are compared with a browser, element by element, to within a pixel. What i
 - A field or list box sits on its line by its bottom edge, so a line that holds only one is a few pixels taller than in a browser. A flex container avoids it.
 - Text can be a pixel or two wider or narrower, as letters advance by whole pixels.
 - There are no list markers: draw them yourself.
+- `overflow-wrap: normal` does not turn off an earlier `break-word`; `word-break: normal` does.
+
+## Preview in a browser
+
+A page is an HTML file, so a browser opens it directly, which is quick for working on layout and colors. What the browser does not have:
+
+- Luau scripts, and so the clicks and screens they make. A page's [JavaScript](#javascript) does run, without the messages from Luau.
+- Data binding: `{{speed}}` shows as written.
+- The base style sheet (`border-box`, a body that fills the screen, the Inter font). Say in your own style sheet what your layout relies on, as the UI sample's `theme.css` does.
+- `res://` and `mod://` paths. Use paths relative to the page.
 
 ## Menus: gamepad and keyboard
 

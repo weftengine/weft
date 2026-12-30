@@ -2,6 +2,11 @@
  * The game's look, shared by every document. The colors are custom properties on the body, so a theme is the set of values: `body.light` redefines them, and the screens switch by putting
  * the class "light" on their body (lib/screens.luau). Everything below reads them with var(...).
  */
+/* What the engine's base style sheet already does, said here too so that a page opened in a browser looks as in the game. */
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font-family: Inter, sans-serif; font-size: 16px; line-height: 1.4; }
+
 body {
 	--bg: #12141a;
 	--surface: #1e222d;
