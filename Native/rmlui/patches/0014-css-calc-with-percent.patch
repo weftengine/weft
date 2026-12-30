@@ -1,4 +1,7 @@
-rmlui: 0014-css-calc-with-percent.patch
+rmlui: calc(), min(), max() and clamp() that mix percentages with lengths
+
+RmlUi works out every math function when it reads the value, so a percentage and a length cannot be mixed. These changes keep such a value as an expression (weft_calc.cpp) through
+computing, animation and transforms, and work it out where the percentage is known: at layout.
 
 --- a/Include/RmlUi/Core/ComputedValues.h
 +++ b/Include/RmlUi/Core/ComputedValues.h

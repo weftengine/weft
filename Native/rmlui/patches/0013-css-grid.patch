@@ -1,4 +1,7 @@
-rmlui: 0013-css-grid.patch
+rmlui: display: grid and inline-grid
+
+RmlUi has block, flex and table layout but no grid. These hooks add the two display values and the grid properties, and make a grid container a formatting context of its own that
+weft_grid.cpp lays out.
 
 --- a/Include/RmlUi/Core/StyleTypes.h
 +++ b/Include/RmlUi/Core/StyleTypes.h
