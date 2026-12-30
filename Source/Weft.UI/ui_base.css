@@ -7,13 +7,17 @@
 	box-sizing: border-box;
 }
 
-body {
-	width: 100%;
-	height: 100%;
+/* The root's text: html and body are one element here, and what a document says about body wins over this. */
+html {
 	font-family: Inter;
 	font-size: 16px;
 	color: #e5e7eb;
 	line-height: 1.4;
+}
+
+body {
+	width: 100%;
+	height: 100%;
 }
 
 /* Block elements. RmlUi's built-in element types know their own tags, and the rest are generic elements that default to inline. */

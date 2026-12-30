@@ -491,6 +491,17 @@ public sealed unsafe class RmlUiSmokeTests : IDisposable
     }
 
     [Fact]
+    public void AStyleSheetIsReadAsABrowserReadsIt() // patch 0012
+    {
+        ArContext* context = Context();
+        ulong document = Load(context, "<!DOCTYPE html><style>div { display: block; width: calc(20px + 20px); height: 10px; border: solid 2px rebeccapurple !important }</style><body><div id=\"a\" style=\"border: none\"></div></body>");
+        Rml.DocumentShow(document);
+        Rml.ContextUpdate(context);
+
+        Assert.Equal(44f, Rect(ById(document, "a")).Width);
+    }
+
+    [Fact]
     public void ClickingFiresTheListenerWithTheTargetAndTheEventsParameters()
     {
         ArContext* context = Context();

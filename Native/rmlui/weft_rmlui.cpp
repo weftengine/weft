@@ -1629,10 +1629,12 @@ extern "C"
         Rml::Element* e = Get(element);
         if (e == nullptr || name == nullptr || value == nullptr)
             return false;
+        // CSS property names are ASCII case-insensitive, including the names that may load files.
         Rml::String property = name;
-        if (property == "decorator" || property == "mask-image" || property == "fill-image" || property.compare(0, 2, "--") == 0)
+        std::transform(property.begin(), property.end(), property.begin(), [](unsigned char c) { return (char)(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c); });
+        if (property == "background" || property == "background-image" || property == "decorator" || property == "mask-image" || property == "fill-image")
             e->writers.TouchFiles();
-        return e->SetProperty(property, value);
+        return e->SetProperty(name, value);
     }
 
     WEFT_RMLUI_API bool ar_element_remove_property(ArElement element, const char* name)

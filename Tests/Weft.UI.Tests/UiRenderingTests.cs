@@ -20,7 +20,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     private static readonly string s_shaderCache = GpuFixture.ShaderCacheFolder;
 
     /// <summary>A UI system with a renderer, and an image to draw into: black, as the frame would be before the UI goes over it.</summary>
-    private sealed class Rig : IDisposable
+    internal sealed class Rig : IDisposable
     {
         private readonly GraphicsDevice _device;
         private readonly GpuImage _target;
@@ -76,7 +76,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         }
     }
 
-    private static (byte R, byte G, byte B, byte A) At(byte[] image, int x, int y) => (image[((y * Width) + x) * 4], image[((y * Width) + x) * 4 + 1], image[((y * Width) + x) * 4 + 2], image[((y * Width) + x) * 4 + 3]);
+    internal static (byte R, byte G, byte B, byte A) At(byte[] image, int x, int y) => (image[((y * Width) + x) * 4], image[((y * Width) + x) * 4 + 1], image[((y * Width) + x) * 4 + 2], image[((y * Width) + x) * 4 + 3]);
 
     private static int Count(byte[] image, Func<(byte R, byte G, byte B, byte A), bool> test, int firstRow = 0)
     {
@@ -92,7 +92,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         return count;
     }
 
-    private static void Near((byte R, byte G, byte B, byte A) actual, int r, int g, int b, int tolerance = 2) =>
+    internal static void Near((byte R, byte G, byte B, byte A) actual, int r, int g, int b, int tolerance = 2) =>
         Assert.True(Math.Abs(actual.R - r) <= tolerance && Math.Abs(actual.G - g) <= tolerance && Math.Abs(actual.B - b) <= tolerance, $"expected about ({r}, {g}, {b}), got ({actual.R}, {actual.G}, {actual.B})");
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     public void ColorsBlendOverWhatIsBeneathAsPremultipliedAlpha()
     {
         using var rig = new Rig(Device);
-        rig.Files.Show("<!DOCTYPE html><body><div style=\"width: 100px; height: 50px; background-color: rgba(255, 0, 0, 128)\"></div></body>");
+        rig.Files.Show("<!DOCTYPE html><body><div style=\"width: 100px; height: 50px; background-color: rgba(255, 0, 0, 0.502)\"></div></body>");
 
         // Half-transparent red over black is half red; over white it is pink: color * alpha + background * (1 - alpha).
         Near(At(rig.Frame(), 50, 25), 128, 0, 0, 3);

@@ -28,6 +28,8 @@ add_library(rmlui SHARED ${RMLUI_SOURCES} ${LEXBOR_SOURCES} weft_html.cpp weft_r
 target_include_directories(rmlui PRIVATE "${LEXBOR}" "${RMLUI}/Include" "${RMLUI}/Source" "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(rmlui PRIVATE RMLUI_STATIC_LIB RMLUI_FONT_ENGINE_FREETYPE LEXBOR_STATIC "RMLUI_VERSION=\"6.3\"")
 target_link_libraries(rmlui PRIVATE freetype)
+# The CSS of pages. It asks an element's style, which is a header of RmlUi's core ("Core/ElementStyle.h").
+target_sources(rmlui PRIVATE weft_css.cpp)
 # The API macro of weft_rmlui.h: default visibility on Linux and macOS (everything else is hidden), dllexport on Windows.
 if(WIN32)
   target_compile_definitions(rmlui PRIVATE "WEFT_RMLUI_API=__declspec(dllexport)")

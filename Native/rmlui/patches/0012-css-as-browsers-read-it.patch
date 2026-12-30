@@ -1,0 +1,1915 @@
+rmlui: style sheets as browsers read them
+
+RmlUi reads a smaller language than CSS: borders take no style word, few colours have names, comments may end a sheet early, an at-rule it does not know damages what follows,
+there is no !important, no html or :root, and times are only in seconds. These hooks hand the text, the declarations, the values and the cascade to weft_css.cpp, and add what
+it needs inside: two easing functions, vmin and vmax, more property ids, and the composition of longhands into the transition, animation and decorator of RmlUi.
+
+--- a/Include/RmlUi/Core/Element.h
++++ b/Include/RmlUi/Core/Element.h
+@@ -620,6 +620,8 @@ protected:
+ 	/// Called when attributes on the element are changed.
+ 	/// @param[in] changed_attributes Dictionary of attributes changed on the element. Attribute value will be empty if it was unset.
+ 	virtual void OnAttributeChange(const ElementAttributes& changed_attributes);
++	/// Sets the inline properties of a parsed text, as written by the script that runs.
++	bool SetWrittenProperties(const PropertyDictionary& properties);
+ 	/// Called when properties on the element are changed.
+ 	/// @param[in] changed_properties The properties changed on the element.
+ 	virtual void OnPropertyChange(const PropertyIdSet& changed_properties);
+--- a/Include/RmlUi/Core/ID.h
++++ b/Include/RmlUi/Core/ID.h
+@@ -161,7 +161,7 @@ enum class PropertyId : uint8_t {
+ 	FirstCustomId = NumDefinedIds,
+ 
+ 	// The maximum number of IDs. This limits the number of possible custom IDs to MaxNumIds - FirstCustomId.
+-	MaxNumIds = 128
++	MaxNumIds = 192
+ };
+ 
+ enum class MediaQueryId : uint8_t {
+--- a/Include/RmlUi/Core/Property.h
++++ b/Include/RmlUi/Core/Property.h
+@@ -55,6 +55,11 @@ public:
+ 	int parser_index = -1;
+ 
+ 	SharedPtr<const PropertySource> source;
++
++	// Whose rights a file that the value names is read with, as the host numbers its scripts (weft_scripts.h): for a declaration, the script that wrote it,
++	// 0 for none. A value worked out from others (var(), inherit, an animation) has the final answer for all of them.
++	uint32_t writer = 0;
++	bool writer_is_final = false;
+ };
+ 
+ } // namespace Rml
+--- a/Include/RmlUi/Core/Tween.h
++++ b/Include/RmlUi/Core/Tween.h
+@@ -7,13 +7,15 @@ namespace Rml {
+ 
+ class RMLUICORE_API Tween {
+ public:
+-	enum Type { None, Back, Bounce, Circular, Cubic, Elastic, Exponential, Linear, Quadratic, Quartic, Quintic, Sine, Callback, Count };
++	enum Type { None, Back, Bounce, Circular, Cubic, Elastic, Exponential, Linear, Quadratic, Quartic, Quintic, Sine, CubicBezier, Steps, Callback, Count };
+ 	enum Direction { In = 1, Out = 2, InOut = 3 };
+ 	using CallbackFnc = float (*)(float);
+ 
+ 	Tween(Type type = Linear, Direction direction = Out);
+ 	Tween(Type type_in, Type type_out);
+ 	Tween(CallbackFnc callback, Direction direction = In);
++	// An easing of CSS: CubicBezier (x1, y1, x2, y2) or Steps (their count, their kind).
++	Tween(Type type, const float (&curve)[4]);
+ 
+ 	// Evaluate the Tweening function at point t in [0, 1].
+ 	float operator()(float t) const;
+@@ -35,6 +37,7 @@ private:
+ 	Type type_in = None;
+ 	Type type_out = None;
+ 	CallbackFnc callback = nullptr;
++	float curve[4] = {};
+ };
+ 
+ } // namespace Rml
+--- a/Include/RmlUi/Core/Unit.h
++++ b/Include/RmlUi/Core/Unit.h
+@@ -55,7 +55,10 @@ enum class Unit {
+ 	VAR_EXPRESSION = 1 << 28,        // substituted and resolved at compute time; fetch as <String>
+ 	SHORTHAND_PLACEHOLDER = 1 << 29, // dependent on a shorthand that must be substituted and resolved at compute time; always empty
+ 
+-	LENGTH = PX | DP | VW | VH | EM | REM | PPI_UNIT,
++	VMIN = 1 << 30, // fetch as <float>
++	VMAX = -0x7fffffff - 1, // fetch as <float>
++
++	LENGTH = PX | DP | VW | VH | VMIN | VMAX | EM | REM | PPI_UNIT,
+ 	LENGTH_PERCENT = LENGTH | PERCENT,
+ 	NUMBER_PERCENT = NUMBER | PERCENT,
+ 	NUMBER_LENGTH_PERCENT = NUMBER | LENGTH | PERCENT,
+--- a/Source/Core/ComputeProperty.cpp
++++ b/Source/Core/ComputeProperty.cpp
+@@ -62,6 +62,8 @@ float ComputeLength(NumericValue value, float font_size, float document_font_siz
+ 	case Unit::DP: return value.number * dp_ratio;
+ 	case Unit::VW: return value.number * vp_dimensions.x * 0.01f;
+ 	case Unit::VH: return value.number * vp_dimensions.y * 0.01f;
++	case Unit::VMIN: return value.number * Math::Min(vp_dimensions.x, vp_dimensions.y) * 0.01f;
++	case Unit::VMAX: return value.number * Math::Max(vp_dimensions.x, vp_dimensions.y) * 0.01f;
+ 	default: break;
+ 	}
+ 
+--- a/Source/Core/Element.cpp
++++ b/Source/Core/Element.cpp
+@@ -39,6 +39,7 @@
+ #include <algorithm>
+ #include <cmath>
+ #include "weft_scripts.h"
++#include "weft_css.h"
+ 
+ namespace Rml {
+ 
+@@ -242,13 +243,13 @@ ElementPtr Element::Clone() const
+ 
+ 		const PropertyDictionary& local_properties = GetStyle()->GetLocalStyleProperties();
+ 		for (auto& id_property : local_properties.GetProperties())
+-			clone->SetProperty(id_property.first, id_property.second);
++			clone->GetStyle()->SetProperty(id_property.first, id_property.second);
+ 
+ 		for (auto& id_property : local_properties.GetCustomProperties())
+-			clone->SetProperty(id_property.first, id_property.second.ToString());
++			clone->GetStyle()->SetCustomProperty(id_property.first, id_property.second);
+ 
+ 		for (auto& [shorthand_id, property] : local_properties.GetVarShorthands())
+-			clone->SetProperty(StyleSheetSpecification::GetShorthandName(shorthand_id), property.ToString());
++			clone->GetStyle()->SetVarShorthand(shorthand_id, property);
+ 
+ 		clone->GetStyle()->SetClassNames(GetStyle()->GetClassNames());
+ 
+@@ -603,25 +604,54 @@ bool Element::SetProperty(const String& name, const String& value)
+ 		Log::Message(Log::LT_WARNING, "Syntax error parsing inline property declaration '%s: %s;'.", name.c_str(), value.c_str());
+ 		return false;
+ 	}
++	// What sets a shorthand of CSS resets its longhands, those that were set here before as well.
++	int rank = 0;
+ 	for (auto& property : properties.GetProperties())
++		rank = Math::Max(rank, weft::css::Rank(property.second.specificity));
++	for (const PropertyId id : weft::css::Resets(name, value))
+ 	{
+-		if (!meta->style.SetProperty(property.first, property.second))
++		const Property* earlier = meta->style.GetLocalStyleProperties().GetProperty(id);
++		if (earlier && weft::css::Rank(earlier->specificity) <= rank && !properties.GetProperty(id))
++			meta->style.RemoveProperty(id);
++	}
++	return SetWrittenProperties(properties);
++}
++
++bool Element::SetWrittenProperties(const PropertyDictionary& properties)
++{
++	const uint32_t writer = weft::CurrentWriter();
++	auto written = [writer](Property property) {
++		property.writer = writer;
++		return property;
++	};
++
++	// Images that the element, or a copy of its markup, loads later are the writer's.
++	if (!properties.GetCustomProperties().empty() || !properties.GetVarShorthands().empty() || properties.GetProperty(PropertyId::Decorator) ||
++		properties.GetProperty(PropertyId::MaskImage) || properties.GetProperty(PropertyId::FillImage) || weft::css::NamesImages(properties))
++		writers.TouchFiles();
++
++	for (auto& property : properties.GetProperties())
++	{
++		if (!meta->style.SetProperty(property.first, written(property.second)))
+ 			return false;
+ 	}
+ 	for (auto& property : properties.GetCustomProperties())
+ 	{
+-		meta->style.SetCustomProperty(property.first, property.second);
++		meta->style.SetCustomProperty(property.first, written(property.second));
+ 	}
+ 	for (auto& [shorthand_id, property] : properties.GetVarShorthands())
+ 	{
+-		meta->style.SetVarShorthand(shorthand_id, property);
++		meta->style.SetVarShorthand(shorthand_id, written(property));
+ 	}
+ 	return true;
+ }
+ 
+ bool Element::SetProperty(PropertyId id, const Property& property)
+ {
+-	return meta->style.SetProperty(id, property);
++	// What animations and RmlUi itself set wins over !important.
++	Property forced = property;
++	forced.specificity = weft::css::kForced;
++	return meta->style.SetProperty(id, forced);
+ }
+ 
+ void Element::RemoveProperty(const String& name)
+@@ -1719,6 +1749,9 @@ void Element::OnAttributeChange(const ElementAttributes& changed_attributes)
+ 	{
+ 		const auto& attribute = element_attribute.first;
+ 		const auto& value = element_attribute.second;
++		// What these name is read for the script that sets them, through data-attr too.
++		if (attribute == "src" || attribute == "sprite" || attribute == "style")
++			writers.TouchFiles();
+ 		if (attribute == "id")
+ 		{
+ 			id = value.Get<String>();
+@@ -1770,16 +1803,10 @@ void Element::OnAttributeChange(const ElementAttributes& changed_attributes)
+ 			{
+ 				PropertyDictionary properties;
+ 				StyleSheetParser parser;
+-				parser.ParseProperties(properties, value.GetReference<String>());
+-
+-				for (const auto& name_value : properties.GetProperties())
+-					meta->style.SetProperty(name_value.first, name_value.second);
++				parser.ParseProperties(properties, value.GetReference<String>(),
++					(GetOwnerDocument() ? GetOwnerDocument()->GetSourceURL() + " " : String()) + "<" + GetTagName() + "> style");
+ 
+-				for (const auto& name_value : properties.GetCustomProperties())
+-					meta->style.SetCustomProperty(name_value.first, name_value.second);
+-
+-				for (const auto& [shorthand_id, property] : properties.GetVarShorthands())
+-					meta->style.SetVarShorthand(shorthand_id, property);
++				SetWrittenProperties(properties);
+ 			}
+ 			else if (value.GetType() != Variant::NONE)
+ 				Log::Message(Log::LT_WARNING, "Invalid 'style' attribute, string type required. In element: %s", GetAddress().c_str());
+@@ -2109,6 +2136,8 @@ void Element::GetRML(String& content)
+ 		content += StyleSheetSpecification::GetPropertyName(id);
+ 		content += ": ";
+ 		content += StringUtilities::EncodeRml(property.ToString());
++		if (property.specificity >= 0 && (property.specificity & weft::css::kImportant))
++			content += " !important";
+ 		content += "; ";
+ 	}
+ 	for (const auto& [name, property] : local_properties.GetCustomProperties())
+@@ -2838,7 +2867,7 @@ void Element::HandleAnimationProperty()
+ 			// Start animations
+ 			if (animation_list)
+ 			{
+-				Property property_storage;
++				Property property_storage, sheet_declared;
+ 				for (const auto& animation : *animation_list)
+ 				{
+ 					const Keyframes* keyframes_ptr = stylesheet->GetKeyframes(animation.name);
+@@ -2858,6 +2887,15 @@ void Element::HandleAnimationProperty()
+ 								substituted_shorthands_cache.reset();
+ 								previous_block_index = block_index;
+ 							}
++							// A value of the keyframes is the sheet's: its files are read for the document's writer.
++							if (!property->source)
++							{
++								const ElementDocument* document = GetOwnerDocument();
++								sheet_declared = *property;
++								sheet_declared.writer = document ? document->writers.files : writers.files;
++								sheet_declared.writer_is_final = true;
++								property = &sheet_declared;
++							}
+ 							return meta->style.ResolveKeyFrameProperty(id, property, blocks[block_index].properties, substituted_shorthands_cache,
+ 								variable_dependencies, property_storage);
+ 						};
+--- a/Source/Core/ElementAnimation.cpp
++++ b/Source/Core/ElementAnimation.cpp
+@@ -13,6 +13,8 @@
+ #include "ComputeProperty.h"
+ #include "ElementStyle.h"
+ #include "TransformUtilities.h"
++#include "weft_css.h"
++#include "weft_scripts.h"
+ 
+ namespace Rml {
+ 
+@@ -649,6 +651,8 @@ bool ElementAnimation::InternalAddKey(float time, const Property& in_property, E
+ 
+ 	keys.emplace_back(time, in_property, tween);
+ 	Property& property = keys.back().property;
++	property.writer = weft::css::WriterOf(in_property, element);
++	property.writer_is_final = true;
+ 	bool result = true;
+ 
+ 	if (property.unit == Unit::TRANSFORM)
+@@ -777,7 +781,11 @@ Property ElementAnimation::UpdateAndGetProperty(double world_time, Element& elem
+ 
+ 	float alpha = GetInterpolationFactorAndKeys(&key0, &key1);
+ 
+-	Property result = InterpolateProperties(keys[key0].property, keys[key1].property, alpha, element, keys[0].property.definition);
++	const Property &p0 = keys[key0].property, &p1 = keys[key1].property;
++	Property result = InterpolateProperties(p0, p1, alpha, element, keys[0].property.definition);
++	// What is one of the two is its writer's; what is made of both, both must be allowed to read.
++	result.writer = result == p0 ? p0.writer : result == p1 ? p1.writer : weft::BothWriters(p0.writer, p1.writer);
++	result.writer_is_final = true;
+ 
+ 	return result;
+ }
+--- a/Source/Core/ElementDocument.cpp
++++ b/Source/Core/ElementDocument.cpp
+@@ -556,7 +556,7 @@ bool ElementDocument::IsLayoutDirty()
+ 
+ void ElementDocument::DirtyVwAndVhProperties()
+ {
+-	GetStyle()->DirtyPropertiesWithUnitsRecursive(Unit::VW | Unit::VH);
++	GetStyle()->DirtyPropertiesWithUnitsRecursive(Unit::VW | Unit::VH | Unit::VMIN | Unit::VMAX);
+ }
+ 
+ void ElementDocument::OnPropertyChange(const PropertyIdSet& changed_properties)
+--- a/Source/Core/ElementEffects.cpp
++++ b/Source/Core/ElementEffects.cpp
+@@ -8,6 +8,7 @@
+ #include "../../Include/RmlUi/Core/Profiling.h"
+ #include "../../Include/RmlUi/Core/StyleSheet.h"
+ #include "ElementStyle.h"
++#include "weft_css.h"
+ #include "weft_scripts.h"
+ 
+ namespace Rml {
+@@ -67,9 +68,8 @@ void ElementEffects::InstanceEffects()
+ 				}
+ 			}
+ 
+-			// A decorator of a style sheet shows the files of the document's writer, one in a style attribute those of the element's.
+-			ElementDocument* style_document = property->source ? element->GetOwnerDocument() : nullptr;
+-			weft::WriterScope scope(style_document ? style_document->writers.files : element->writers.files);
++			// The files of a decorator are read for whoever wrote what names them: the document's writer for a style sheet, a script for what it set.
++			weft::WriterScope scope(weft::css::WriterOf(*property, *element));
+ 			const DecoratorPtrList& decorator_list = style_sheet->InstanceDecorators(*render_manager, *decorators_ptr, source);
+ 			RMLUI_ASSERT(decorator_list.empty() || decorator_list.size() == decorators_ptr->list.size());
+ 
+--- a/Source/Core/ElementStyle.cpp
++++ b/Source/Core/ElementStyle.cpp
+@@ -20,6 +20,8 @@
+ #include "ElementDefinition.h"
+ #include "PropertiesIterator.h"
+ #include "PropertyShorthandDefinition.h"
++#include "weft_css.h"
++#include "weft_scripts.h"
+ #include <algorithm>
+ #include <optional>
+ 
+@@ -31,6 +33,12 @@ struct ElementStyleData {
+ };
+ static ControlledLifetimeResource<ElementStyleData> element_style_data;
+ 
++// What ResolveVariables found, for its caller: who wrote the custom properties that it put in, and whether the value turned out to be "inherit" or
++// "currentcolor", written as such or through var().
++static uint32_t substitution_writer = 0;
++static bool resolved_to_inherit = false;
++static bool resolved_to_current_colour = false;
++
+ static PseudoClassState operator|(PseudoClassState lhs, PseudoClassState rhs)
+ {
+ 	return PseudoClassState(int(lhs) | int(rhs));
+@@ -49,48 +57,43 @@ const Property* ElementStyle::GetLocalProperty(PropertyId id, const PropertyDict
+ {
+ 	// Check for overriding local properties.
+ 	const Property* property = inline_properties.GetProperty(id);
+-	if (property)
++	const Property* rule = definition ? definition->GetProperty(id) : nullptr;
++	if (property && !weft::css::Beats(rule, property))
+ 		return property;
+ 
+-	// Check for a property defined in an RCSS rule.
+-	if (definition)
+-		return definition->GetProperty(id);
+-
+-	return nullptr;
++	return rule;
+ }
+ 
+ const Property* ElementStyle::GetLocalCustomProperty(const String& name, const PropertyDictionary& inline_properties,
+ 	const ElementDefinition* definition)
+ {
+ 	const Property* property = inline_properties.GetCustomProperty(name);
+-	if (property)
++	const Property* rule = definition ? definition->GetCustomProperty(name) : nullptr;
++	if (property && !weft::css::Beats(rule, property))
+ 		return property;
+ 
+-	if (definition)
+-		return definition->GetCustomProperty(name);
+-
+-	return nullptr;
++	return rule;
+ }
+ 
+ const Property* ElementStyle::GetLocalShorthand(ShorthandId id, const PropertyDictionary& inline_properties, const ElementDefinition* definition)
+ {
+ 	const Property* property = inline_properties.GetVarShorthand(id);
+-	if (property)
++	const Property* rule = definition ? definition->GetProperties().GetVarShorthand(id) : nullptr;
++	if (property && !weft::css::Beats(rule, property))
+ 		return property;
+ 
+-	if (definition)
+-		return definition->GetProperties().GetVarShorthand(id);
+-
+-	return nullptr;
++	return rule;
+ }
+ 
+ ElementStyle::PropertyElementPair ElementStyle::GetSpecifiedProperty(const PropertySources& sources, PropertyId id)
+ {
++	const PropertyDefinition* property_definition = StyleSheetSpecification::GetProperty(id);
++	// "inherit" on a property that is inherited anyway is as if nothing were declared: what counts is what the parent computed, not what it wrote.
++	const bool inherited = property_definition && property_definition->IsInherited();
+ 	const Property* local_property = GetLocalProperty(id, sources.inline_properties, sources.definition);
+-	if (local_property)
++	if (local_property && !(inherited && weft::css::IsInherit(*local_property)))
+ 		return {local_property, sources.element};
+ 
+-	const PropertyDefinition* property_definition = StyleSheetSpecification::GetProperty(id);
+ 	if (!property_definition)
+ 		return {};
+ 
+@@ -101,13 +104,16 @@ ElementStyle::PropertyElementPair ElementStyle::GetSpecifiedProperty(const Prope
+ 		while (parent)
+ 		{
+ 			const Property* parent_property = parent->GetStyle()->GetLocalProperty(id);
+-			if (parent_property)
++			if (parent_property && !weft::css::IsInherit(*parent_property))
+ 				return {parent_property, parent};
+ 
+ 			parent = parent->GetParentNode();
+ 		}
+ 	}
+ 
++	if (weft::css::IsBorderColour(id))
++		return {&weft::css::CurrentColourProperty(), sources.element};
++
+ 	// No property available! Return the default value.
+ 	return {property_definition->GetDefaultValue(), nullptr};
+ }
+@@ -217,6 +223,8 @@ ElementStyle::SubstitutionResult ElementStyle::SubstituteVariableOnce(const Prop
+ 		return SubstitutionResult::Error;
+ 	}
+ 
++	substitution_writer = weft::BothWriters(substitution_writer, weft::css::WriterOf(*custom_property, *property_element));
++
+ 	String substitution_value;
+ 	if (custom_property->unit == Unit::VAR_EXPRESSION)
+ 	{
+@@ -244,9 +252,16 @@ ElementStyle::SubstitutionResult ElementStyle::SubstituteVariableOnce(const Prop
+ bool ElementStyle::SubstituteVariables(const PropertySources& sources, String value, SmallUnorderedSet<String>& variable_dependencies,
+ 	SmallUnorderedSet<String>& cycle_chain, String& result)
+ {
++	const weft::css::Substitution guard;
+ 	bool looping = true;
+ 	for (int i = 0; looping; i++)
+ 	{
++		if (i > 1024 || !guard.Allows(value.size()))
++		{
++			weft::css::Warn("a value grows too large through var()");
++			return false;
++		}
++
+ 		SubstitutionResult substitution = SubstituteVariableOnce(sources, value, variable_dependencies, cycle_chain, result);
+ 		switch (substitution)
+ 		{
+@@ -277,41 +292,122 @@ bool ElementStyle::SubstituteVariables(const PropertySources& sources, String va
+ const Property* ElementStyle::ResolveVariables(const PropertySources& sources, const PropertyDictionary& substituted_shorthands, PropertyId id,
+ 	const Property* property, SmallUnorderedSet<String>& variable_dependencies, Property& property_storage)
+ {
++	resolved_to_inherit = false;
++	resolved_to_current_colour = false;
++
+ 	if (property->unit == Unit::SHORTHAND_PLACEHOLDER)
+ 	{
+-		const Property* property_from_shorthand = substituted_shorthands.GetProperty(id);
+-		if (!property_from_shorthand)
++		property = substituted_shorthands.GetProperty(id);
++		if (!property)
+ 		{
+ 			Log::Message(Log::LT_ERROR, "Property '%s' could not be resolved: Pending substitution from a shorthand.",
+ 				StyleSheetSpecification::GetPropertyName(id).c_str());
+ 			return nullptr;
+ 		}
+-
+-		return property_from_shorthand;
+ 	}
+ 
+-	if (property->unit != Unit::VAR_EXPRESSION)
+-		return property;
++	const PropertyDefinition* property_definition = StyleSheetSpecification::GetProperty(id);
++	bool inherit = weft::css::IsInherit(*property);
++	bool current_colour = weft::css::IsCurrentColour(*property);
+ 
+-	String substitution_result;
+-	SmallUnorderedSet<String> cycle_chain;
+-	if (!SubstituteVariables(sources, property->Get<String>(), variable_dependencies, cycle_chain, substitution_result))
+-		return nullptr;
++	if (property->unit == Unit::VAR_EXPRESSION)
++	{
++		// Who may read what the value names: whoever wrote the declaration, and whoever wrote each custom property that goes into it.
++		uint32_t writer = weft::css::WriterOf(*property, *sources.element);
++		substitution_writer = 0;
++		String substitution_result;
++		SmallUnorderedSet<String> cycle_chain;
++		if (!SubstituteVariables(sources, property->Get<String>(), variable_dependencies, cycle_chain, substitution_result))
++			return nullptr;
++		writer = weft::BothWriters(writer, substitution_writer);
+ 
+-	const PropertyDefinition* property_definition = StyleSheetSpecification::GetProperty(id);
+-	if (!property_definition)
++		if (!property_definition)
++		{
++			Log::Message(Log::LT_ERROR, "Invalid substitution, property '%s' not defined.", StyleSheetSpecification::GetPropertyName(id).c_str());
++			return nullptr;
++		}
++
++		// var() may stand for a keyword that counts for the whole value.
++		const weft::css::Keyword keyword = weft::css::ReadKeyword(id, substitution_result);
++		if (keyword == weft::css::Keyword::Inherit)
++			inherit = true;
++		else if (keyword == weft::css::Keyword::CurrentColour)
++			current_colour = true;
++		else
++		{
++			property_storage = Property();
++			if (keyword == weft::css::Keyword::Initial)
++			{
++				property_storage = weft::css::Initial(id);
++				property_storage.definition = property_definition;
++				current_colour = weft::css::IsCurrentColour(property_storage);
++			}
++			else if (!property_definition->ParseValue(property_storage, substitution_result))
++			{
++				Log::Message(Log::LT_ERROR, "Invalid substitution, property '%s' has invalid value: %s",
++					StyleSheetSpecification::GetPropertyName(id).c_str(), substitution_result.c_str());
++				return nullptr;
++			}
++			if (!current_colour)
++			{
++				property_storage.writer = writer;
++				property_storage.writer_is_final = true;
++				return &property_storage;
++			}
++		}
++	}
++
++	// The colour of the text is inherited, so "currentcolor" for it is "inherit".
++	if (current_colour && id == PropertyId::Color)
+ 	{
+-		Log::Message(Log::LT_ERROR, "Invalid substitution, property '%s' not defined.", StyleSheetSpecification::GetPropertyName(id).c_str());
+-		return nullptr;
++		inherit = true;
++		current_colour = false;
+ 	}
+ 
+-	if (!property_definition->ParseValue(property_storage, substitution_result))
++	if (inherit)
+ 	{
+-		Log::Message(Log::LT_ERROR, "Invalid substitution, property '%s' has invalid value: %s", StyleSheetSpecification::GetPropertyName(id).c_str(),
+-			substitution_result.c_str());
+-		return nullptr;
++		// What the parent computed, not what it wrote: its em and its percentages of the font size are not worked out again here.
++		Element* parent = sources.element->GetParentNode();
++		const Property* inherited = parent ? parent->GetStyle()->GetLocalPropertyWithResolvedVariables(id)
++			: property_definition ? property_definition->GetDefaultValue()
++								  : nullptr;
++		if (parent && !inherited)
++			inherited = parent->GetStyle()->GetProperty(id);
++		// The call for the parent wrote these.
++		resolved_to_inherit = true;
++		resolved_to_current_colour = false;
++		if (parent && inherited && weft::css::IsInherit(*inherited))
++		{
++			Element* grandparent = parent->GetParentNode();
++			inherited = grandparent ? grandparent->GetStyle()->GetProperty(id)
++				: property_definition ? property_definition->GetDefaultValue() : nullptr;
++		}
++		if (!inherited || weft::css::IsInherit(*inherited) || inherited->unit == Unit::VAR_EXPRESSION)
++			return nullptr;
++
++		const uint32_t writer = parent ? weft::css::WriterOf(*inherited, *parent) : 0;
++		property_storage = *inherited;
++		property_storage.writer = writer;
++		property_storage.writer_is_final = true;
++		if (parent && property_storage.unit == Unit::EM)
++		{
++			property_storage.value = Variant(property_storage.Get<float>() * parent->GetComputedValues().font_size());
++			property_storage.unit = Unit::PX;
++		}
++		current_colour = weft::css::IsCurrentColour(property_storage);
++		if (!current_colour)
++			return &property_storage;
++	}
++
++	if (current_colour)
++	{
++		property_storage = Property(sources.element->GetComputedValues().color(), Unit::COLOUR);
++		property_storage.definition = property_definition;
++		resolved_to_current_colour = true;
++		return &property_storage;
+ 	}
+-	return &property_storage;
++
++	return property;
+ }
+ 
+ const Property* ElementStyle::ResolveVariablesWithShorthandExpansion(const PropertySources& sources, PropertyId id, const Property* property,
+@@ -319,7 +415,8 @@ const Property* ElementStyle::ResolveVariablesWithShorthandExpansion(const Prope
+ {
+ 	if (!property)
+ 		return nullptr;
+-	if (property->unit != Unit::SHORTHAND_PLACEHOLDER && property->unit != Unit::VAR_EXPRESSION)
++	if (property->unit != Unit::SHORTHAND_PLACEHOLDER && property->unit != Unit::VAR_EXPRESSION && !weft::css::IsInherit(*property) &&
++		!weft::css::IsCurrentColour(*property))
+ 		return property;
+ 	if (property->unit == Unit::SHORTHAND_PLACEHOLDER && !substituted_shorthands.has_value())
+ 	{
+@@ -347,17 +444,36 @@ void ElementStyle::ExpandVarShorthands(PropertyDictionary& out_substituted_short
+ 		for (const auto& [shorthand_id, property] : properties->GetVarShorthands())
+ 		{
+ 			RMLUI_ASSERT(property.unit == Unit::VAR_EXPRESSION);
++			// An important shorthand of a sheet is not undone by the element's own.
++			if (properties == &sources.inline_properties && sources.definition &&
++				weft::css::Beats(sources.definition->GetProperties().GetVarShorthand(shorthand_id), &property))
++				continue;
+ 			variable_dependencies.clear();
+ 			cycle_chain.clear();
+ 
++			substitution_writer = 0;
+ 			String substitution_result;
+ 			if (!SubstituteVariables(sources, property.Get<String>(), variable_dependencies, cycle_chain, substitution_result))
+ 				continue;
++			const uint32_t writer = weft::BothWriters(weft::css::WriterOf(property, *sources.element), substitution_writer);
+ 
+-			if (!StyleSheetSpecification::GetPropertySpecification().ParseShorthandDeclaration(out_substituted_shorthands, shorthand_id,
+-					substitution_result))
++			PropertyDictionary read;
++			if (!weft::css::DeclareKeyword(read, shorthand_id, substitution_result) &&
++				!StyleSheetSpecification::GetPropertySpecification().ParseShorthandDeclaration(read, shorthand_id, substitution_result))
+ 				continue;
+ 
++			for (const auto& [id, value] : read.GetProperties())
++			{
++				// Of the shorthands that set a longhand, the one that won the cascade gives it its value: border before or after border-left, important or not.
++				const Property* declared = GetLocalProperty(id, sources.inline_properties, sources.definition);
++				if (!declared || declared->unit != Unit::SHORTHAND_PLACEHOLDER || declared->Get<int>() != (int)shorthand_id)
++					continue;
++				Property expanded = value;
++				expanded.writer = writer;
++				expanded.writer_is_final = true;
++				out_substituted_shorthands.SetProperty(id, expanded);
++			}
++
+ 			if (dirty_properties.has_value())
+ 			{
+ 				const bool dirty_variables_used = std::any_of(variable_dependencies.begin(), variable_dependencies.end(),
+@@ -386,7 +502,12 @@ void ElementStyle::TransitionPropertyChanges(const PropertySources& sources, Pro
+ 		return;
+ 
+ 	// We get the local property directly here to intercept property changes even before the computed values are ready.
+-	const Property* transition_property = GetLocalProperty(PropertyId::Transition, sources.inline_properties, new_definition);
++	PropertySources next_sources{sources.element, new_definition, sources.inline_properties};
++	Property composed_storage;
++	String composed_key;
++	const Property* transition_property = ComposeProperty(next_sources, PropertyId::Transition, composed_storage, composed_key);
++	if (!transition_property)
++		transition_property = GetLocalProperty(PropertyId::Transition, sources.inline_properties, new_definition);
+ 	if (!transition_property)
+ 		return;
+ 	if (transition_property->value.GetType() != Variant::TRANSITIONLIST)
+@@ -426,8 +547,12 @@ void ElementStyle::TransitionPropertyChanges(const PropertySources& sources, Pro
+ 		Transition transition = transition_list.transitions[0];
+ 		for (auto it = changed_properties.begin(); it != changed_properties.end();)
+ 		{
+-			transition.id = *it;
+-			if (add_transition(transition))
++			Transition chosen = transition;
++			for (const Transition& other : transition_list.transitions)
++				if (other.id == *it)
++					chosen = other;
++			chosen.id = *it;
++			if (chosen.duration > 0 && add_transition(chosen))
+ 				it = changed_properties.Erase(it);
+ 			else
+ 				++it;
+@@ -493,7 +618,9 @@ void ElementStyle::UpdateDefinition()
+ 			{
+ 				const Property* p0 = definition->GetProperty(id);
+ 				const Property* p1 = new_definition->GetProperty(id);
+-				if (p0 && p1 && *p0 == *p1 && p0->unit != Unit::VAR_EXPRESSION && p1->unit != Unit::SHORTHAND_PLACEHOLDER)
++				// !important that comes or goes changes what wins, with the same value.
++				if (p0 && p1 && *p0 == *p1 && weft::css::Flags(p0->specificity) == weft::css::Flags(p1->specificity) && p0->unit != Unit::VAR_EXPRESSION &&
++					p1->unit != Unit::SHORTHAND_PLACEHOLDER)
+ 					changed_properties.Erase(id);
+ 			}
+ 
+@@ -650,8 +777,67 @@ void ElementStyle::RemoveVarShorthand(ShorthandId id)
+ 		dirty_var_shorthands.insert(id);
+ }
+ 
++const Property* ElementStyle::ComposeProperty(const PropertySources& sources, PropertyId id, Property& storage, String& key)
++{
++	Vector<UniquePtr<Property>> resolved;
++	std::optional<PropertyDictionary> substituted_shorthands;
++	SmallUnorderedSet<String> variable_dependencies;
++
++	auto source = [&](PropertyId source_id) -> weft::css::Source {
++		const Property* declared = GetLocalProperty(source_id, sources.inline_properties, sources.definition);
++		if (!declared)
++			return {};
++
++		resolved.push_back(MakeUnique<Property>());
++		const Property* value = ResolveVariablesWithShorthandExpansion(sources, source_id, declared, substituted_shorthands, variable_dependencies,
++			*resolved.back());
++		if (!value)
++			return {};
++
++		Property copy = *value;
++		copy.writer = weft::css::WriterOf(*value, *sources.element);
++		copy.writer_is_final = true;
++		copy.source = declared->source;
++		*resolved.back() = std::move(copy);
++
++		// By which of two declarations wins: importance, the element's own over a sheet's, then specificity.
++		const bool own = sources.inline_properties.GetProperty(source_id) == declared;
++		const long long rank = weft::css::Rank(declared->specificity) * 2 + (own ? 1 : 0);
++		const int specificity = declared->specificity < 0 ? 0 : declared->specificity & ~weft::css::kFlags;
++		return {resolved.back().get(), (rank << 32) | specificity};
++	};
++
++	return weft::css::Compose(id, source, storage, key) ? &storage : nullptr;
++}
++
++void ElementStyle::ComposeProperties()
++{
++	const PropertyId ids[3] = {PropertyId::Transition, PropertyId::Animation, PropertyId::Decorator};
++	for (int i = 0; i < 3; i++)
++	{
++		Property storage;
++		String key;
++		if (ComposeProperty(GetPropertySources(), ids[i], storage, key))
++		{
++			composed.SetProperty(ids[i], storage);
++			if (key != composed_keys[i])
++				dirty_properties.Insert(ids[i]);
++			composed_keys[i] = std::move(key);
++		}
++		else if (composed.GetProperty(ids[i]))
++		{
++			composed.RemoveProperty(ids[i]);
++			composed_keys[i].clear();
++			dirty_properties.Insert(ids[i]);
++		}
++	}
++}
++
+ const Property* ElementStyle::GetProperty(PropertyId id) const
+ {
++	if (const Property* property = composed.GetProperty(id))
++		return property;
++
+ 	const PropertyElementPair result = GetSpecifiedProperty(GetPropertySources(), id);
+ 	if (!result.element)
+ 		return result.property;
+@@ -679,11 +865,17 @@ const Property* ElementStyle::GetCustomProperty(const String& name) const
+ 
+ const Property* ElementStyle::GetLocalProperty(PropertyId id) const
+ {
++	if (const Property* property = composed.GetProperty(id))
++		return property;
++
+ 	return GetLocalProperty(id, inline_properties, definition.get());
+ }
+ 
+ const Property* ElementStyle::GetLocalPropertyWithResolvedVariables(PropertyId id) const
+ {
++	if (const Property* property = composed.GetProperty(id))
++		return property;
++
+ 	const Property* property = GetLocalProperty(id, inline_properties, definition.get());
+ 	if (!property)
+ 		return nullptr;
+@@ -725,12 +917,14 @@ static float ComputeLength(NumericValue value, Element* element)
+ 	case Unit::EM: font_size = element->GetComputedValues().font_size(); break;
+ 	case Unit::REM:
+ 		if (ElementDocument* document = element->GetOwnerDocument())
+-			doc_font_size = document->GetComputedValues().font_size();
++			doc_font_size = document->GetStyle()->GetRootFontSize() > 0.f ? document->GetStyle()->GetRootFontSize() : document->GetComputedValues().font_size();
+ 		else
+ 			doc_font_size = DefaultComputedValues().font_size();
+ 		break;
+ 	case Unit::VW:
+ 	case Unit::VH:
++	case Unit::VMIN:
++	case Unit::VMAX:
+ 		if (Context* context = element->GetContext())
+ 			vp_dimensions = Vector2f(context->GetDimensions());
+ 		break;
+@@ -885,6 +1079,22 @@ PropertyIdSet ElementStyle::ComputeValues(Style::ComputedValues& values, const S
+ 		ExpandVarShorthands(expanded_shorthands, GetPropertySources(), GetDirtyPropertiesRef());
+ 	}
+ 
++	ComposeProperties();
++
++	// The root's font size first: rem counts in it, font-size too.
++	Element* document = element->GetOwnerDocument();
++	if (element == document)
++	{
++		const float size = weft::css::RootFontSize(element, dp_ratio, vp_dimensions);
++		if (size != root_font_size)
++		{
++			root_font_size = size;
++			dirty_properties.Insert(PropertyId::FontSize);
++			DirtyPropertiesWithUnitsRecursive(Unit::REM);
++		}
++	}
++	const float rem = document ? document->GetStyle()->root_font_size : 0.f;
++
+ 	// Generally, this is how it works:
+ 	//   1. Assign default values (clears any removed properties)
+ 	//   2. Inherit inheritable values from parent
+@@ -916,14 +1126,25 @@ PropertyIdSet ElementStyle::ComputeValues(Style::ComputedValues& values, const S
+ 	// Always do font-size first if dirty, because of em-relative values
+ 	if (dirty_properties.Contains(PropertyId::FontSize))
+ 	{
+-		if (const Property* property = GetLocalProperty(PropertyId::FontSize))
++		const Property* property = GetLocalProperty(PropertyId::FontSize);
++		bool inherit = !property;
++		if (property)
+ 		{
+ 			variable_dependencies.clear();
+ 			property = ResolveVariables(PropertyId::FontSize, property, variable_dependencies, property_storage);
+-			if (property)
+-				values.font_size(ComputeFontsize(property->GetNumericValue(), values, parent_values, document_values, dp_ratio, vp_dimensions));
++			inherit = resolved_to_inherit;
++		}
++		if (property && !inherit)
++		{
++			const NumericValue size = property->GetNumericValue();
++			if (rem > 0.f && element == document && weft::css::IsFontSizeOfRoot(element))
++				values.font_size(rem);
++			else if (rem > 0.f && size.unit == Unit::REM)
++				values.font_size(size.number * rem);
++			else
++				values.font_size(ComputeFontsize(size, values, parent_values, document_values, dp_ratio, vp_dimensions));
+ 		}
+-		else if (parent_values)
++		else if (inherit && parent_values)
+ 			values.font_size(parent_values->font_size());
+ 
+ 		if (font_size_before != values.font_size())
+@@ -938,19 +1159,22 @@ PropertyIdSet ElementStyle::ComputeValues(Style::ComputedValues& values, const S
+ 	}
+ 
+ 	const float font_size = values.font_size();
+-	const float document_font_size = (document_values ? document_values->font_size() : DefaultComputedValues().font_size());
++	const float document_font_size = rem > 0.f ? rem : (document_values ? document_values->font_size() : DefaultComputedValues().font_size());
+ 
+ 	// Since vertical-align depends on line-height we compute this before iteration
+ 	if (dirty_properties.Contains(PropertyId::LineHeight))
+ 	{
+-		if (const Property* property = GetLocalProperty(PropertyId::LineHeight))
++		const Property* property = GetLocalProperty(PropertyId::LineHeight);
++		bool inherit = !property;
++		if (property)
+ 		{
+ 			variable_dependencies.clear();
+ 			property = ResolveVariables(PropertyId::LineHeight, property, variable_dependencies, property_storage);
+-			if (property)
+-				values.line_height(ComputeLineHeight(property, font_size, document_font_size, dp_ratio, vp_dimensions));
++			inherit = resolved_to_inherit;
+ 		}
+-		else if (parent_values)
++		if (property && !inherit)
++			values.line_height(ComputeLineHeight(property, font_size, document_font_size, dp_ratio, vp_dimensions));
++		else if (inherit && parent_values)
+ 		{
+ 			// Line height has a special inheritance case for numbers/percent: they inherit them directly instead of computed length, but for lengths,
+ 			// they inherit the length. See CSS specs for details. Percent is already converted to number.
+@@ -977,8 +1201,7 @@ PropertyIdSet ElementStyle::ComputeValues(Style::ComputedValues& values, const S
+ 		auto id_property_pair = *it;
+ 		const PropertyId id = id_property_pair.first;
+ 		const Property* property = ResolveVariables(id, &id_property_pair.second, variable_dependencies, property_storage);
+-		if (!property)
+-			continue;
++		const bool inherit = resolved_to_inherit, current_colour = resolved_to_current_colour;
+ 
+ 		for (const String& variable_name : variable_dependencies)
+ 		{
+@@ -986,19 +1209,48 @@ PropertyIdSet ElementStyle::ComputeValues(Style::ComputedValues& values, const S
+ 				dirty_properties.Insert(id);
+ 		}
+ 
++		if (inherit)
++			explicit_inherits.Insert(id);
++		else if (explicit_inherits.Contains(id))
++			explicit_inherits.Erase(id);
++
++		if (current_colour)
++			current_colours.Insert(id);
++		else
++			current_colours.Erase(id);
++
++		if (!property)
++			continue;
++		// What is inherited anyway was copied from the parent's computed values above.
++		if (inherit && StyleSheetSpecification::GetProperty(id)->IsInherited())
++			continue;
++
+ 		if (dirty_em_properties && property->unit == Unit::EM)
+ 			dirty_properties.Insert(id);
+ 
+ 		ComputeValue(values, dp_ratio, vp_dimensions, font_size, document_font_size, dirty_font_face_handle, id, property);
+ 	}
+ 
++	if (const Property* decorator = composed.GetProperty(PropertyId::Decorator))
++		values.has_decorator(decorator->value.GetType() == Variant::DECORATORSPTR && decorator->value.GetReference<DecoratorsPtr>());
++
++	// bolder and lighter count from the parent's weight.
++	const int weight = (int)values.font_weight();
++	if (weight == 1001 || weight == 1002)
++	{
++		const int from = parent_values ? (int)parent_values->font_weight() : (int)Style::FontWeight::Normal;
++		const int to = weight == 1001 ? (from < 350 ? 400 : from < 550 ? 700 : Math::Max(from, 900)) : (from < 100 ? from : from < 550 ? 100 : from < 750 ? 400 : 700);
++		values.font_weight((Style::FontWeight)to);
++	}
++
++	weft::css::FinishValues(element, values, dirty_properties, current_colours);
++
+ 	// The font-face handle is nulled when local font properties are set. In that case we need to retrieve a new handle.
+ 	if (dirty_font_face_handle)
+ 	{
+ 		RMLUI_ZoneScopedN("FontFaceHandle");
+-		values.font_face_handle(
+-			GetFontEngineInterface()->GetFontFaceHandle(values.font_family(), values.font_style(), values.font_weight(),
+-				values.font_size() > 0.f ? (int)Math::Min(values.font_size(), 10000.f) : 0)); // more than an int holds is not a size
++		values.font_face_handle(weft::css::FontFace(values.font_family(), values.font_style(), values.font_weight(),
++			values.font_size() > 0.f ? (int)Math::Min(values.font_size(), 10000.f) : 0)); // more than an int holds is not a size
+ 	}
+ 
+ 	// Next, pass inheritable dirty properties onto our children
+@@ -1010,12 +1262,13 @@ PropertyIdSet ElementStyle::ComputeValues(Style::ComputedValues& values, const S
+ 		dirty_inherited_properties.Insert(PropertyId::TextOverflow);
+ 
+ 	// Propagate dirty inherited properties to children. Var shorthands are local to the element and never inherited.
+-	if (!dirty_inherited_properties.Empty() || !dirty_variables.empty())
++	if (!dirty_properties.Empty() || !dirty_variables.empty())
+ 	{
+ 		for (int i = 0; i < element->GetNumChildren(true); i++)
+ 		{
+ 			auto child = element->GetChild(i);
+ 			child->GetStyle()->dirty_properties |= dirty_inherited_properties;
++			child->GetStyle()->dirty_properties |= dirty_properties & child->GetStyle()->explicit_inherits;
+ 			child->GetStyle()->dirty_variables.insert(dirty_variables.begin(), dirty_variables.end());
+ 		}
+ 	}
+--- a/Source/Core/ElementStyle.h
++++ b/Source/Core/ElementStyle.h
+@@ -107,6 +107,8 @@ public:
+ 	const Property* GetLocalShorthand(ShorthandId id) const;
+ 	/// Returns the local style properties, excluding any properties from local classes.
+ 	const PropertyDictionary& GetLocalStyleProperties() const;
++	/// What rem counts in, on a document; 0 when its root rules declare no font size.
++	float GetRootFontSize() const { return root_font_size; }
+ 
+ 	/// Resolves a numeric value with units of number, percentage, length, or angle to their canonical unit (unit-less, 'px', or 'rad').
+ 	/// @param[in] value The value to be resolved.
+@@ -179,6 +181,10 @@ private:
+ 	};
+ 
+ 	PropertySources GetPropertySources() const;
++
++	// The transition, animation or decorator that the longhands of CSS make; nullptr when they have no say.
++	static const Property* ComposeProperty(const PropertySources& sources, PropertyId id, Property& storage, String& key);
++	void ComposeProperties();
+ 	DirtyPropertiesRef GetDirtyPropertiesRef();
+ 
+ 	void DirtyProperties(const PropertyIdSet& properties);
+@@ -229,6 +235,14 @@ private:
+ 	PropertyDictionary inline_properties;
+ 	// Properties computed from shorthands with variables, here resolved.
+ 	PropertyDictionary expanded_shorthands;
++	// The properties made from longhands, and what they were made from.
++	PropertyDictionary composed;
++	String composed_keys[3];
++	// What says "inherit", to be computed again when the parent changes.
++	PropertyIdSet explicit_inherits;
++	PropertyIdSet current_colours;
++	// On a document: the font size its html and :root rules declare, which rem counts in; 0 when they declare none.
++	float root_font_size = 0.f;
+ 
+ 	PropertyIdSet dirty_properties;
+ 	UnorderedSet<String> dirty_variables;
+--- a/Source/Core/Elements/ElementProgress.cpp
++++ b/Source/Core/Elements/ElementProgress.cpp
+@@ -10,6 +10,7 @@
+ #include "../../../Include/RmlUi/Core/URL.h"
+ #include "../ElementStyle.h"
+ #include <algorithm>
++#include "weft_css.h"
+ #include "weft_scripts.h"
+ 
+ namespace Rml {
+@@ -324,8 +325,7 @@ bool ElementProgress::LoadTexture()
+ 	if (const Property* property = GetStyle()->GetLocalPropertyWithResolvedVariables(PropertyId::FillImage))
+ 	{
+ 		name = property->Get<String>();
+-		if (property->source && GetOwnerDocument())
+-			writer = GetOwnerDocument()->writers.files;
++		writer = weft::css::WriterOf(*property, *this);
+ 	}
+ 	weft::WriterScope scope(writer);
+ 
+--- a/Source/Core/PropertiesIterator.h
++++ b/Source/Core/PropertiesIterator.h
+@@ -4,6 +4,7 @@
+ #include "../../Include/RmlUi/Core/Types.h"
+ #include "ElementStyle.h"
+ #include "PropertyShorthandDefinition.h"
++#include "weft_css.h"
+ #include <variant>
+ 
+ namespace Rml {
+@@ -16,7 +17,7 @@ public:
+ 	using PropertyIt = PropertyMap::const_iterator;
+ 
+ 	PlainPropertiesIterator(const PropertyMap& inline_properties, const PropertyMap* definition_properties) :
+-		it_style(inline_properties.begin()), it_style_end(inline_properties.end()), it_definition{}, it_definition_end{}
++		it_style(inline_properties.begin()), it_style_end(inline_properties.end()), it_definition{}, it_definition_end{}, definition(definition_properties)
+ 	{
+ 		if (definition_properties)
+ 		{
+@@ -52,8 +53,18 @@ private:
+ 	PropertyIdSet visited_properties;
+ 	PropertyIt it_style, it_style_end;
+ 	PropertyIt it_definition, it_definition_end;
++	const PropertyMap* definition;
+ 	bool at_end = false;
+ 
++	// What !important in a sheet says comes before what the element says.
++	bool Outranked(PropertyId id, const Property& own) const
++	{
++		if (!definition)
++			return false;
++		const auto found = definition->find(id);
++		return found != definition->end() && weft::css::Beats(&found->second, &own);
++	}
++
+ 	bool IsFirstVisit(PropertyId id)
+ 	{
+ 		if (!visited_properties.Contains(id))
+@@ -68,7 +79,7 @@ private:
+ 	{
+ 		for (; it_style != it_style_end; ++it_style)
+ 		{
+-			if (IsFirstVisit(it_style->first))
++			if (!Outranked(it_style->first, it_style->second) && IsFirstVisit(it_style->first))
+ 				return;
+ 		}
+ 
+--- a/Source/Core/PropertyDefinition.cpp
++++ b/Source/Core/PropertyDefinition.cpp
+@@ -1,6 +1,7 @@
+ #include "../../Include/RmlUi/Core/PropertyDefinition.h"
+ #include "../../Include/RmlUi/Core/Log.h"
+ #include "../../Include/RmlUi/Core/StyleSheetSpecification.h"
++#include "weft_css.h"
+ 
+ namespace Rml {
+ 
+@@ -72,12 +73,27 @@ PropertyDefinition& PropertyDefinition::AddParser(const String& parser_name, con
+ 	return *this;
+ }
+ 
+-bool PropertyDefinition::ParseValue(Property& property, const String& value) const
++bool PropertyDefinition::ParseValue(Property& property, const String& written) const
+ {
++	// calc() and its kind become a number first. Text is text: a name or a path that looks like one stays.
++	String value;
++	const bool text = std::any_of(parsers.begin(), parsers.end(), [](const auto& parser) {
++		return parser.parser == StyleSheetSpecification::GetParser("string") ||
++			parser.parser == StyleSheetSpecification::GetParser("decorator");
++	});
++	if (text)
++		value = written;
++	else if (!weft::css::Prepare(written, value))
++	{
++		property.unit = Unit::UNKNOWN;
++		return false;
++	}
++
+ 	for (size_t i = 0; i < parsers.size(); i++)
+ 	{
+ 		if (parsers[i].parser->ParseValue(property, value, parsers[i].parameters))
+ 		{
++			weft::css::Limit(property);
+ 			property.definition = this;
+ 			property.parser_index = (int)i;
+ 			return true;
+@@ -91,6 +107,10 @@ bool PropertyDefinition::ParseValue(Property& property, const String& value) con
+ bool PropertyDefinition::GetValue(String& value, const Property& property) const
+ {
+ 	value = property.value.Get<String>();
++	// An empty decorator image means no image; serialize it as a valid CSS value so style attributes round-trip.
++	if (value.empty() && property.parser_index >= 0 && property.parser_index < (int)parsers.size() &&
++		parsers[property.parser_index].parser == StyleSheetSpecification::GetParser("decorator"))
++		value = "none";
+ 
+ 	switch (property.unit)
+ 	{
+--- a/Source/Core/PropertyDictionary.cpp
++++ b/Source/Core/PropertyDictionary.cpp
+@@ -1,5 +1,6 @@
+ #include "../../Include/RmlUi/Core/PropertyDictionary.h"
+ #include "../../Include/RmlUi/Core/ID.h"
++#include "weft_css.h"
+ 
+ namespace Rml {
+ 
+@@ -92,14 +93,18 @@ const UnorderedMap<String, Property>& PropertyDictionary::GetCustomProperties()
+ 
+ void PropertyDictionary::Import(const PropertyDictionary& other, int property_specificity)
+ {
++	// An important declaration stays important.
++	auto with = [&](const Property& property) {
++		return property_specificity >= 0 ? property_specificity + weft::css::Flags(property.specificity) : property.specificity;
++	};
+ 	for (const auto& [id, property] : other.properties)
+-		SetProperty(id, property, property_specificity > 0 ? property_specificity : property.specificity);
++		SetProperty(id, property, with(property));
+ 
+ 	for (const auto& [name, property] : other.custom_properties)
+-		SetCustomProperty(name, property, property_specificity > 0 ? property_specificity : property.specificity);
++		SetCustomProperty(name, property, with(property));
+ 
+ 	for (const auto& [id, property] : other.var_shorthands)
+-		SetVarShorthand(id, property, property_specificity > 0 ? property_specificity : property.specificity);
++		SetVarShorthand(id, property, with(property));
+ }
+ 
+ void PropertyDictionary::Merge(const PropertyDictionary& other, int specificity_offset)
+--- a/Source/Core/PropertyParserAnimation.cpp
++++ b/Source/Core/PropertyParserAnimation.cpp
+@@ -4,6 +4,7 @@
+ #include "../../Include/RmlUi/Core/StringUtilities.h"
+ #include "../../Include/RmlUi/Core/StyleSheetSpecification.h"
+ #include "PropertyShorthandDefinition.h"
++#include "weft_css.h"
+ 
+ namespace Rml {
+ 
+@@ -93,20 +94,7 @@ PropertyParserAnimation::PropertyParserAnimation(Type type) : type(type) {}
+ 
+ bool PropertyParserAnimation::ParseValue(Property& property, const String& value, const ParameterMap& /*parameters*/) const
+ {
+-	StringList list_of_values;
+-	StringUtilities::ExpandString(list_of_values, value, ',');
+-
+-	bool result = false;
+-	if (type == ANIMATION_PARSER)
+-	{
+-		result = ParseAnimation(property, list_of_values);
+-	}
+-	else if (type == TRANSITION_PARSER)
+-	{
+-		result = ParseTransition(property, list_of_values);
+-	}
+-
+-	return result;
++	return type == ANIMATION_PARSER ? weft::css::ParseAnimations(property, value) : weft::css::ParseTransitions(property, value);
+ }
+ 
+ bool PropertyParserAnimation::ParseAnimation(Property& property, const StringList& animation_values)
+--- a/Source/Core/PropertyParserColour.cpp
++++ b/Source/Core/PropertyParserColour.cpp
+@@ -4,6 +4,7 @@
+ #include <cmath>
+ #include <string.h>
+ #include <utility>
++#include "weft_css.h"
+ 
+ namespace Rml {
+ 
+@@ -165,47 +166,7 @@ bool PropertyParserColour::ParseValue(Property& property, const String& value, c
+ 
+ bool PropertyParserColour::ParseColour(Colourb& colour, const String& value)
+ {
+-	if (value.empty())
+-		return false;
+-
+-	colour = {};
+-
+-	if (value[0] == '#')
+-	{
+-		if (!ParseHexColour(colour, value))
+-			return false;
+-	}
+-	else if (value.substr(0, 3) == "rgb")
+-	{
+-		if (!ParseRGBColour(colour, value))
+-			return false;
+-	}
+-	else if (value.substr(0, 3) == "hsl")
+-	{
+-		if (!ParseHSLColour(colour, value))
+-			return false;
+-	}
+-	else if (value.substr(0, 3) == "lab" || value.substr(0, 3) == "lch")
+-	{
+-		if (!ParseCIELABColour(colour, value))
+-			return false;
+-	}
+-	else if (value.substr(0, 5) == "oklab" || value.substr(0, 5) == "oklch")
+-	{
+-		if (!ParseOklabColour(colour, value))
+-			return false;
+-	}
+-	else
+-	{
+-		// Check for the specification of an HTML colour.
+-		auto it = parser_data->html_colours.find(StringUtilities::ToLower(value));
+-		if (it == parser_data->html_colours.end())
+-			return false;
+-		else
+-			colour = it->second;
+-	}
+-
+-	return true;
++	return weft::css::ParseColour(colour, value);
+ }
+ 
+ bool PropertyParserColour::ParseHexColour(Colourb& colour, const String& value)
+--- a/Source/Core/PropertyParserNumber.cpp
++++ b/Source/Core/PropertyParserNumber.cpp
+@@ -12,6 +12,8 @@ struct PropertyParserNumberData {
+ 		{"x", Unit::X},
+ 		{"vw", Unit::VW},
+ 		{"vh", Unit::VH},
++		{"vmin", Unit::VMIN},
++		{"vmax", Unit::VMAX},
+ 		{"em", Unit::EM},
+ 		{"rem", Unit::REM},
+ 		{"in", Unit::INCH},
+--- a/Source/Core/PropertySpecification.cpp
++++ b/Source/Core/PropertySpecification.cpp
+@@ -9,10 +9,13 @@
+ #include <algorithm>
+ #include <limits.h>
+ #include <stdint.h>
++#include "../../Include/RmlUi/Core/StyleSheetSpecification.h"
++#include "weft_css.h"
+ 
+ namespace Rml {
+ 
+-static void SetShorthandPropertiesToPendingSubstitution(PropertyDictionary& dictionary, const ShorthandDefinition* shorthand_definition)
++// Each placeholder says which shorthand it waits for, so that the one that wins the cascade is the one it gets its value from.
++static void SetShorthandPropertiesToPendingSubstitution(PropertyDictionary& dictionary, const ShorthandDefinition* shorthand_definition, ShorthandId id)
+ {
+ 	for (const ShorthandItem& shorthand_item : shorthand_definition->items)
+ 	{
+@@ -20,11 +23,12 @@ static void SetShorthandPropertiesToPendingSubstitution(PropertyDictionary& dict
+ 		{
+ 			Property property;
+ 			property.unit = Unit::SHORTHAND_PLACEHOLDER;
++			property.value = Variant((int)id);
+ 			dictionary.SetProperty(shorthand_item.property_id, property);
+ 		}
+ 		else if (shorthand_item.type == ShorthandItemType::Shorthand)
+ 		{
+-			SetShorthandPropertiesToPendingSubstitution(dictionary, shorthand_item.shorthand_definition);
++			SetShorthandPropertiesToPendingSubstitution(dictionary, shorthand_item.shorthand_definition, id);
+ 		}
+ 	}
+ }
+@@ -287,6 +291,21 @@ bool PropertySpecification::ParseShorthandDeclaration(PropertyDictionary& dictio
+ 	if (!shorthand_definition)
+ 		return false;
+ 
++	// What CSS writes and RmlUi cannot take apart. var() is left for the substitution, after which this is called again.
++	if (this == &StyleSheetSpecification::GetPropertySpecification() && property_value.find("var(") == String::npos)
++	{
++		PropertyDictionary read;
++		const int result = weft::css::DeclareShorthand(*this, read, shorthand_id, property_value);
++		if (result == 0)
++			return false;
++		if (result > 0)
++		{
++			for (const auto& [id, property] : read.GetProperties())
++				dictionary.SetProperty(id, property);
++			return true;
++		}
++	}
++
+ 	const SplitOption split_option =
+ 		(shorthand_definition->type == ShorthandType::RecursiveCommaSeparated ? SplitOption::Comma : SplitOption::Whitespace);
+ 
+@@ -297,7 +316,7 @@ bool PropertySpecification::ParseShorthandDeclaration(PropertyDictionary& dictio
+ 	case ParsePropertyResult::ContainsVariable:
+ 	{
+ 		dictionary.SetVarShorthand(shorthand_id, Property{property_value, Unit::VAR_EXPRESSION});
+-		SetShorthandPropertiesToPendingSubstitution(dictionary, shorthand_definition);
++		SetShorthandPropertiesToPendingSubstitution(dictionary, shorthand_definition, shorthand_id);
+ 		return true;
+ 	}
+ 	case ParsePropertyResult::Error:
+--- a/Source/Core/StyleSheet.cpp
++++ b/Source/Core/StyleSheet.cpp
+@@ -93,7 +93,7 @@ const DecoratorPtrList& StyleSheet::InstanceDecorators(RenderManager& render_man
+ 	static DecoratorPtrList non_cached_decorator_list;
+ 
+ 	// Empty declaration values are used for interpolated values which we don't want to cache.
+-	const bool enable_cache = !declaration_list.value.empty();
++	bool enable_cache = !declaration_list.value.empty();
+ 
+ 	// Generate the cache key. Relative paths of textures may be affected by the source path, and ultimately
+ 	// which texture should be displayed. Thus, we need to include this path in the cache key.
+@@ -109,15 +109,30 @@ const DecoratorPtrList& StyleSheet::InstanceDecorators(RenderManager& render_man
+ 		// Who may read the texture is part of the answer.
+ 		key += ';';
+ 		key += ToString(weft::CurrentWriter());
++		// Script-controlled values can be large. Keep their declaration text out of the
++		// long-lived cache; the element will retain any decorator it is currently using.
++		constexpr size_t max_cached_key_bytes = 4096;
++		if (key.size() > max_cached_key_bytes)
++			enable_cache = false;
+ 
+-		auto it_cache = decorator_cache.find(key);
+-		if (it_cache != decorator_cache.end())
+-			return it_cache->second;
++		if (enable_cache)
++		{
++			auto it_cache = decorator_cache.find(key);
++			if (it_cache != decorator_cache.end())
++				return it_cache->second;
++		}
+ 	}
+ 	else
+ 	{
+ 		non_cached_decorator_list.clear();
+ 	}
++	if (!enable_cache)
++		non_cached_decorator_list.clear();
++
++	// A script can name a new position or size every frame: what was made before does not pile up. Elements hold on to the decorators they show.
++	constexpr size_t max_cached = 1024;
++	if (enable_cache && decorator_cache.size() >= max_cached)
++		decorator_cache.clear();
+ 
+ 	DecoratorPtrList& decorators = enable_cache ? decorator_cache[key] : non_cached_decorator_list;
+ 	decorators.reserve(declaration_list.list.size());
+--- a/Source/Core/StyleSheetFactory.cpp
++++ b/Source/Core/StyleSheetFactory.cpp
+@@ -6,6 +6,7 @@
+ #include "StyleSheetParser.h"
+ #include "StyleSheetSelector.h"
+ #include "weft_scripts.h"
++#include "weft_css.h"
+ 
+ namespace Rml {
+ 
+@@ -122,9 +123,8 @@ StructuralSelector StyleSheetFactory::GetSelector(const String& name)
+ 			list->root = MakeUnique<StyleSheetNode>();
+ 			list->leafs = StyleSheetParser::ConstructNodes(*list->root, parameters);
+ 
+-			int specificity = 0;
+-			for (const StyleSheetNode* node : list->leafs)
+-				specificity = Math::Max(specificity, node->GetSpecificity());
++			// What a browser counts for the list, not the nodes: a selector of it may be written out here (:is(), :where(), html).
++			const int specificity = weft::css::Specificity(parameters);
+ 
+ 			return StructuralSelector(selector_type, std::move(list), specificity);
+ 		}
+--- a/Source/Core/StyleSheetNode.cpp
++++ b/Source/Core/StyleSheetNode.cpp
+@@ -6,6 +6,7 @@
+ #include "StyleSheetSelector.h"
+ #include <algorithm>
+ #include <tuple>
++#include "weft_css.h"
+ 
+ namespace Rml {
+ 
+@@ -387,6 +388,9 @@ void StyleSheetNode::CalculateAndSetSpecificity()
+ 	// Then add our parent's specificity onto ours.
+ 	if (parent)
+ 		specificity += parent->specificity;
++
++	// The bits above are those of !important.
++	specificity = Math::Min(specificity, weft::css::kMaxSelectorSpecificity);
+ }
+ 
+ } // namespace Rml
+--- a/Source/Core/StyleSheetParser.cpp
++++ b/Source/Core/StyleSheetParser.cpp
+@@ -6,7 +6,7 @@
+ #include "../../Include/RmlUi/Core/Profiling.h"
+ #include "../../Include/RmlUi/Core/PropertyDefinition.h"
+ #include "../../Include/RmlUi/Core/PropertySpecification.h"
+-#include "../../Include/RmlUi/Core/StreamMemory.h"
++#include "../../Include/RmlUi/Core/Stream.h"
+ #include "../../Include/RmlUi/Core/StyleSheet.h"
+ #include "../../Include/RmlUi/Core/StyleSheetContainer.h"
+ #include "../../Include/RmlUi/Core/StyleSheetSpecification.h"
+@@ -14,6 +14,7 @@
+ #include "ControlledLifetimeResource.h"
+ #include "StyleSheetFactory.h"
+ #include "StyleSheetNode.h"
++#include "weft_css.h"
+ #include <algorithm>
+ #include <string.h>
+ 
+@@ -139,7 +140,12 @@ public:
+ 		properties(properties), specification(specification)
+ 	{}
+ 
+-	bool Parse(const String& name, const String& value) override { return specification.ParsePropertyDeclaration(properties, name, value); }
++	bool Parse(const String& name, const String& value) override
++	{
++		if (&specification == &StyleSheetSpecification::GetPropertySpecification())
++			return StyleSheetSpecification::ParsePropertyDeclaration(properties, name, value);
++		return specification.ParsePropertyDeclaration(properties, name, value);
++	}
+ };
+ 
+ /*
+@@ -705,6 +711,9 @@ bool StyleSheetParser::Parse(MediaBlockList& style_sheets, Stream* _stream, int
+ 	// At-rules given by the following syntax in global space: @identifier name { block }
+ 	String at_rule_name;
+ 
++	size_t selector_count = 0;
++	weft::css::WithinRuleLimit(0, 0);
++
+ 	// Look for more styles while data is available
+ 	while (FillBuffer())
+ 	{
+@@ -735,14 +744,38 @@ bool StyleSheetParser::Parse(MediaBlockList& style_sheets, Stream* _stream, int
+ 					StringUtilities::ExpandString(rule_name_list, pre_token_str, ',', '(', ')');
+ 
+ 					// Add style nodes to the root of the tree
+-					for (size_t i = 0; i < rule_name_list.size(); i++)
++					weft::css::Place place(stream_file_name, rule_line_number);
++					const size_t declarations = (size_t)properties.GetNumProperties() + properties.GetCustomProperties().size() + properties.GetVarShorthands().size();
++					for (size_t i = 0; i < rule_name_list.size() && state != State::Invalid; i++)
+ 					{
++						const auto selectors = weft::css::ReadSelector(rule_name_list[i]);
++						if (selectors.empty())
++							continue;
+ 						auto source = MakeShared<PropertySource>(stream_file_name, rule_line_number, UnescapeSelectorToken(rule_name_list[i]));
+ 						properties.SetSourceOfAllProperties(source);
+-						if (!ImportProperties(current_block.stylesheet->root.get(), rule_name_list[i], properties, rule_count))
++						for (const weft::css::Selector& selector : selectors)
+ 						{
+-							Log::Message(Log::LT_WARNING, "Invalid selector '%s' encountered while parsing stylesheet at %s:%d.",
+-								rule_name_list[i].c_str(), stream_file_name.c_str(), line_number);
++							// Past a limit nothing more of the sheet is read: reading on would cost as much as taking it.
++							if (!weft::css::WithinRuleLimit(selector_count, declarations))
++							{
++								state = State::Invalid;
++								break;
++							}
++							selector_count++;
++
++							PropertyDictionary for_root;
++							if (selector.root)
++							{
++								for_root = properties;
++								weft::css::AddRootFontSize(for_root);
++							}
++
++							if (!ImportProperties(current_block.stylesheet->root.get(), selector.text, selector.root ? for_root : properties,
++									rule_count + selector.specificity))
++							{
++								Log::Message(Log::LT_WARNING, "Invalid selector '%s' encountered while parsing stylesheet at %s:%d.",
++									rule_name_list[i].c_str(), stream_file_name.c_str(), rule_line_number);
++							}
+ 						}
+ 					}
+ 
+@@ -893,6 +926,15 @@ bool StyleSheetParser::Parse(MediaBlockList& style_sheets, Stream* _stream, int
+ 					PropertySpecificationParser parser(properties, StyleSheetSpecification::GetPropertySpecification());
+ 					ReadProperties(parser);
+ 
++					// Each is compared with those before it: keyframes count as selectors do.
++					const size_t steps = 1 + (size_t)std::count(pre_token_str.begin(), pre_token_str.end(), ',');
++					selector_count += steps;
++					if (!weft::css::WithinRuleLimit(selector_count, steps * (size_t)properties.GetNumProperties()))
++					{
++						state = State::Invalid;
++						break;
++					}
++
+ 					if (!ParseKeyframeBlock(current_block.stylesheet->keyframes, at_rule_name, pre_token_str, properties))
+ 						continue;
+ 				}
+@@ -934,14 +976,15 @@ bool StyleSheetParser::Parse(MediaBlockList& style_sheets, Stream* _stream, int
+ 	return !style_sheets.empty();
+ }
+ 
+-void StyleSheetParser::ParseProperties(PropertyDictionary& parsed_properties, const String& properties)
++void StyleSheetParser::ParseProperties(PropertyDictionary& parsed_properties, const String& properties, const String& source)
+ {
+ 	RMLUI_ASSERT(!stream);
+-	StreamMemory stream_owner((const byte*)properties.c_str(), properties.size());
+-	stream = &stream_owner;
++	stream_file_name = source;
++	line_number = 0;
++	parse_buffer = weft::css::CleanDeclarations(properties, source);
++	parse_buffer_pos = 0;
+ 	PropertySpecificationParser parser(parsed_properties, StyleSheetSpecification::GetPropertySpecification());
+ 	ReadProperties(parser);
+-	stream = nullptr;
+ }
+ 
+ StyleSheetNodeListRaw StyleSheetParser::ConstructNodes(StyleSheetNode& root_node, const String& selectors)
+@@ -953,14 +996,17 @@ StyleSheetNodeListRaw StyleSheetParser::ConstructNodes(StyleSheetNode& root_node
+ 
+ 	StyleSheetNodeListRaw leaf_nodes;
+ 
+-	for (const String& selector : selector_list)
++	for (const String& written : selector_list)
+ 	{
+-		StyleSheetNode* leaf_node = ImportProperties(&root_node, selector, empty_properties, 0);
++		for (const weft::css::Selector& selector : weft::css::ReadSelector(written))
++		{
++			StyleSheetNode* leaf_node = ImportProperties(&root_node, selector.text, empty_properties, 0);
+ 
+-		if (!leaf_node)
+-			Log::Message(Log::LT_WARNING, "Invalid selector '%s' encountered.", selector.c_str());
+-		else if (leaf_node != &root_node)
+-			leaf_nodes.push_back(leaf_node);
++			if (!leaf_node)
++				Log::Message(Log::LT_WARNING, "Invalid selector '%s' encountered.", written.c_str());
++			else if (leaf_node != &root_node)
++				leaf_nodes.push_back(leaf_node);
++		}
+ 	}
+ 
+ 	return leaf_nodes;
+@@ -970,104 +1016,8 @@ void StyleSheetParser::ReadProperties(AbstractPropertyParser& property_parser)
+ {
+ 	RMLUI_ZoneScoped;
+ 
+-	String name;
+-	String value;
+-
+-	enum ParseState { NAME, VALUE, QUOTE };
+-	ParseState state = NAME;
+-
+-	char character;
+-	char previous_character = 0;
+-	while (ReadCharacter(character))
+-	{
+-		parse_buffer_pos++;
+-
+-		switch (state)
+-		{
+-		case NAME:
+-		{
+-			if (character == ';')
+-			{
+-				name = StringUtilities::StripWhitespace(name);
+-				if (!name.empty())
+-				{
+-					Log::Message(Log::LT_WARNING, "Found name with no value while parsing property declaration '%s' at %s:%d", name.c_str(),
+-						stream_file_name.c_str(), line_number);
+-					name.clear();
+-				}
+-			}
+-			else if (character == '}')
+-			{
+-				name = StringUtilities::StripWhitespace(name);
+-				if (!name.empty())
+-					Log::Message(Log::LT_WARNING, "End of rule encountered while parsing property declaration '%s' at %s:%d", name.c_str(),
+-						stream_file_name.c_str(), line_number);
+-				return;
+-			}
+-			else if (character == ':')
+-			{
+-				name = StringUtilities::StripWhitespace(name);
+-				state = VALUE;
+-			}
+-			else
+-				name += character;
+-		}
+-		break;
+-
+-		case VALUE:
+-		{
+-			if (character == ';')
+-			{
+-				value = StringUtilities::StripWhitespace(value);
+-
+-				if (!property_parser.Parse(name, value))
+-					Log::Message(Log::LT_WARNING, "Syntax error parsing property declaration '%s: %s;' in %s: %d.", name.c_str(), value.c_str(),
+-						stream_file_name.c_str(), line_number);
+-
+-				name.clear();
+-				value.clear();
+-				state = NAME;
+-			}
+-			else if (character == '}')
+-			{
+-				break;
+-			}
+-			else
+-			{
+-				value += character;
+-				if (character == '"')
+-					state = QUOTE;
+-			}
+-		}
+-		break;
+-
+-		case QUOTE:
+-		{
+-			value += character;
+-			if (character == '"' && previous_character != '\\')
+-				state = VALUE;
+-		}
+-		break;
+-		}
+-
+-		if (character == '}')
+-			break;
+-		previous_character = character;
+-	}
+-
+-	if (state == VALUE && !name.empty() && !value.empty())
+-	{
+-		value = StringUtilities::StripWhitespace(value);
+-
+-		if (!property_parser.Parse(name, value))
+-			Log::Message(Log::LT_WARNING, "Syntax error parsing property declaration '%s: %s;' in %s: %d.", name.c_str(), value.c_str(),
+-				stream_file_name.c_str(), line_number);
+-	}
+-	else if (!StringUtilities::StripWhitespace(name).empty() || !value.empty())
+-	{
+-		Log::Message(Log::LT_WARNING, "Invalid property declaration '%s':'%s' at %s:%d", name.c_str(), value.c_str(), stream_file_name.c_str(),
+-			line_number);
+-	}
++	weft::css::ReadBlock(parse_buffer, parse_buffer_pos, line_number, stream_file_name,
++		[&](const std::string& name, const std::string& value) { return property_parser.Parse(name, value); });
+ }
+ 
+ StyleSheetNode* StyleSheetParser::ImportProperties(StyleSheetNode* node, const String& rule, const PropertyDictionary& properties,
+@@ -1200,16 +1150,15 @@ char StyleSheetParser::FindAnyToken(String& buffer, const char* tokens)
+ 	char character;
+ 	while (ReadCharacter(character))
+ 	{
+-		if (strchr(tokens, character) != nullptr)
+-		{
+-			parse_buffer_pos++;
+-			return character;
+-		}
+-		else
++		parse_buffer_pos++;
++		// The structure, as the cleaned sheet writes it; the same characters in a string are text.
++		if (character == weft::css::kOpen || character == weft::css::kClose || character == weft::css::kAt)
+ 		{
+-			buffer += character;
+-			parse_buffer_pos++;
++			character = character == weft::css::kOpen ? '{' : character == weft::css::kClose ? '}' : '@';
++			if (strchr(tokens, character) != nullptr)
++				return character;
+ 		}
++		buffer += character;
+ 	}
+ 
+ 	return 0;
+@@ -1217,75 +1166,13 @@ char StyleSheetParser::FindAnyToken(String& buffer, const char* tokens)
+ 
+ bool StyleSheetParser::ReadCharacter(char& buffer)
+ {
+-	bool comment = false;
+-
+-	// Continuously fill the buffer until either we run out of stream or we find the requested token.
+-	do
+-	{
+-		while (parse_buffer_pos < parse_buffer.size())
+-		{
+-			if (parse_buffer[parse_buffer_pos] == '\n')
+-				line_number++;
+-			else if (comment)
+-			{
+-				// Check for closing comment
+-				if (parse_buffer[parse_buffer_pos] == '*')
+-				{
+-					parse_buffer_pos++;
+-					if (parse_buffer_pos >= parse_buffer.size())
+-					{
+-						if (!FillBuffer())
+-							return false;
+-					}
+-
+-					if (parse_buffer[parse_buffer_pos] == '/')
+-						comment = false;
+-					else
+-						parse_buffer_pos--;
+-				}
+-			}
+-			else
+-			{
+-				// Check for an opening comment
+-				if (parse_buffer[parse_buffer_pos] == '/')
+-				{
+-					parse_buffer_pos++;
+-					if (parse_buffer_pos >= parse_buffer.size())
+-					{
+-						if (!FillBuffer())
+-						{
+-							buffer = '/';
+-							parse_buffer = "/";
+-							return true;
+-						}
+-					}
+-
+-					if (parse_buffer[parse_buffer_pos] == '*')
+-						comment = true;
+-					else
+-					{
+-						buffer = '/';
+-						if (parse_buffer_pos == 0)
+-							parse_buffer.insert(parse_buffer_pos, 1, '/');
+-						else
+-							parse_buffer_pos--;
+-						return true;
+-					}
+-				}
+-
+-				if (!comment)
+-				{
+-					// If we find a character, return it
+-					buffer = parse_buffer[parse_buffer_pos];
+-					return true;
+-				}
+-			}
+-
+-			parse_buffer_pos++;
+-		}
+-	} while (FillBuffer());
++	if (parse_buffer_pos >= parse_buffer.size())
++		return false;
+ 
+-	return false;
++	buffer = parse_buffer[parse_buffer_pos];
++	if (buffer == '\n')
++		line_number++;
++	return true;
+ }
+ 
+ bool StyleSheetParser::FillBuffer()
+@@ -1293,23 +1180,18 @@ bool StyleSheetParser::FillBuffer()
+ 	if (stream->IsEOS())
+ 		return false;
+ 
+-	const bool first_read = parse_buffer.empty();
+-
+-	// Read in some data (4092 instead of 4096 to avoid the buffer growing when we have to add back
+-	// a character after a failed comment parse.)
+-	parse_buffer.clear();
+-	bool read = stream->Read(parse_buffer, 4092) > 0;
+-	parse_buffer_pos = 0;
+-
+-	if (first_read && parse_buffer.substr(0, 3) == "\xEF\xBB\xBF")
++	// The whole sheet at once, without what CSS does not read (comments, damaged declarations).
++	String text;
++	String part;
++	while (stream->Read(part, 4096) > 0 && text.size() <= 4 * 1024 * 1024)
+ 	{
+-		Log::Message(Log::LT_WARNING,
+-			"UTF-8 BOM encountered in stylesheet %s. This is not supported and can lead to subtle issues, "
+-			"please remove the BOM from the file's text encoding.",
+-			stream_file_name.c_str());
++		text += part;
++		part.clear();
+ 	}
+ 
+-	return read;
++	parse_buffer = weft::css::Clean(text, stream_file_name, line_number);
++	parse_buffer_pos = 0;
++	return !parse_buffer.empty();
+ }
+ 
+ } // namespace Rml
+--- a/Source/Core/StyleSheetParser.h
++++ b/Source/Core/StyleSheetParser.h
+@@ -32,7 +32,7 @@ public:
+ 	/// @param[out] parsed_properties The properties dictionary the properties will be read into
+ 	/// @param[in] properties The properties to parse
+ 	/// @return True if the parse was successful, or false if an error occurred.
+-	void ParseProperties(PropertyDictionary& parsed_properties, const String& properties);
++	void ParseProperties(PropertyDictionary& parsed_properties, const String& properties, const String& source = String());
+ 
+ 	/// Converts a selector query to a tree of nodes.
+ 	/// @param[out] root_node Node to construct into.
+--- a/Source/Core/StyleSheetSpecification.cpp
++++ b/Source/Core/StyleSheetSpecification.cpp
+@@ -15,6 +15,7 @@
+ #include "PropertyParserString.h"
+ #include "PropertyParserTransform.h"
+ #include "PropertyShorthandDefinition.h"
++#include "weft_css.h"
+ 
+ namespace Rml {
+ 
+@@ -172,7 +173,7 @@ const ShorthandDefinition* StyleSheetSpecification::GetShorthand(ShorthandId id)
+ 
+ bool StyleSheetSpecification::ParsePropertyDeclaration(PropertyDictionary& dictionary, const String& property_name, const String& property_value)
+ {
+-	return instance->properties.ParsePropertyDeclaration(dictionary, property_name, property_value);
++	return weft::css::Declare(instance->properties, dictionary, property_name, property_value);
+ }
+ 
+ PropertyId StyleSheetSpecification::GetPropertyId(const String& property_name)
+@@ -291,11 +292,6 @@ void StyleSheetSpecification::RegisterDefaultProperties()
+ 	RegisterProperty(PropertyId::BorderLeftColor, "border-left-color", "black", false, false).AddParser("color");
+ 	RegisterShorthand(ShorthandId::BorderColor, "border-color", "border-top-color, border-right-color, border-bottom-color, border-left-color", ShorthandType::Box);
+ 
+-	RegisterShorthand(ShorthandId::BorderTop, "border-top", "border-top-width, border-top-color", ShorthandType::FallThrough);
+-	RegisterShorthand(ShorthandId::BorderRight, "border-right", "border-right-width, border-right-color", ShorthandType::FallThrough);
+-	RegisterShorthand(ShorthandId::BorderBottom, "border-bottom", "border-bottom-width, border-bottom-color", ShorthandType::FallThrough);
+-	RegisterShorthand(ShorthandId::BorderLeft, "border-left", "border-left-width, border-left-color", ShorthandType::FallThrough);
+-	RegisterShorthand(ShorthandId::Border, "border", "border-top, border-right, border-bottom, border-left", ShorthandType::RecursiveRepeat);
+ 
+ 	RegisterProperty(PropertyId::BorderTopLeftRadius, "border-top-left-radius", "0px", false, false).AddParser("length");
+ 	RegisterProperty(PropertyId::BorderTopRightRadius, "border-top-right-radius", "0px", false, false).AddParser("length");
+@@ -332,16 +328,15 @@ void StyleSheetSpecification::RegisterDefaultProperties()
+ 		.AddParser("keyword", "baseline, middle, sub, super, text-top, text-bottom, top, center, bottom")
+ 		.AddParser("length_percent").SetRelativeTarget(RelativeTarget::LineHeight);
+ 
+-	RegisterProperty(PropertyId::OverflowX, "overflow-x", "visible", false, true).AddParser("keyword", "visible, hidden, auto, scroll");
+-	RegisterProperty(PropertyId::OverflowY, "overflow-y", "visible", false, true).AddParser("keyword", "visible, hidden, auto, scroll");
++	RegisterProperty(PropertyId::OverflowX, "overflow-x", "visible", false, true).AddParser("keyword", "visible, hidden, auto, scroll, clip=1");
++	RegisterProperty(PropertyId::OverflowY, "overflow-y", "visible", false, true).AddParser("keyword", "visible, hidden, auto, scroll, clip=1");
+ 	RegisterShorthand(ShorthandId::Overflow, "overflow", "overflow-x, overflow-y", ShorthandType::Replicate);
+ 	RegisterProperty(PropertyId::Clip, "clip", "auto", false, false).AddParser("keyword", "auto, none, always").AddParser("number");
+-	RegisterProperty(PropertyId::Visibility, "visibility", "visible", false, false).AddParser("keyword", "visible, hidden");
++	RegisterProperty(PropertyId::Visibility, "visibility", "visible", false, false).AddParser("keyword", "visible, hidden, collapse=1");
+ 	RegisterProperty(PropertyId::TextOverflow, "text-overflow", "clip", false, false).AddParser("keyword", "clip, ellipsis").AddParser("string");
+ 
+ 	// Need some work on this if we are to include images.
+ 	RegisterProperty(PropertyId::BackgroundColor, "background-color", "transparent", false, false).AddParser("color");
+-	RegisterShorthand(ShorthandId::Background, "background", "background-color", ShorthandType::FallThrough);
+ 
+ 	RegisterProperty(PropertyId::Color, "color", "white", true, false).AddParser("color");
+ 
+@@ -352,13 +347,13 @@ void StyleSheetSpecification::RegisterDefaultProperties()
+ 
+ 	RegisterProperty(PropertyId::FontFamily, "font-family", "", true, true).AddParser("string");
+ 	RegisterProperty(PropertyId::FontStyle, "font-style", "normal", true, true).AddParser("keyword", "normal, italic");
+-	RegisterProperty(PropertyId::FontWeight, "font-weight", "normal", true, true).AddParser("keyword", "normal=400, bold=700").AddParser("number");
++	RegisterProperty(PropertyId::FontWeight, "font-weight", "normal", true, true).AddParser("keyword", "normal=400, bold=700, bolder=1001, lighter=1002").AddParser("number");
+ 	RegisterProperty(PropertyId::FontSize, "font-size", "12px", true, true).AddParser("length").AddParser("length_percent").SetRelativeTarget(RelativeTarget::ParentFontSize);
+ 	RegisterProperty(PropertyId::FontKerning, "font-kerning", "auto", true, true).AddParser("keyword", "auto, normal, none");
+ 	RegisterProperty(PropertyId::LetterSpacing, "letter-spacing", "normal", true, true).AddParser("keyword", "normal").AddParser("length");
+-	RegisterShorthand(ShorthandId::Font, "font", "font-style, font-weight, font-size, font-family", ShorthandType::FallThrough);
++	RegisterShorthand(ShorthandId::Font, "font", "font-style, font-weight, font-size, line-height, font-family", ShorthandType::FallThrough);
+ 
+-	RegisterProperty(PropertyId::TextAlign, "text-align", "left", true, true).AddParser("keyword", "left, right, center, justify");
++	RegisterProperty(PropertyId::TextAlign, "text-align", "left", true, true).AddParser("keyword", "left, right, center, justify, start=0, end=1");
+ 	RegisterProperty(PropertyId::TextDecoration, "text-decoration", "none", true, false).AddParser("keyword", "none, underline, overline, line-through");
+ 	RegisterProperty(PropertyId::TextTransform, "text-transform", "none", true, true).AddParser("keyword", "none, capitalize, uppercase, lowercase");
+ 	RegisterProperty(PropertyId::WhiteSpace, "white-space", "normal", true, true).AddParser("keyword", "normal, pre, nowrap, pre-wrap, pre-line");
+@@ -432,6 +427,16 @@ void StyleSheetSpecification::RegisterDefaultProperties()
+ 	RegisterProperty(PropertyId::RmlUi_Language, "-rmlui-language", "", true, true).AddParser("string");
+ 	RegisterProperty(PropertyId::RmlUi_Direction, "-rmlui-direction", "auto", true, true).AddParser("keyword", "auto, ltr, rtl");
+ 
++	// After the last of RmlUi's own: a new property takes the next free id.
++	weft::css::RegisterProperties(); // the styles of borders, and the longhands of CSS that are taken apart here
++	RegisterShorthand(ShorthandId::BorderTop, "border-top", "border-top-width, border-top-style, border-top-color", ShorthandType::FallThrough);
++	RegisterShorthand(ShorthandId::BorderRight, "border-right", "border-right-width, border-right-style, border-right-color", ShorthandType::FallThrough);
++	RegisterShorthand(ShorthandId::BorderBottom, "border-bottom", "border-bottom-width, border-bottom-style, border-bottom-color", ShorthandType::FallThrough);
++	RegisterShorthand(ShorthandId::BorderLeft, "border-left", "border-left-width, border-left-style, border-left-color", ShorthandType::FallThrough);
++	RegisterShorthand(ShorthandId::Border, "border", "border-top, border-right, border-bottom, border-left", ShorthandType::RecursiveRepeat);
++	RegisterShorthand(ShorthandId::Background, "background", "background-color, background-image, background-position, background-size, background-repeat",
++		ShorthandType::FallThrough);
++
+ 	RMLUI_ASSERTMSG(instance->properties.shorthand_map->AssertAllInserted(ShorthandId::NumDefinedIds), "Missing specification for one or more Shorthand IDs.");
+ 	RMLUI_ASSERTMSG(instance->properties.property_map->AssertAllInserted(PropertyId::NumDefinedIds), "Missing specification for one or more Property IDs.");
+ 	// clang-format on
+--- a/Source/Core/Tween.cpp
++++ b/Source/Core/Tween.cpp
+@@ -1,6 +1,8 @@
+ #include "../../Include/RmlUi/Core/Tween.h"
+ #include "../../Include/RmlUi/Core/Math.h"
++#include <algorithm>
+ #include <utility>
++#include "weft_css.h"
+ 
+ namespace Rml {
+ 
+@@ -102,8 +104,14 @@ Tween::Tween(CallbackFnc callback, Direction direction) : callback(callback)
+ 	if (direction & Out)
+ 		type_out = Callback;
+ }
++Tween::Tween(Type type, const float (&values)[4]) : type_out(type)
++{
++	std::copy(values, values + 4, curve);
++}
+ float Tween::operator()(float t) const
+ {
++	if (type_out == CubicBezier || type_out == Steps)
++		return weft::css::Ease(type_out == Steps, curve, t);
+ 	if (type_in != None && type_out == None)
+ 	{
+ 		return in(t);
+@@ -126,7 +134,7 @@ void Tween::reverse()
+ 
+ bool Tween::operator==(const Tween& other) const
+ {
+-	return type_in == other.type_in && type_out == other.type_out && callback == other.callback;
++	return type_in == other.type_in && type_out == other.type_out && callback == other.callback && std::equal(curve, curve + 4, other.curve);
+ }
+ 
+ bool Tween::operator!=(const Tween& other) const
+@@ -137,7 +145,11 @@ bool Tween::operator!=(const Tween& other) const
+ String Tween::to_string() const
+ {
+ 	static const Array<String, size_t(Count)> type_str = {
+-		{"none", "back", "bounce", "circular", "cubic", "elastic", "exponential", "linear", "quadratic", "quartic", "quintic", "sine", "callback"}};
++		{"none", "back", "bounce", "circular", "cubic", "elastic", "exponential", "linear", "quadratic", "quartic", "quintic", "sine", "cubic-bezier",
++			"steps", "callback"}};
++
++	if (type_out == CubicBezier || type_out == Steps)
++		return weft::css::EasingName(type_out == Steps, curve);
+ 
+ 	if (size_t(type_in) < type_str.size() && size_t(type_out) < type_str.size())
+ 	{
+--- a/Source/Core/TypeConverter.cpp
++++ b/Source/Core/TypeConverter.cpp
+@@ -27,6 +27,9 @@ bool TypeConverter<Unit, String>::Convert(const Unit& src, String& dest)
+ 	case Unit::DP:      dest = "dp";  return true;
+ 	case Unit::VW:      dest = "vw";  return true;
+ 	case Unit::VH:      dest = "vh";  return true;
++	case Unit::VMIN:    dest = "vmin"; return true;
++	case Unit::VMAX:    dest = "vmax"; return true;
++	case Unit::UNKNOWN: dest = "";    return true; // the markers of "inherit" and "currentcolor"
+ 	case Unit::X:       dest = "x";   return true;
+ 	case Unit::EM:      dest = "em";  return true;
+ 	case Unit::REM:     dest = "rem"; return true;

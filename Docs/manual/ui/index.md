@@ -61,12 +61,31 @@ A document is read as a browser reads HTML: tags may be left open, names are not
 
 Every document is read this way. What differs from a browser:
 
-- **Styles** are the part of CSS that RmlUi knows, not all of it: `border: 1px #888` takes no style word, and there is no grid. The log names a property that is not understood.
+- **Styles** are CSS, but not all of it: see [Styles](#styles). The log names what is not understood.
 - **Scripts** are Luau: `<script type="text/luau">`. A `<script>` of another type, or of none (which means JavaScript), is not run, and the log says so.
 - **Not read:** `<svg>`, `<math>` and `<template>`, and a `<link>` that is not a style sheet.
 - **A slash does not close a tag:** `<div/>` is an open `<div>`, as in a browser. Write `<div></div>`.
 - **In `{{ }}`**, put spaces around `<`, or the parser takes it for the start of a tag.
 - **Limits**, so that a mod cannot use up the machine: 1 MiB a page, 256 elements nested, 512 attributes on a tag. A page over them is not loaded, and the log says why. Text is drawn at 800 px at most, and all large text together (over 64 px) has a memory limit of 256 MB: past it letters are left out, until the memory is released a few seconds later at most. A text effect has an outline of 32 px and a blur of 100 px at most, and is left out where it would take too long to draw.
+
+## Styles
+
+Write declarations as you would for a browser. A property or a value that is not understood is left out on its own, never its whole rule, and the log names the file, the line, the property and the value, once.
+
+| What | Works | Differs from a browser | Not there |
+|---|---|---|---|
+| Borders | `border`, `border-top` and the other sides in any order (`1px solid #888`, `solid 2px red`, `none`, `0`), `border-style`, `thin` `medium` `thick` | `dashed`, `dotted`, `double` and the other styles are drawn solid. `border: 1px #888`, with no style word, draws a border (a browser draws none) | `outline` |
+| Colours | All named colours, `#rgb` to `#rrggbbaa`, `rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color-mix()` in `srgb` or `oklab`, `currentcolor`, `transparent` | `color-mix()` takes constant colours only | Other colour spaces |
+| Backgrounds | `background` and `background-color`, `-image`, `-size`, `-position`, `-repeat`, several layers, images and gradients | A gradient always fills the box. `space` and `round` repeat plainly | `data:` addresses, `background-attachment`, `-clip`, `-origin` |
+| Sizes | `px` `em` `rem` `%` `vw` `vh` `vmin` `vmax` `in` `cm` `mm` `q` `pt` `pc` `dp`, `calc()` `min()` `max()` `clamp()` | Physical units grow with the display scale | `calc()` that mixes units, such as `100% - 10px` |
+| Text | `font`, lists of families (the first loaded one is used), `bolder` `lighter`, `text-align: start` and `end` | `serif`, `sans-serif`, `monospace` and the other generic names are the built-in font | `small-caps`, list markers |
+| Motion | `transition` and `animation` and their long names, `ms` and `s`, `ease` and its kin, `linear`, `cubic-bezier()`, `steps()` | RmlUi's names (`quadratic-out`) work too | Negative durations and delays, `animation-direction: reverse`, `animation-fill-mode: forwards` |
+| Cascade | `!important`, `inherit`, `initial`, `unset`, custom properties and `var()`, `html`, `:root`, `:is()`, `:where()`, escaped names and values | `html` and `body` are one element. `revert` is `unset`. `:is()` takes the greatest specificity of its arguments; `:where()` adds none. What a script sets counts as the element's own style; a running animation wins over `!important` | Nested rules, `::before`, `::after` |
+| Effects | `opacity`, `box-shadow`, `filter`, `transform`, `decorator` | `opacity` applies to each thing drawn, not to the element as one picture: where its own parts overlap, what is behind them shows through more. A child that sets `opacity` replaces its parent's | |
+| Layout | Block, inline, flex, tables, `position`, `inset`, `overflow` | `box-sizing` is `border-box` unless you set it. The space between two buttons or inline blocks is not drawn: give them a margin. Table columns share the width equally. `visibility: collapse` is `hidden`, `overflow: clip` is `hidden` | `display: grid` |
+| At-rules | `@media` (size, ratio, resolution, `orientation`, `print`, `prefers-reduced-motion`), `@keyframes`, `@font-face` | `prefers-reduced-motion: reduce` never matches | `@supports`, `@import`, `@layer`, `@container` (skipped whole) |
+
+A style sheet is read up to 2 MiB and 8192 selectors, so that a mod cannot use up the machine.
 
 ## Menus: gamepad and keyboard
 
@@ -221,5 +240,5 @@ Supported visual effects: `border-radius` (including `overflow: hidden` rounded 
 *Supported effects rendered by the UI pass.*
 
 - **Grouped opacity:** Plain `opacity` multiplies per-element alpha (overlapping children show through each other); use `filter: opacity()` to composite a subtree as one group.
-- **Animations & transitions:** Driven by UI frame updates (capped at 0.1 s per step) using RmlUi easing names (`linear-in`, `quadratic-out`, `cubic-in-out`).
+- **Animations & transitions:** Driven by UI frame updates (capped at 0.1 s per step) with CSS easing (`ease`, `cubic-bezier()`, `steps()`) or RmlUi easing names (`quadratic-out`, `cubic-in-out`). See [Styles](#styles).
 - **Unsupported:** `backdrop-filter` and `filter` on the context root element.
