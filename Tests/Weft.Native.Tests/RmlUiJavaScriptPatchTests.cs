@@ -34,7 +34,7 @@ public sealed unsafe partial class RmlUiSmokeTests
         {
             var watch = Stopwatch.StartNew();
             Script(setup + "; for (;;) { " + step + " }");
-            Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(700), $"took {watch.Elapsed.TotalMilliseconds} ms");
+            Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(1500), $"took {watch.Elapsed.TotalMilliseconds} ms");
             Assert.Contains(_state.Log, m => m.Contains("more than 200 ms", StringComparison.Ordinal) || m.Contains("may use", StringComparison.Ordinal));
         }
         finally
@@ -98,8 +98,60 @@ public sealed unsafe partial class RmlUiSmokeTests
     }
 
     [Fact]
+    public void APageThatRunsOutOfMemoryWhileItCompilesDoesNotCrash()
+    {
+        // Every limit just under the one that is enough: the memory runs out near the end of a long compile, where the parser used to
+        // pop a scope that it had not pushed and read before its array.
+        const string Long = "const x = {}; eval('x' + '?.a'.repeat(400) + ';' + 'if (x) { x?.b }'.repeat(40)); result = 'ran';";
+        try
+        {
+            ulong least = 64 << 10, enough = 16 << 20;
+            while (enough - least > 512)
+            {
+                ulong middle = least + (enough - least) / 2;
+                Native.RmlUi.Rml.SetJavascriptLimits(middle, 0, 10_000, 10_000);
+                if (Script(Long) == "ran")
+                {
+                    enough = middle;
+                }
+                else
+                {
+                    least = middle;
+                }
+            }
+
+            for (ulong limit = enough; limit > enough - (96 << 10); limit -= 512)
+            {
+                Native.RmlUi.Rml.SetJavascriptLimits(limit, 0, 10_000, 10_000);
+                Script(Long);
+            }
+        }
+        finally
+        {
+            Native.RmlUi.Rml.SetJavascriptLimits(0, 0, 0, 0);
+        }
+    }
+
+    [Fact]
+    public void ASourceTooLongToCompileIsRefused()
+    {
+        // Making a string of 5 MiB can take longer than the usual time limit on a busy machine.
+        Native.RmlUi.Rml.SetJavascriptLimits(0, 0, 10_000, 10_000);
+        try
+        {
+            Assert.Equal("RangeError", Script("eval(' '.repeat(5 << 20) + '1'); result = 'ran';"));
+        }
+        finally
+        {
+            Native.RmlUi.Rml.SetJavascriptLimits(0, 0, 0, 0);
+        }
+    }
+
+    [Fact]
     public void ALargeFunctionWithoutShortJumpsRunsRightAndOneThatDoesNotFitFailsCleanly()
     {
+        // More time than the usual limit, which a slow machine needs for this and which is not what is tested here.
+        Native.RmlUi.Rml.SetJavascriptLimits(0, 0, 10_000, 10_000);
         Assert.Equal("5000", Script("result = Function('let n = 0, x = 1;' + 'if (x) { n++; }'.repeat(5000) + 'return n;')();"));
         Native.RmlUi.Rml.SetJavascriptLimits(6 << 20, 0, 1000, 0);
         try

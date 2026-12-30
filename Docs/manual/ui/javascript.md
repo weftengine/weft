@@ -121,7 +121,7 @@ Every page runs in its own isolated JavaScript runtime, created only if the page
 | Time per entry | 50 ms per script tag, event, timer, or `game.on` delivery (including microtasks; host work inside `game.post` does not count) | Interrupts the script and adds a strike |
 | Strikes per page | 3 timeouts or out-of-memory stops | Turns off JavaScript on that page and frees its runtime |
 | Frame budget per owner | 8 ms per frame shared across all pages owned by the base game or by one mod (timers, `requestAnimationFrame`, `game.on` delivery) | Remaining work waits for the next frame; a mod whose pages run over in 600 net frames loses JavaScript on its pages |
-| Script source size | 4 MiB | Script does not run |
+| Script source size | 4 MiB | Script does not run; `eval` and `Function` throw `RangeError` |
 | Single text / JSON payload | 1 MiB (JSON depth 64; selector length 512 chars) | Throws `RangeError` or errors on `document:post` |
 | DOM size and depth | 50,000 units (elements plus 1 per KiB, rounded up, of script-written text, comments, attributes, styles, and classes), max tree depth 256 | Throws `RangeError` |
 | Active timers / event listeners | 4,096 timers, 50,000 listeners per page | Throws `RangeError` |
