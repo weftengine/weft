@@ -24,6 +24,7 @@
 #include <RmlUi/Core/StyleSheetSpecification.h>
 
 #include "Core/ElementStyle.h"
+#include "weft_grid.h"
 #include "weft_scripts.h"
 
 namespace weft::css
@@ -2142,6 +2143,8 @@ namespace weft::css
             }
 
             // Ours as well when var() is substituted: ParseShorthandDeclaration asks DeclareShorthand.
+            if (const int gridResult = weft::grid::DeclareProperty(specification, d.out, name, value); gridResult >= 0)
+                return gridResult > 0;
             return specification.ParsePropertyDeclaration(d.out, name, value);
         }
 
@@ -3042,6 +3045,7 @@ namespace weft::css
         g_ids.animationPlay = add("animation-play-state", "", "string");
         g_ids.animationFill = add("animation-fill-mode", "", "string");
         g_ids.rootFontSize = add("-weft-root-font-size", "0px", "length_percent");
+        weft::grid::RegisterProperties();
     }
 
     bool Declare(const PropertySpecification& specification, PropertyDictionary& dictionary, const std::string& name, const std::string& value)
@@ -3191,7 +3195,7 @@ namespace weft::css
             return Background(specification, dictionary, value);
         if (name == "font")
             return Font(specification, dictionary, value) ? 1 : -1;
-        return -1;
+        return weft::grid::DeclareShorthand(specification, dictionary, id, value);
     }
 
     SuppressMathWarnings::SuppressMathWarnings(bool active) : active(active), previous(g_suppress_math_warnings)
