@@ -1,0 +1,1718 @@
+rmlui: 0014-css-calc-with-percent.patch
+
+--- a/Include/RmlUi/Core/ComputedValues.h
++++ b/Include/RmlUi/Core/ComputedValues.h
+@@ -50,7 +50,7 @@ namespace Style {
+ 		LengthPercentageAuto::Type width_type : 2, height_type : 2;
+ 
+ 		LengthPercentageAuto::Type margin_top_type : 2, margin_right_type : 2, margin_bottom_type : 2, margin_left_type : 2;
+-		LengthPercentage::Type padding_top_type : 1, padding_right_type : 1, padding_bottom_type : 1, padding_left_type : 1;
++		LengthPercentage::Type padding_top_type : 2, padding_right_type : 2, padding_bottom_type : 2, padding_left_type : 2;
+ 		LengthPercentageAuto::Type top_type : 2, right_type : 2, bottom_type : 2, left_type : 2;
+ 
+ 		NumberAuto::Type z_index_type : 1;
+@@ -73,6 +73,21 @@ namespace Style {
+ 		float bottom_value = 0;
+ 		float left_value = 0;
+ 
++		const void* width_calc = nullptr;
++		const void* height_calc = nullptr;
++		const void* margin_top_calc = nullptr;
++		const void* margin_right_calc = nullptr;
++		const void* margin_bottom_calc = nullptr;
++		const void* margin_left_calc = nullptr;
++		const void* padding_top_calc = nullptr;
++		const void* padding_right_calc = nullptr;
++		const void* padding_bottom_calc = nullptr;
++		const void* padding_left_calc = nullptr;
++		const void* top_calc = nullptr;
++		const void* right_calc = nullptr;
++		const void* bottom_calc = nullptr;
++		const void* left_calc = nullptr;
++
+ 		float z_index_value = 0;
+ 
+ 		uint16_t border_top_width = 0, border_right_width = 0, border_bottom_width = 0, border_left_width = 0;
+@@ -140,15 +155,15 @@ namespace Style {
+ 			has_mask_image(false), has_filter(false), has_backdrop_filter(false), has_box_shadow(false), text_overflow(TextOverflow::Clip)
+ 		{}
+ 
+-		LengthPercentage::Type min_width_type : 1, max_width_type : 1;
+-		LengthPercentage::Type min_height_type : 1, max_height_type : 1;
++		LengthPercentage::Type min_width_type : 2, max_width_type : 2;
++		LengthPercentage::Type min_height_type : 2, max_height_type : 2;
+ 
+-		LengthPercentage::Type perspective_origin_x_type : 1, perspective_origin_y_type : 1;
+-		LengthPercentage::Type transform_origin_x_type : 1, transform_origin_y_type : 1;
++		LengthPercentage::Type perspective_origin_x_type : 2, perspective_origin_y_type : 2;
++		LengthPercentage::Type transform_origin_x_type : 2, transform_origin_y_type : 2;
+ 		bool has_local_transform : 1, has_local_perspective : 1;
+ 
+ 		LengthPercentageAuto::Type flex_basis_type : 2;
+-		LengthPercentage::Type row_gap_type : 1, column_gap_type : 1;
++		LengthPercentage::Type row_gap_type : 2, column_gap_type : 2;
+ 
+ 		VerticalAlign::Type vertical_align_type : 4;
+ 		Drag drag : 3;
+@@ -179,6 +194,18 @@ namespace Style {
+ 		float flex_basis = 0;
+ 		float row_gap = 0, column_gap = 0;
+ 
++		const void* min_width_calc = nullptr;
++		const void* max_width_calc = nullptr;
++		const void* min_height_calc = nullptr;
++		const void* max_height_calc = nullptr;
++		const void* perspective_origin_x_calc = nullptr;
++		const void* perspective_origin_y_calc = nullptr;
++		const void* transform_origin_x_calc = nullptr;
++		const void* transform_origin_y_calc = nullptr;
++		const void* flex_basis_calc = nullptr;
++		const void* row_gap_calc = nullptr;
++		const void* column_gap_calc = nullptr;
++
+ 		int16_t border_top_left_radius = 0, border_top_right_radius = 0, border_bottom_right_radius = 0, border_bottom_left_radius = 0;
+ 		Colourb image_color = Colourb(255, 255, 255);
+ 		float scrollbar_margin = 0.f;
+@@ -191,20 +218,20 @@ namespace Style {
+ 		// clang-format off
+ 
+ 		// -- Common --
+-		LengthPercentageAuto width()               const { return LengthPercentageAuto(common.width_type, common.width_value); }
+-		LengthPercentageAuto height()              const { return LengthPercentageAuto(common.height_type, common.height_value); }
+-		LengthPercentageAuto margin_top()          const { return LengthPercentageAuto(common.margin_top_type, common.margin_top_value); }
+-		LengthPercentageAuto margin_right()        const { return LengthPercentageAuto(common.margin_right_type, common.margin_right_value); }
+-		LengthPercentageAuto margin_bottom()       const { return LengthPercentageAuto(common.margin_bottom_type, common.margin_bottom_value); }
+-		LengthPercentageAuto margin_left()         const { return LengthPercentageAuto(common.margin_left_type, common.margin_left_value); }
+-		LengthPercentage     padding_top()         const { return LengthPercentage(common.padding_top_type, common.padding_top_value); }
+-		LengthPercentage     padding_right()       const { return LengthPercentage(common.padding_right_type, common.padding_right_value); }
+-		LengthPercentage     padding_bottom()      const { return LengthPercentage(common.padding_bottom_type, common.padding_bottom_value); }
+-		LengthPercentage     padding_left()        const { return LengthPercentage(common.padding_left_type, common.padding_left_value); }
+-		LengthPercentageAuto top()                 const { return LengthPercentageAuto(common.top_type, common.top_value); }
+-		LengthPercentageAuto right()               const { return LengthPercentageAuto(common.right_type, common.right_value); }
+-		LengthPercentageAuto bottom()              const { return LengthPercentageAuto(common.bottom_type, common.bottom_value); }
+-		LengthPercentageAuto left()                const { return LengthPercentageAuto(common.left_type, common.left_value); }
++		LengthPercentageAuto width()               const { return LengthPercentageAuto(common.width_type, common.width_value, common.width_calc); }
++		LengthPercentageAuto height()              const { return LengthPercentageAuto(common.height_type, common.height_value, common.height_calc); }
++		LengthPercentageAuto margin_top()          const { return LengthPercentageAuto(common.margin_top_type, common.margin_top_value, common.margin_top_calc); }
++		LengthPercentageAuto margin_right()        const { return LengthPercentageAuto(common.margin_right_type, common.margin_right_value, common.margin_right_calc); }
++		LengthPercentageAuto margin_bottom()       const { return LengthPercentageAuto(common.margin_bottom_type, common.margin_bottom_value, common.margin_bottom_calc); }
++		LengthPercentageAuto margin_left()         const { return LengthPercentageAuto(common.margin_left_type, common.margin_left_value, common.margin_left_calc); }
++		LengthPercentage     padding_top()         const { return LengthPercentage(common.padding_top_type, common.padding_top_value, common.padding_top_calc); }
++		LengthPercentage     padding_right()       const { return LengthPercentage(common.padding_right_type, common.padding_right_value, common.padding_right_calc); }
++		LengthPercentage     padding_bottom()      const { return LengthPercentage(common.padding_bottom_type, common.padding_bottom_value, common.padding_bottom_calc); }
++		LengthPercentage     padding_left()        const { return LengthPercentage(common.padding_left_type, common.padding_left_value, common.padding_left_calc); }
++		LengthPercentageAuto top()                 const { return LengthPercentageAuto(common.top_type, common.top_value, common.top_calc); }
++		LengthPercentageAuto right()               const { return LengthPercentageAuto(common.right_type, common.right_value, common.right_calc); }
++		LengthPercentageAuto bottom()              const { return LengthPercentageAuto(common.bottom_type, common.bottom_value, common.bottom_calc); }
++		LengthPercentageAuto left()                const { return LengthPercentageAuto(common.left_type, common.left_value, common.left_calc); }
+ 		NumberAuto           z_index()             const { return NumberAuto(common.z_index_type, common.z_index_value); }
+ 		float                border_top_width()    const { return (float)common.border_top_width; }
+ 		float                border_right_width()  const { return (float)common.border_right_width; }
+@@ -249,19 +276,19 @@ namespace Style {
+ 		Direction      direction()        const { return inherited.direction; }
+ 
+ 		// -- Rare --
+-		MinWidth          min_width()                  const { return LengthPercentage(rare.min_width_type, rare.min_width); }
+-		MaxWidth          max_width()                  const { return LengthPercentage(rare.max_width_type, rare.max_width); }
+-		MinHeight         min_height()                 const { return LengthPercentage(rare.min_height_type, rare.min_height); }
+-		MaxHeight         max_height()                 const { return LengthPercentage(rare.max_height_type, rare.max_height); }
++		MinWidth          min_width()                  const { return LengthPercentage(rare.min_width_type, rare.min_width, rare.min_width_calc); }
++		MaxWidth          max_width()                  const { return LengthPercentage(rare.max_width_type, rare.max_width, rare.max_width_calc); }
++		MinHeight         min_height()                 const { return LengthPercentage(rare.min_height_type, rare.min_height, rare.min_height_calc); }
++		MaxHeight         max_height()                 const { return LengthPercentage(rare.max_height_type, rare.max_height, rare.max_height_calc); }
+ 		VerticalAlign     vertical_align()             const { return VerticalAlign(rare.vertical_align_type, rare.vertical_align_length); }
+ 		const             AnimationList* animation()   const;
+ 		const             TransitionList* transition() const;
+ 		float             perspective()                const { return rare.perspective; }
+-		PerspectiveOrigin perspective_origin_x()       const { return LengthPercentage(rare.perspective_origin_x_type, rare.perspective_origin_x); }
+-		PerspectiveOrigin perspective_origin_y()       const { return LengthPercentage(rare.perspective_origin_y_type, rare.perspective_origin_y); }
++		PerspectiveOrigin perspective_origin_x()       const { return LengthPercentage(rare.perspective_origin_x_type, rare.perspective_origin_x, rare.perspective_origin_x_calc); }
++		PerspectiveOrigin perspective_origin_y()       const { return LengthPercentage(rare.perspective_origin_y_type, rare.perspective_origin_y, rare.perspective_origin_y_calc); }
+ 		TransformPtr      transform()                  const { return GetLocalProperty(PropertyId::Transform, TransformPtr()); }
+-		TransformOrigin   transform_origin_x()         const { return LengthPercentage(rare.transform_origin_x_type, rare.transform_origin_x); }
+-		TransformOrigin   transform_origin_y()         const { return LengthPercentage(rare.transform_origin_y_type, rare.transform_origin_y); }
++		TransformOrigin   transform_origin_x()         const { return LengthPercentage(rare.transform_origin_x_type, rare.transform_origin_x, rare.transform_origin_x_calc); }
++		TransformOrigin   transform_origin_y()         const { return LengthPercentage(rare.transform_origin_y_type, rare.transform_origin_y, rare.transform_origin_y_calc); }
+ 		float             transform_origin_z()         const { return rare.transform_origin_z; }
+ 		bool              has_local_transform()        const { return rare.has_local_transform; }
+ 		bool              has_local_perspective()      const { return rare.has_local_perspective; }
+@@ -273,7 +300,7 @@ namespace Style {
+ 		JustifyContent    justify_content()            const { return GetLocalPropertyKeyword(PropertyId::JustifyContent, JustifyContent::FlexStart); }
+ 		float             flex_grow()                  const { return GetLocalProperty(PropertyId::FlexGrow, 0.f); }
+ 		float             flex_shrink()                const { return GetLocalProperty(PropertyId::FlexShrink, 1.f); }
+-		FlexBasis         flex_basis()                 const { return LengthPercentageAuto(rare.flex_basis_type, rare.flex_basis); }
++		FlexBasis         flex_basis()                 const { return LengthPercentageAuto(rare.flex_basis_type, rare.flex_basis, rare.flex_basis_calc); }
+ 		float             border_top_left_radius()     const { return (float)rare.border_top_left_radius; }
+ 		float             border_top_right_radius()    const { return (float)rare.border_top_right_radius; }
+ 		float             border_bottom_right_radius() const { return (float)rare.border_bottom_right_radius; }
+@@ -286,8 +313,8 @@ namespace Style {
+ 		Drag              drag()                       const { return rare.drag; }
+ 		TabIndex          tab_index()                  const { return rare.tab_index; }
+ 		Colourb           image_color()                const { return rare.image_color; }
+-		LengthPercentage  row_gap()                    const { return LengthPercentage(rare.row_gap_type, rare.row_gap); }
+-		LengthPercentage  column_gap()                 const { return LengthPercentage(rare.column_gap_type, rare.column_gap); }
++		LengthPercentage  row_gap()                    const { return LengthPercentage(rare.row_gap_type, rare.row_gap, rare.row_gap_calc); }
++		LengthPercentage  column_gap()                 const { return LengthPercentage(rare.column_gap_type, rare.column_gap, rare.column_gap_calc); }
+ 		OverscrollBehavior overscroll_behavior()       const { return rare.overscroll_behavior; }
+ 		float             scrollbar_margin()           const { return rare.scrollbar_margin; }
+ 		bool              has_mask_image()             const { return rare.has_mask_image; }
+@@ -297,20 +324,20 @@ namespace Style {
+ 
+ 		// -- Assignment --
+ 		// Common
+-		void width              (LengthPercentageAuto value) { common.width_type          = value.type; common.width_value          = value.value; }
+-		void height             (LengthPercentageAuto value) { common.height_type         = value.type; common.height_value         = value.value; }
+-		void margin_top         (LengthPercentageAuto value) { common.margin_top_type     = value.type; common.margin_top_value     = value.value; }
+-		void margin_right       (LengthPercentageAuto value) { common.margin_right_type   = value.type; common.margin_right_value   = value.value; }
+-		void margin_bottom      (LengthPercentageAuto value) { common.margin_bottom_type  = value.type; common.margin_bottom_value  = value.value; }
+-		void margin_left        (LengthPercentageAuto value) { common.margin_left_type    = value.type; common.margin_left_value    = value.value; }
+-		void padding_top        (LengthPercentage value)     { common.padding_top_type    = value.type; common.padding_top_value    = value.value; }
+-		void padding_right      (LengthPercentage value)     { common.padding_right_type  = value.type; common.padding_right_value  = value.value; }
+-		void padding_bottom     (LengthPercentage value)     { common.padding_bottom_type = value.type; common.padding_bottom_value = value.value; }
+-		void padding_left       (LengthPercentage value)     { common.padding_left_type   = value.type; common.padding_left_value   = value.value; }
+-		void top                (LengthPercentageAuto value) { common.top_type            = value.type; common.top_value            = value.value; }
+-		void right              (LengthPercentageAuto value) { common.right_type          = value.type; common.right_value          = value.value; }
+-		void bottom             (LengthPercentageAuto value) { common.bottom_type         = value.type; common.bottom_value         = value.value; }
+-		void left               (LengthPercentageAuto value) { common.left_type           = value.type; common.left_value           = value.value; }
++		void width              (LengthPercentageAuto value) { common.width_type          = value.type; common.width_value          = value.value; common.width_calc          = value.calc; }
++		void height             (LengthPercentageAuto value) { common.height_type         = value.type; common.height_value         = value.value; common.height_calc         = value.calc; }
++		void margin_top         (LengthPercentageAuto value) { common.margin_top_type     = value.type; common.margin_top_value     = value.value; common.margin_top_calc     = value.calc; }
++		void margin_right       (LengthPercentageAuto value) { common.margin_right_type   = value.type; common.margin_right_value   = value.value; common.margin_right_calc   = value.calc; }
++		void margin_bottom      (LengthPercentageAuto value) { common.margin_bottom_type  = value.type; common.margin_bottom_value  = value.value; common.margin_bottom_calc  = value.calc; }
++		void margin_left        (LengthPercentageAuto value) { common.margin_left_type    = value.type; common.margin_left_value    = value.value; common.margin_left_calc    = value.calc; }
++		void padding_top        (LengthPercentage value)     { common.padding_top_type    = value.type; common.padding_top_value    = value.value; common.padding_top_calc    = value.calc; }
++		void padding_right      (LengthPercentage value)     { common.padding_right_type  = value.type; common.padding_right_value  = value.value; common.padding_right_calc  = value.calc; }
++		void padding_bottom     (LengthPercentage value)     { common.padding_bottom_type = value.type; common.padding_bottom_value = value.value; common.padding_bottom_calc = value.calc; }
++		void padding_left       (LengthPercentage value)     { common.padding_left_type   = value.type; common.padding_left_value   = value.value; common.padding_left_calc   = value.calc; }
++		void top                (LengthPercentageAuto value) { common.top_type            = value.type; common.top_value            = value.value; common.top_calc            = value.calc; }
++		void right              (LengthPercentageAuto value) { common.right_type          = value.type; common.right_value          = value.value; common.right_calc          = value.calc; }
++		void bottom             (LengthPercentageAuto value) { common.bottom_type         = value.type; common.bottom_value         = value.value; common.bottom_calc         = value.calc; }
++		void left               (LengthPercentageAuto value) { common.left_type           = value.type; common.left_value           = value.value; common.left_calc           = value.calc; }
+ 		void z_index            (NumberAuto value)           { common.z_index_type        = value.type; common.z_index_value        = value.value; }
+ 		void border_top_width   (int16_t value)              { common.border_top_width    = value; }
+ 		void border_right_width (int16_t value)              { common.border_right_width  = value; }
+@@ -351,18 +378,18 @@ namespace Style {
+ 		void language          (const String& value)  { inherited.language           = value; }
+ 		void direction         (Direction value)      { inherited.direction          = value; }
+ 		// Rare
+-		void min_width                 (MinWidth value)          { rare.min_width_type             = value.type; rare.min_width                  = value.value; }
+-		void max_width                 (MaxWidth value)          { rare.max_width_type             = value.type; rare.max_width                  = value.value; }
+-		void min_height                (MinHeight value)         { rare.min_height_type            = value.type; rare.min_height                 = value.value; }
+-		void max_height                (MaxHeight value)         { rare.max_height_type            = value.type; rare.max_height                 = value.value; }
++		void min_width                 (MinWidth value)          { rare.min_width_type             = value.type; rare.min_width                  = value.value; rare.min_width_calc             = value.calc; }
++		void max_width                 (MaxWidth value)          { rare.max_width_type             = value.type; rare.max_width                  = value.value; rare.max_width_calc             = value.calc; }
++		void min_height                (MinHeight value)         { rare.min_height_type            = value.type; rare.min_height                 = value.value; rare.min_height_calc            = value.calc; }
++		void max_height                (MaxHeight value)         { rare.max_height_type            = value.type; rare.max_height                 = value.value; rare.max_height_calc            = value.calc; }
+ 		void vertical_align            (VerticalAlign value)     { rare.vertical_align_type        = value.type; rare.vertical_align_length      = value.value; }
+-		void perspective_origin_x      (PerspectiveOrigin value) { rare.perspective_origin_x_type  = value.type; rare.perspective_origin_x       = value.value; }
+-		void perspective_origin_y      (PerspectiveOrigin value) { rare.perspective_origin_y_type  = value.type; rare.perspective_origin_y       = value.value; }
+-		void transform_origin_x        (TransformOrigin value)   { rare.transform_origin_x_type    = value.type; rare.transform_origin_x         = value.value; }
+-		void transform_origin_y        (TransformOrigin value)   { rare.transform_origin_y_type    = value.type; rare.transform_origin_y         = value.value; }
+-		void row_gap                   (LengthPercentage value)  { rare.row_gap_type               = value.type; rare.row_gap                    = value.value; }
+-		void column_gap                (LengthPercentage value)  { rare.column_gap_type            = value.type; rare.column_gap                 = value.value; }
+-		void flex_basis                (FlexBasis value)         { rare.flex_basis_type            = value.type; rare.flex_basis                 = value.value; }
++		void perspective_origin_x      (PerspectiveOrigin value) { rare.perspective_origin_x_type  = value.type; rare.perspective_origin_x       = value.value; rare.perspective_origin_x_calc  = value.calc; }
++		void perspective_origin_y      (PerspectiveOrigin value) { rare.perspective_origin_y_type  = value.type; rare.perspective_origin_y       = value.value; rare.perspective_origin_y_calc  = value.calc; }
++		void transform_origin_x        (TransformOrigin value)   { rare.transform_origin_x_type    = value.type; rare.transform_origin_x         = value.value; rare.transform_origin_x_calc    = value.calc; }
++		void transform_origin_y        (TransformOrigin value)   { rare.transform_origin_y_type    = value.type; rare.transform_origin_y         = value.value; rare.transform_origin_y_calc    = value.calc; }
++		void row_gap                   (LengthPercentage value)  { rare.row_gap_type               = value.type; rare.row_gap                    = value.value; rare.row_gap_calc               = value.calc; }
++		void column_gap                (LengthPercentage value)  { rare.column_gap_type            = value.type; rare.column_gap                 = value.value; rare.column_gap_calc            = value.calc; }
++		void flex_basis                (FlexBasis value)         { rare.flex_basis_type            = value.type; rare.flex_basis                 = value.value; rare.flex_basis_calc            = value.calc; }
+ 		void transform_origin_z        (float value)             { rare.transform_origin_z         = value; }
+ 		void perspective               (float value)             { rare.perspective                = value; }
+ 		void has_local_perspective     (bool value)              { rare.has_local_perspective      = value; }
+@@ -390,8 +417,18 @@ namespace Style {
+ 		{
+ 			common = other.common;
+ 			rare = other.rare;
++			calc_exprs = other.calc_exprs;
+ 		}
+ 		void CopyInherited(const ComputedValues& parent) { inherited = parent.inherited; }
++		void ClearCalcExprs() { calc_exprs.clear(); }
++		const void* KeepCalcExpr(SharedPtr<const void> expr)
++		{
++			if (!expr)
++				return nullptr;
++			const void* ptr = expr.get();
++			calc_exprs.push_back(std::move(expr));
++			return ptr;
++		}
+ 
+ 	private:
+ 		template <typename T>
+@@ -416,6 +453,7 @@ namespace Style {
+ 		CommonValues common;
+ 		InheritedValues inherited;
+ 		RareValues rare;
++		Vector<SharedPtr<const void>> calc_exprs;
+ 	};
+ 
+ } // namespace Style
+--- a/Include/RmlUi/Core/NumericValue.h
++++ b/Include/RmlUi/Core/NumericValue.h
+@@ -8,14 +8,15 @@ namespace Rml {
+     A numeric value is a number combined with a unit.
+  */
+ struct NumericValue {
+-	NumericValue() noexcept : number(0.f), unit(Unit::UNKNOWN) {}
+-	NumericValue(float number, Unit unit) noexcept : number(number), unit(unit) {}
++	NumericValue() noexcept : number(0.f), unit(Unit::UNKNOWN), calc(nullptr) {}
++	NumericValue(float number, Unit unit, const void* calc = nullptr) noexcept : number(number), unit(unit), calc(calc) {}
+ 	float number;
+ 	Unit unit;
++	const void* calc;
+ };
+ inline bool operator==(const NumericValue& a, const NumericValue& b)
+ {
+-	return a.number == b.number && a.unit == b.unit;
++	return a.number == b.number && a.unit == b.unit && a.calc == b.calc;
+ }
+ inline bool operator!=(const NumericValue& a, const NumericValue& b)
+ {
+--- a/Include/RmlUi/Core/StyleTypes.h
++++ b/Include/RmlUi/Core/StyleTypes.h
+@@ -6,16 +6,18 @@ namespace Rml {
+ namespace Style {
+ 
+ 	struct LengthPercentageAuto {
+-		enum Type : uint8_t { Auto, Length, Percentage } type = Length;
++		enum Type : uint8_t { Auto, Length, Percentage, Calc } type = Length;
+ 		float value = 0;
++		const void* calc = nullptr;
+ 		LengthPercentageAuto() {}
+-		LengthPercentageAuto(Type type, float value = 0) : type(type), value(value) {}
++		LengthPercentageAuto(Type type, float value = 0, const void* calc = nullptr) : type(type), value(value), calc(calc) {}
+ 	};
+ 	struct LengthPercentage {
+-		enum Type : uint8_t { Length, Percentage } type = Length;
++		enum Type : uint8_t { Length, Percentage, Calc } type = Length;
+ 		float value = 0;
++		const void* calc = nullptr;
+ 		LengthPercentage() {}
+-		LengthPercentage(Type type, float value = 0) : type(type), value(value) {}
++		LengthPercentage(Type type, float value = 0, const void* calc = nullptr) : type(type), value(value), calc(calc) {}
+ 	};
+ 
+ 	struct NumberAuto {
+--- a/Include/RmlUi/Core/Transform.h
++++ b/Include/RmlUi/Core/Transform.h
+@@ -46,8 +46,21 @@ public:
+ 	PrimitiveList& GetPrimitives() noexcept { return primitives; }
+ 	const PrimitiveList& GetPrimitives() const noexcept { return primitives; }
+ 
++	/// Retains a calc() expression referenced by a primitive and records its units for invalidation.
++	void AddCalcRef(CalcExprPtr expr, Units units)
++	{
++		if (expr)
++		{
++			calc_unit_mask = calc_unit_mask | units;
++			calc_refs.push_back(std::move(expr));
++		}
++	}
++	Units GetCalcUnitMask() const noexcept { return calc_unit_mask; }
++
+ private:
+ 	PrimitiveList primitives;
++	Vector<CalcExprPtr> calc_refs;
++	Units calc_unit_mask = Unit::UNKNOWN;
+ };
+ 
+ } // namespace Rml
+--- a/Include/RmlUi/Core/TypeConverter.h
++++ b/Include/RmlUi/Core/TypeConverter.h
+@@ -147,6 +147,17 @@ public:
+ 	RMLUICORE_API static bool Convert(const BoxShadowList& src, String& dest);
+ };
+ 
++template <>
++class TypeConverter<CalcExprPtr, CalcExprPtr> {
++public:
++	RMLUICORE_API static bool Convert(const CalcExprPtr& src, CalcExprPtr& dest);
++};
++template <>
++class TypeConverter<CalcExprPtr, String> {
++public:
++	RMLUICORE_API static bool Convert(const CalcExprPtr& src, String& dest);
++};
++
+ } // namespace Rml
+ 
+ #include "TypeConverter.inl"
+--- a/Include/RmlUi/Core/Types.h
++++ b/Include/RmlUi/Core/Types.h
+@@ -7,6 +7,10 @@
+ #include <stddef.h>
+ #include <stdint.h>
+ 
++namespace weft::calc {
++struct Expr;
++}
++
+ namespace Rml {
+ 
+ // Commonly used basic types
+@@ -126,6 +130,7 @@ using TransformPtr = SharedPtr<Transform>;
+ using DecoratorsPtr = SharedPtr<const DecoratorDeclarationList>;
+ using FiltersPtr = SharedPtr<const FilterDeclarationList>;
+ using FontEffectsPtr = SharedPtr<const FontEffects>;
++using CalcExprPtr = SharedPtr<const ::weft::calc::Expr>;
+ 
+ // Data binding types
+ class DataView;
+--- a/Include/RmlUi/Core/Variant.h
++++ b/Include/RmlUi/Core/Variant.h
+@@ -44,6 +44,7 @@ public:
+ 		FONTEFFECTSPTR = 'E',
+ 		COLORSTOPLIST = 'C',
+ 		BOXSHADOWLIST = 'S',
++		CALCEXPR = 'X',
+ 		VOIDPTR = '*',
+ 	};
+ 
+@@ -131,6 +132,8 @@ private:
+ 	void Set(ColorStopList&& value);
+ 	void Set(const BoxShadowList& value);
+ 	void Set(BoxShadowList&& value);
++	void Set(const CalcExprPtr& value);
++	void Set(CalcExprPtr&& value);
+ 
+ 	template <typename T, typename = std::enable_if_t<std::is_enum_v<T>>>
+ 	void Set(const T value);
+--- a/Include/RmlUi/Core/Variant.inl
++++ b/Include/RmlUi/Core/Variant.inl
+@@ -61,6 +61,7 @@ bool Variant::GetInto(T& value) const
+ 		case FONTEFFECTSPTR: return TypeConverter<FontEffectsPtr, T>::Convert(*reinterpret_cast<const FontEffectsPtr*>(data), value);
+ 		case COLORSTOPLIST: return TypeConverter<ColorStopList, T>::Convert(*(ColorStopList*)data, value); break;
+ 		case BOXSHADOWLIST: return TypeConverter<BoxShadowList, T>::Convert(*reinterpret_cast<const BoxShadowList*>(data), value);
++		case CALCEXPR: return TypeConverter<CalcExprPtr, T>::Convert(*reinterpret_cast<const CalcExprPtr*>(data), value);
+ 		case NONE: break;
+ 		}
+ 	}
+--- a/Source/Core/ComputeProperty.cpp
++++ b/Source/Core/ComputeProperty.cpp
+@@ -3,6 +3,7 @@
+ #include "../../Include/RmlUi/Core/Property.h"
+ #include "../../Include/RmlUi/Core/StringUtilities.h"
+ #include "ControlledLifetimeResource.h"
++#include "weft_calc.h"
+ 
+ namespace Rml {
+ 
+@@ -137,6 +138,23 @@ Style::Clip ComputeClip(const Property* property)
+ 
+ Style::LineHeight ComputeLineHeight(const Property* property, float font_size, float document_font_size, float dp_ratio, Vector2f vp_dimensions)
+ {
++	if (property->value.GetType() == Variant::CALCEXPR)
++	{
++		const CalcExprPtr& expr = property->value.GetReference<CalcExprPtr>();
++		float value = 0.f;
++		if (expr)
++		{
++			weft::calc::Context ctx;
++			ctx.font_size = font_size;
++			ctx.document_font_size = document_font_size;
++			ctx.dp_ratio = dp_ratio;
++			ctx.viewport = vp_dimensions;
++			ctx.percent_base = font_size;
++			value = Math::Max(0.f, weft::calc::Evaluate(*expr, ctx));
++		}
++		return Style::LineHeight(value, Style::LineHeight::Length, value);
++	}
++
+ 	if (Any(property->unit & Unit::LENGTH))
+ 	{
+ 		float value = ComputeLength(property->GetNumericValue(), font_size, document_font_size, dp_ratio, vp_dimensions);
+@@ -159,6 +177,23 @@ Style::LineHeight ComputeLineHeight(const Property* property, float font_size, f
+ Style::VerticalAlign ComputeVerticalAlign(const Property* property, float line_height, float font_size, float document_font_size, float dp_ratio,
+ 	Vector2f vp_dimensions)
+ {
++	if (property->value.GetType() == Variant::CALCEXPR)
++	{
++		const CalcExprPtr& expr = property->value.GetReference<CalcExprPtr>();
++		float value = 0.f;
++		if (expr)
++		{
++			weft::calc::Context ctx;
++			ctx.font_size = font_size;
++			ctx.document_font_size = document_font_size;
++			ctx.dp_ratio = dp_ratio;
++			ctx.viewport = vp_dimensions;
++			ctx.percent_base = line_height;
++			value = weft::calc::Evaluate(*expr, ctx);
++		}
++		return Style::VerticalAlign(value);
++	}
++
+ 	if (Any(property->unit & Unit::LENGTH))
+ 	{
+ 		float value = ComputeLength(property->GetNumericValue(), font_size, document_font_size, dp_ratio, vp_dimensions);
+@@ -173,10 +208,38 @@ Style::VerticalAlign ComputeVerticalAlign(const Property* property, float line_h
+ 	return Style::VerticalAlign((Style::VerticalAlign::Type)property->Get<int>());
+ }
+ 
+-Style::LengthPercentage ComputeLengthPercentage(const Property* property, float font_size, float document_font_size, float dp_ratio,
+-	Vector2f vp_dimensions)
++static const void* ResolveCalcForLayout(Style::ComputedValues& values, const Property* property, float font_size, float document_font_size,
++	float dp_ratio, Vector2f vp_dimensions, float& out_constant, bool& out_is_constant)
++{
++	out_constant = 0.f;
++	out_is_constant = true;
++	const CalcExprPtr& expr = property->value.GetReference<CalcExprPtr>();
++	if (!expr)
++		return nullptr;
++	weft::calc::Context ctx;
++	ctx.font_size = font_size;
++	ctx.document_font_size = document_font_size;
++	ctx.dp_ratio = dp_ratio;
++	ctx.viewport = vp_dimensions;
++	weft::calc::ExprPtr resolved = weft::calc::ResolveLengths(*expr, ctx, out_constant, out_is_constant);
++	if (out_is_constant || !resolved)
++		return nullptr;
++	return values.KeepCalcExpr(std::move(resolved));
++}
++
++Style::LengthPercentage ComputeLengthPercentage(Style::ComputedValues& values, const Property* property, float font_size,
++	float document_font_size, float dp_ratio, Vector2f vp_dimensions)
+ {
+ 	using namespace Style;
++	if (property->value.GetType() == Variant::CALCEXPR)
++	{
++		float constant = 0.f;
++		bool is_constant = false;
++		const void* calc = ResolveCalcForLayout(values, property, font_size, document_font_size, dp_ratio, vp_dimensions, constant, is_constant);
++		if (is_constant)
++			return LengthPercentage(LengthPercentage::Length, constant);
++		return LengthPercentage(LengthPercentage::Calc, 0.f, calc);
++	}
+ 	if (property->unit == Unit::PERCENT)
+ 		return LengthPercentage(LengthPercentage::Percentage, property->Get<float>());
+ 
+@@ -184,10 +247,19 @@ Style::LengthPercentage ComputeLengthPercentage(const Property* property, float
+ 		ComputeLength(property->GetNumericValue(), font_size, document_font_size, dp_ratio, vp_dimensions));
+ }
+ 
+-Style::LengthPercentageAuto ComputeLengthPercentageAuto(const Property* property, float font_size, float document_font_size, float dp_ratio,
+-	Vector2f vp_dimensions)
++Style::LengthPercentageAuto ComputeLengthPercentageAuto(Style::ComputedValues& values, const Property* property, float font_size,
++	float document_font_size, float dp_ratio, Vector2f vp_dimensions)
+ {
+ 	using namespace Style;
++	if (property->value.GetType() == Variant::CALCEXPR)
++	{
++		float constant = 0.f;
++		bool is_constant = false;
++		const void* calc = ResolveCalcForLayout(values, property, font_size, document_font_size, dp_ratio, vp_dimensions, constant, is_constant);
++		if (is_constant)
++			return LengthPercentageAuto(LengthPercentageAuto::Length, constant);
++		return LengthPercentageAuto(LengthPercentageAuto::Calc, 0.f, calc);
++	}
+ 	if (property->unit == Unit::PERCENT)
+ 		return LengthPercentageAuto(LengthPercentageAuto::Percentage, property->Get<float>());
+ 	else if (property->unit == Unit::KEYWORD)
+@@ -197,12 +269,22 @@ Style::LengthPercentageAuto ComputeLengthPercentageAuto(const Property* property
+ 		ComputeLength(property->GetNumericValue(), font_size, document_font_size, dp_ratio, vp_dimensions));
+ }
+ 
+-Style::LengthPercentage ComputeOrigin(const Property* property, float font_size, float document_font_size, float dp_ratio, Vector2f vp_dimensions)
++Style::LengthPercentage ComputeOrigin(Style::ComputedValues& values, const Property* property, float font_size, float document_font_size,
++	float dp_ratio, Vector2f vp_dimensions)
+ {
+ 	using namespace Style;
+ 	static_assert(
+ 		(int)OriginX::Left == (int)OriginY::Top && (int)OriginX::Center == (int)OriginY::Center && (int)OriginX::Right == (int)OriginY::Bottom, "");
+ 
++	if (property->value.GetType() == Variant::CALCEXPR)
++	{
++		float constant = 0.f;
++		bool is_constant = false;
++		const void* calc = ResolveCalcForLayout(values, property, font_size, document_font_size, dp_ratio, vp_dimensions, constant, is_constant);
++		if (is_constant)
++			return LengthPercentage(LengthPercentage::Length, constant);
++		return LengthPercentage(LengthPercentage::Calc, 0.f, calc);
++	}
+ 	if (property->unit == Unit::KEYWORD)
+ 	{
+ 		float percent = 0.0f;
+@@ -222,9 +304,19 @@ Style::LengthPercentage ComputeOrigin(const Property* property, float font_size,
+ 		ComputeLength(property->GetNumericValue(), font_size, document_font_size, dp_ratio, vp_dimensions));
+ }
+ 
+-Style::LengthPercentage ComputeMaxSize(const Property* property, float font_size, float document_font_size, float dp_ratio, Vector2f vp_dimensions)
++Style::LengthPercentage ComputeMaxSize(Style::ComputedValues& values, const Property* property, float font_size, float document_font_size,
++	float dp_ratio, Vector2f vp_dimensions)
+ {
+ 	using namespace Style;
++	if (property->value.GetType() == Variant::CALCEXPR)
++	{
++		float constant = 0.f;
++		bool is_constant = false;
++		const void* calc = ResolveCalcForLayout(values, property, font_size, document_font_size, dp_ratio, vp_dimensions, constant, is_constant);
++		if (is_constant)
++			return LengthPercentage(LengthPercentage::Length, constant < 0.f ? 0.f : constant);
++		return LengthPercentage(LengthPercentage::Calc, 0.f, calc);
++	}
+ 	if (Any(property->unit & Unit::KEYWORD))
+ 		return LengthPercentage(LengthPercentage::Length, FLT_MAX);
+ 	else if (Any(property->unit & Unit::PERCENT))
+--- a/Source/Core/ComputeProperty.h
++++ b/Source/Core/ComputeProperty.h
+@@ -24,15 +24,17 @@ Style::LineHeight ComputeLineHeight(const Property* property, float font_size, f
+ Style::VerticalAlign ComputeVerticalAlign(const Property* property, float line_height, float font_size, float document_font_size, float dp_ratio,
+ 	Vector2f vp_dimensions);
+ 
+-Style::LengthPercentage ComputeLengthPercentage(const Property* property, float font_size, float document_font_size, float dp_ratio,
+-	Vector2f vp_dimensions);
++Style::LengthPercentage ComputeLengthPercentage(Style::ComputedValues& values, const Property* property, float font_size,
++	float document_font_size, float dp_ratio, Vector2f vp_dimensions);
+ 
+-Style::LengthPercentageAuto ComputeLengthPercentageAuto(const Property* property, float font_size, float document_font_size, float dp_ratio,
+-	Vector2f vp_dimensions);
++Style::LengthPercentageAuto ComputeLengthPercentageAuto(Style::ComputedValues& values, const Property* property, float font_size,
++	float document_font_size, float dp_ratio, Vector2f vp_dimensions);
+ 
+-Style::LengthPercentage ComputeOrigin(const Property* property, float font_size, float document_font_size, float dp_ratio, Vector2f vp_dimensions);
++Style::LengthPercentage ComputeOrigin(Style::ComputedValues& values, const Property* property, float font_size, float document_font_size,
++	float dp_ratio, Vector2f vp_dimensions);
+ 
+-Style::LengthPercentage ComputeMaxSize(const Property* property, float font_size, float document_font_size, float dp_ratio, Vector2f vp_dimensions);
++Style::LengthPercentage ComputeMaxSize(Style::ComputedValues& values, const Property* property, float font_size, float document_font_size,
++	float dp_ratio, Vector2f vp_dimensions);
+ 
+ uint16_t ComputeBorderWidth(float computed_length);
+ 
+--- a/Source/Core/ComputedValues.cpp
++++ b/Source/Core/ComputedValues.cpp
+@@ -2,6 +2,7 @@
+ #include "../../Include/RmlUi/Core/Element.h"
+ #include "ComputeProperty.h"
+ #include "ElementStyle.h"
++#include "weft_calc.h"
+ 
+ namespace Rml {
+ 
+@@ -62,6 +63,8 @@ float ResolveValueOr(Style::LengthPercentageAuto length, float base_value, float
+ 		return length.value;
+ 	else if (length.type == Style::LengthPercentageAuto::Percentage && base_value >= 0.f)
+ 		return length.value * 0.01f * base_value;
++	else if (length.type == Style::LengthPercentageAuto::Calc && length.calc != nullptr && base_value >= 0.f)
++		return weft::calc::EvaluateResolved(*static_cast<const weft::calc::Expr*>(length.calc), base_value);
+ 	return default_value;
+ }
+ 
+@@ -71,6 +74,8 @@ float ResolveValueOr(Style::LengthPercentage length, float base_value, float def
+ 		return length.value;
+ 	else if (length.type == Style::LengthPercentage::Percentage && base_value >= 0.f)
+ 		return length.value * 0.01f * base_value;
++	else if (length.type == Style::LengthPercentage::Calc && length.calc != nullptr && base_value >= 0.f)
++		return weft::calc::EvaluateResolved(*static_cast<const weft::calc::Expr*>(length.calc), base_value);
+ 	return default_value;
+ }
+ 
+--- a/Source/Core/Element.cpp
++++ b/Source/Core/Element.cpp
+@@ -3015,15 +3015,8 @@ void Element::UpdateTransformState()
+ 			have_perspective = true;
+ 
+ 			// Compute the vanishing point from the perspective origin
+-			if (computed.perspective_origin_x().type == Style::PerspectiveOrigin::Percentage)
+-				vanish.x = pos.x + computed.perspective_origin_x().value * 0.01f * size.x;
+-			else
+-				vanish.x = pos.x + computed.perspective_origin_x().value;
+-
+-			if (computed.perspective_origin_y().type == Style::PerspectiveOrigin::Percentage)
+-				vanish.y = pos.y + computed.perspective_origin_y().value * 0.01f * size.y;
+-			else
+-				vanish.y = pos.y + computed.perspective_origin_y().value;
++			vanish.x = pos.x + ResolveValue(computed.perspective_origin_x(), size.x);
++			vanish.y = pos.y + ResolveValue(computed.perspective_origin_y(), size.y);
+ 		}
+ 
+ 		if (have_perspective)
+@@ -3075,15 +3068,8 @@ void Element::UpdateTransformState()
+ 				// Compute the transform origin
+ 				Vector3f transform_origin(pos.x + size.x * 0.5f, pos.y + size.y * 0.5f, 0);
+ 
+-				if (computed.transform_origin_x().type == Style::TransformOrigin::Percentage)
+-					transform_origin.x = pos.x + computed.transform_origin_x().value * size.x * 0.01f;
+-				else
+-					transform_origin.x = pos.x + computed.transform_origin_x().value;
+-
+-				if (computed.transform_origin_y().type == Style::TransformOrigin::Percentage)
+-					transform_origin.y = pos.y + computed.transform_origin_y().value * size.y * 0.01f;
+-				else
+-					transform_origin.y = pos.y + computed.transform_origin_y().value;
++				transform_origin.x = pos.x + ResolveValue(computed.transform_origin_x(), size.x);
++				transform_origin.y = pos.y + ResolveValue(computed.transform_origin_y(), size.y);
+ 
+ 				transform_origin.z = computed.transform_origin_z();
+ 
+--- a/Source/Core/ElementAnimation.cpp
++++ b/Source/Core/ElementAnimation.cpp
+@@ -202,6 +202,9 @@ static Property InterpolateProperties(const Property& p0, const Property& p1, fl
+ {
+ 	const Property& p_discrete = (alpha < 0.5f ? p0 : p1);
+ 
++	if (p0.value.GetType() == Variant::CALCEXPR || p1.value.GetType() == Variant::CALCEXPR)
++		return p_discrete;
++
+ 	if (Any(p0.unit & Unit::NUMERIC) && Any(p1.unit & Unit::NUMERIC))
+ 	{
+ 		NumericValue v = InterpolateNumericValue(p0.GetNumericValue(), p1.GetNumericValue(), alpha, element, definition);
+@@ -532,7 +535,10 @@ static bool PrepareTransforms(Vector<AnimationKey>& keys, Element& element, int
+ 		Property& property = keys[i].property;
+ 		RMLUI_ASSERT(property.value.GetType() == Variant::TRANSFORMPTR);
+ 
+-		if (!property.value.GetReference<TransformPtr>())
++		// Clone so in-place preparation/decomposition never mutates a shared stylesheet rule's Transform.
++		if (const TransformPtr& src = property.value.GetReference<TransformPtr>())
++			property.value = MakeShared<Transform>(*src);
++		else
+ 			property.value = MakeShared<Transform>();
+ 
+ 		bool must_decompose = false;
+--- a/Source/Core/ElementStyle.cpp
++++ b/Source/Core/ElementStyle.cpp
+@@ -20,6 +20,7 @@
+ #include "ElementDefinition.h"
+ #include "PropertiesIterator.h"
+ #include "PropertyShorthandDefinition.h"
++#include "weft_calc.h"
+ #include "weft_css.h"
+ #include "weft_scripts.h"
+ #include <algorithm>
+@@ -394,6 +395,39 @@ const Property* ElementStyle::ResolveVariables(const PropertySources& sources, c
+ 			property_storage.value = Variant(property_storage.Get<float>() * parent->GetComputedValues().font_size());
+ 			property_storage.unit = Unit::PX;
+ 		}
++		else if (parent && property_storage.value.GetType() == Variant::CALCEXPR)
++		{
++			const CalcExprPtr& expr = property_storage.value.GetReference<CalcExprPtr>();
++			if (expr)
++			{
++				weft::calc::Context ctx;
++				ctx.font_size = parent->GetComputedValues().font_size();
++				if (ElementDocument* document = parent->GetOwnerDocument())
++					ctx.document_font_size = document->GetStyle()->GetRootFontSize() > 0.f ? document->GetStyle()->GetRootFontSize() : document->GetComputedValues().font_size();
++				else
++					ctx.document_font_size = DefaultComputedValues().font_size();
++				if (Context* context = parent->GetContext())
++				{
++					ctx.dp_ratio = context->GetDensityIndependentPixelRatio();
++					ctx.viewport = Vector2f(context->GetDimensions());
++				}
++				float constant = 0.f;
++				bool is_constant = false;
++				weft::calc::ExprPtr resolved = weft::calc::ResolveLengths(*expr, ctx, constant, is_constant);
++				if (is_constant)
++				{
++					if ((id == PropertyId::MaxWidth || id == PropertyId::MaxHeight) && constant < 0.f)
++						constant = 0.f;
++					property_storage.value = Variant(constant);
++					property_storage.unit = Unit::PX;
++				}
++				else if (resolved)
++				{
++					property_storage.value = Variant(std::move(resolved));
++					property_storage.unit = Unit::LENGTH_PERCENT;
++				}
++			}
++		}
+ 		current_colour = weft::css::IsCurrentColour(property_storage);
+ 		if (!current_colour)
+ 			return &property_storage;
+@@ -995,6 +1029,27 @@ float ElementStyle::ResolveRelativeLength(NumericValue value, RelativeTarget rel
+ 	return base_value * scale_value;
+ }
+ 
++float ElementStyle::ResolveCalc(const void* calc, float base_value) const
++{
++	if (!calc)
++		return 0.f;
++	const auto& expr = *static_cast<const weft::calc::Expr*>(calc);
++	weft::calc::Context ctx;
++	ctx.percent_base = base_value;
++	ctx.font_size = element->GetComputedValues().font_size();
++	if (ElementDocument* document = element->GetOwnerDocument())
++		ctx.document_font_size =
++			document->GetStyle()->GetRootFontSize() > 0.f ? document->GetStyle()->GetRootFontSize() : document->GetComputedValues().font_size();
++	else
++		ctx.document_font_size = DefaultComputedValues().font_size();
++	if (Context* context = element->GetContext())
++	{
++		ctx.dp_ratio = context->GetDensityIndependentPixelRatio();
++		ctx.viewport = Vector2f(context->GetDimensions());
++	}
++	return weft::calc::Evaluate(expr, ctx);
++}
++
+ void ElementStyle::DirtyInheritedProperties()
+ {
+ 	dirty_properties |= StyleSheetSpecification::GetRegisteredInheritedProperties();
+@@ -1008,7 +1063,17 @@ void ElementStyle::DirtyPropertiesWithUnits(Units units)
+ 		auto name_property_pair = *it;
+ 		PropertyId id = name_property_pair.first;
+ 		const Property& property = name_property_pair.second;
+-		if (Any(property.unit & units))
++		if (property.value.GetType() == Variant::CALCEXPR)
++		{
++			if (const CalcExprPtr& expr = property.value.GetReference<CalcExprPtr>(); expr && Any(expr->unit_mask & units))
++				DirtyProperty(id);
++		}
++		else if (property.value.GetType() == Variant::TRANSFORMPTR)
++		{
++			if (const TransformPtr& transform = property.value.GetReference<TransformPtr>(); transform && Any(transform->GetCalcUnitMask() & units))
++				DirtyProperty(id);
++		}
++		else if (Any(property.unit & units))
+ 			DirtyProperty(id);
+ 	}
+ }
+@@ -1114,6 +1179,7 @@ PropertyIdSet ElementStyle::ComputeValues(Style::ComputedValues& values, const S
+ 		// cases it seems simply assigning all non-inherited values is faster than iterating the dirty properties.
+ 		values.CopyNonInherited(DefaultComputedValues());
+ 	}
++	values.ClearCalcExprs();
+ 
+ 	if (parent_values)
+ 		values.CopyInherited(*parent_values);
+@@ -1136,13 +1202,35 @@ PropertyIdSet ElementStyle::ComputeValues(Style::ComputedValues& values, const S
+ 		}
+ 		if (property && !inherit)
+ 		{
+-			const NumericValue size = property->GetNumericValue();
+-			if (rem > 0.f && element == document && weft::css::IsFontSizeOfRoot(element))
+-				values.font_size(rem);
+-			else if (rem > 0.f && size.unit == Unit::REM)
+-				values.font_size(size.number * rem);
++			if (property->value.GetType() == Variant::CALCEXPR)
++			{
++				const CalcExprPtr& expr = property->value.GetReference<CalcExprPtr>();
++				if (rem > 0.f && element == document && weft::css::IsFontSizeOfRoot(element))
++					values.font_size(rem);
++				else if (expr)
++				{
++					const float doc_size = rem > 0.f ? rem : (document_values ? document_values->font_size() : DefaultComputedValues().font_size());
++					const float parent_size = parent_values ? parent_values->font_size() : 0.f;
++					weft::calc::Context ctx;
++					ctx.font_size = parent_size;
++					ctx.document_font_size = (&values == document_values) ? DefaultComputedValues().font_size() : doc_size;
++					ctx.dp_ratio = dp_ratio;
++					ctx.viewport = vp_dimensions;
++					ctx.percent_base = parent_size;
++					ctx.em_uses_percent_base = true;
++					values.font_size(Math::Max(0.f, weft::calc::Evaluate(*expr, ctx)));
++				}
++			}
+ 			else
+-				values.font_size(ComputeFontsize(size, values, parent_values, document_values, dp_ratio, vp_dimensions));
++			{
++				const NumericValue size = property->GetNumericValue();
++				if (rem > 0.f && element == document && weft::css::IsFontSizeOfRoot(element))
++					values.font_size(rem);
++				else if (rem > 0.f && size.unit == Unit::REM)
++					values.font_size(size.number * rem);
++				else
++					values.font_size(ComputeFontsize(size, values, parent_values, document_values, dp_ratio, vp_dimensions));
++			}
+ 		}
+ 		else if (inherit && parent_values)
+ 			values.font_size(parent_values->font_size());
+@@ -1225,7 +1313,11 @@ PropertyIdSet ElementStyle::ComputeValues(Style::ComputedValues& values, const S
+ 		if (inherit && StyleSheetSpecification::GetProperty(id)->IsInherited())
+ 			continue;
+ 
+-		if (dirty_em_properties && property->unit == Unit::EM)
++		if (dirty_em_properties && (property->unit == Unit::EM ||
++			(property->value.GetType() == Variant::CALCEXPR && property->value.GetReference<CalcExprPtr>() &&
++				Any(property->value.GetReference<CalcExprPtr>()->unit_mask & Unit::EM)) ||
++			(property->value.GetType() == Variant::TRANSFORMPTR && property->value.GetReference<TransformPtr>() &&
++				Any(property->value.GetReference<TransformPtr>()->GetCalcUnitMask() & Unit::EM))))
+ 			dirty_properties.Insert(id);
+ 
+ 		ComputeValue(values, dp_ratio, vp_dimensions, font_size, document_font_size, dirty_font_face_handle, id, property);
+@@ -1310,29 +1402,29 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
+ 	switch (id)
+ 	{
+ 	case PropertyId::MarginTop:
+-		values.margin_top(ComputeLengthPercentageAuto(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.margin_top(ComputeLengthPercentageAuto(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 	case PropertyId::MarginRight:
+-		values.margin_right(ComputeLengthPercentageAuto(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.margin_right(ComputeLengthPercentageAuto(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 	case PropertyId::MarginBottom:
+-		values.margin_bottom(ComputeLengthPercentageAuto(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.margin_bottom(ComputeLengthPercentageAuto(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 	case PropertyId::MarginLeft:
+-		values.margin_left(ComputeLengthPercentageAuto(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.margin_left(ComputeLengthPercentageAuto(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 
+ 	case PropertyId::PaddingTop:
+-		values.padding_top(ComputeLengthPercentage(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.padding_top(ComputeLengthPercentage(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 	case PropertyId::PaddingRight:
+-		values.padding_right(ComputeLengthPercentage(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.padding_right(ComputeLengthPercentage(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 	case PropertyId::PaddingBottom:
+-		values.padding_bottom(ComputeLengthPercentage(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.padding_bottom(ComputeLengthPercentage(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 	case PropertyId::PaddingLeft:
+-		values.padding_left(ComputeLengthPercentage(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.padding_left(ComputeLengthPercentage(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 
+ 	case PropertyId::BorderTopWidth:
+@@ -1384,16 +1476,16 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
+ 		break;
+ 
+ 	case PropertyId::Top:
+-		values.top(ComputeLengthPercentageAuto(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.top(ComputeLengthPercentageAuto(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 	case PropertyId::Right:
+-		values.right(ComputeLengthPercentageAuto(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.right(ComputeLengthPercentageAuto(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 	case PropertyId::Bottom:
+-		values.bottom(ComputeLengthPercentageAuto(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.bottom(ComputeLengthPercentageAuto(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 	case PropertyId::Left:
+-		values.left(ComputeLengthPercentageAuto(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.left(ComputeLengthPercentageAuto(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 
+ 	case PropertyId::Float:
+@@ -1411,23 +1503,23 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
+ 		break;
+ 
+ 	case PropertyId::Width:
+-		values.width(ComputeLengthPercentageAuto(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.width(ComputeLengthPercentageAuto(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 	case PropertyId::MinWidth:
+-		values.min_width(ComputeLengthPercentage(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.min_width(ComputeLengthPercentage(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 	case PropertyId::MaxWidth:
+-		values.max_width(ComputeMaxSize(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.max_width(ComputeMaxSize(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 
+ 	case PropertyId::Height:
+-		values.height(ComputeLengthPercentageAuto(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.height(ComputeLengthPercentageAuto(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 	case PropertyId::MinHeight:
+-		values.min_height(ComputeLengthPercentage(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.min_height(ComputeLengthPercentage(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 	case PropertyId::MaxHeight:
+-		values.max_height(ComputeMaxSize(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.max_height(ComputeMaxSize(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 
+ 	case PropertyId::LineHeight:
+@@ -1508,10 +1600,10 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
+ 		break;
+ 
+ 	case PropertyId::RowGap:
+-		values.row_gap(ComputeLengthPercentage(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.row_gap(ComputeLengthPercentage(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 	case PropertyId::ColumnGap:
+-		values.column_gap(ComputeLengthPercentage(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.column_gap(ComputeLengthPercentage(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 
+ 	case PropertyId::Drag:
+@@ -1538,20 +1630,20 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
+ 		values.has_local_perspective(values.perspective() > 0.f);
+ 		break;
+ 	case PropertyId::PerspectiveOriginX:
+-		values.perspective_origin_x(ComputeOrigin(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.perspective_origin_x(ComputeOrigin(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 	case PropertyId::PerspectiveOriginY:
+-		values.perspective_origin_y(ComputeOrigin(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.perspective_origin_y(ComputeOrigin(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 
+ 	case PropertyId::Transform:
+ 		values.has_local_transform(p->Get<TransformPtr>() != nullptr);
+ 		break;
+ 	case PropertyId::TransformOriginX:
+-		values.transform_origin_x(ComputeOrigin(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.transform_origin_x(ComputeOrigin(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 	case PropertyId::TransformOriginY:
+-		values.transform_origin_y(ComputeOrigin(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.transform_origin_y(ComputeOrigin(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 	case PropertyId::TransformOriginZ:
+ 		values.transform_origin_z(ComputeLength(p->GetNumericValue(), font_size, document_font_size, dp_ratio, vp_dimensions));
+@@ -1577,7 +1669,7 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
+ 		break;
+ 
+ 	case PropertyId::FlexBasis:
+-		values.flex_basis(ComputeLengthPercentageAuto(p, font_size, document_font_size, dp_ratio, vp_dimensions));
++		values.flex_basis(ComputeLengthPercentageAuto(values, p, font_size, document_font_size, dp_ratio, vp_dimensions));
+ 		break;
+ 
+ 	case PropertyId::RmlUi_Language:
+--- a/Source/Core/ElementStyle.h
++++ b/Source/Core/ElementStyle.h
+@@ -118,6 +118,8 @@ public:
+ 	/// Resolves a property with units of number, length, or percentage to a length in 'px' units.
+ 	/// Numbers and percentages are resolved by scaling the size of the specified target.
+ 	float ResolveRelativeLength(NumericValue value, RelativeTarget relative_target) const;
++	/// Evaluates a parsed calc() expression against the element's font, viewport, dp ratio, and `base_value`.
++	float ResolveCalc(const void* calc, float base_value) const;
+ 
+ 	/// Mark inherited properties dirty.
+ 	/// Inherited properties will automatically be set when parent inherited properties are changed. However,
+--- a/Source/Core/Layout/FlexFormattingContext.cpp
++++ b/Source/Core/Layout/FlexFormattingContext.cpp
+@@ -185,8 +185,8 @@ static void GetItemSizing(FlexItem::Size& destination, const ComputedAxisSize& c
+ 	destination.sum_edges = padding_border + margin;
+ 	destination.sum_edges_a = (direction_reverse ? padding_border_b + margin_b : padding_border_a + margin_a);
+ 
+-	destination.min_size = ResolveValue(computed_size.min_size, base_value);
+-	destination.max_size = ResolveValue(computed_size.max_size, base_value);
++	destination.min_size = Math::Max(0.0f, ResolveValue(computed_size.min_size, base_value));
++	destination.max_size = Math::Max(0.0f, ResolveValue(computed_size.max_size, base_value));
+ 
+ 	if (computed_size.box_sizing == Style::BoxSizing::BorderBox)
+ 	{
+@@ -309,7 +309,7 @@ void FlexFormattingContext::Format(Vector2f& flex_resulting_content_size, Vector
+ 		// Find the flex base size (possibly negative when using border box sizing)
+ 		if (computed.flex_basis().type != Style::FlexBasis::Auto)
+ 		{
+-			item.inner_flex_base_size = ResolveValue(computed.flex_basis(), main_size_base_value);
++			item.inner_flex_base_size = Math::Max(0.f, ResolveValue(computed.flex_basis(), main_size_base_value));
+ 			if (computed.box_sizing() == Style::BoxSizing::BorderBox)
+ 				item.inner_flex_base_size -= sum_padding_border;
+ 		}
+--- a/Source/Core/Layout/LayoutDetails.cpp
++++ b/Source/Core/Layout/LayoutDetails.cpp
+@@ -58,16 +58,19 @@ void LayoutDetails::BuildBox(Box& box, Vector2f containing_block, Element* eleme
+ 	// For inline non-replaced elements, width and height are ignored, so we can skip the calculations.
+ 	if (box_context == BuildBoxMode::Block || box_context == BuildBoxMode::UnalignedBlock || replaced_element)
+ 	{
+-		content_area.x = ResolveValueOr(computed.width(), containing_block.x, -1.f);
+-		content_area.y = ResolveValueOr(computed.height(), containing_block.y, -1.f);
++		const float auto_sentinel = -FLT_MAX;
++		content_area.x = ResolveValueOr(computed.width(), containing_block.x, auto_sentinel);
++		content_area.y = ResolveValueOr(computed.height(), containing_block.y, auto_sentinel);
++		content_area.x = (content_area.x == auto_sentinel) ? -1.f : Math::Max(0.f, content_area.x);
++		content_area.y = (content_area.y == auto_sentinel) ? -1.f : Math::Max(0.f, content_area.y);
+ 
+ 		min_size = Vector2f{
+-			ResolveValueOr(computed.min_width(), containing_block.x, 0.f),
+-			ResolveValueOr(computed.min_height(), containing_block.y, 0.f),
++			Math::Max(0.f, ResolveValueOr(computed.min_width(), containing_block.x, 0.f)),
++			Math::Max(0.f, ResolveValueOr(computed.min_height(), containing_block.y, 0.f)),
+ 		};
+ 		max_size = Vector2f{
+-			ResolveValueOr(computed.max_width(), containing_block.x, FLT_MAX),
+-			ResolveValueOr(computed.max_height(), containing_block.y, FLT_MAX),
++			Math::Max(0.f, ResolveValueOr(computed.max_width(), containing_block.x, FLT_MAX)),
++			Math::Max(0.f, ResolveValueOr(computed.max_height(), containing_block.y, FLT_MAX)),
+ 		};
+ 
+ 		// Adjust sizes for the given box sizing model.
+@@ -104,8 +107,8 @@ void LayoutDetails::BuildBox(Box& box, Vector2f containing_block, Element* eleme
+ 
+ void LayoutDetails::GetMinMaxWidth(float& min_width, float& max_width, const ComputedValues& computed, const Box& box, float containing_block_width)
+ {
+-	min_width = ResolveValueOr(computed.min_width(), containing_block_width, 0.f);
+-	max_width = ResolveValueOr(computed.max_width(), containing_block_width, FLT_MAX);
++	min_width = Math::Max(0.f, ResolveValueOr(computed.min_width(), containing_block_width, 0.f));
++	max_width = Math::Max(0.f, ResolveValueOr(computed.max_width(), containing_block_width, FLT_MAX));
+ 
+ 	if (computed.box_sizing() == Style::BoxSizing::BorderBox)
+ 	{
+@@ -118,8 +121,8 @@ void LayoutDetails::GetMinMaxWidth(float& min_width, float& max_width, const Com
+ void LayoutDetails::GetMinMaxHeight(float& min_height, float& max_height, const ComputedValues& computed, const Box& box,
+ 	float containing_block_height)
+ {
+-	min_height = ResolveValueOr(computed.min_height(), containing_block_height, 0.f);
+-	max_height = ResolveValueOr(computed.max_height(), containing_block_height, FLT_MAX);
++	min_height = Math::Max(0.f, ResolveValueOr(computed.min_height(), containing_block_height, 0.f));
++	max_height = Math::Max(0.f, ResolveValueOr(computed.max_height(), containing_block_height, FLT_MAX));
+ 
+ 	if (computed.box_sizing() == Style::BoxSizing::BorderBox)
+ 	{
+--- a/Source/Core/Layout/TableFormattingContext.cpp
++++ b/Source/Core/Layout/TableFormattingContext.cpp
+@@ -52,8 +52,8 @@ UniquePtr<LayoutBox> TableFormattingContext::Format(ContainerBox* parent_contain
+ 	if (computed_table.height().type != Style::Height::Auto)
+ 		context.table_min_size.y = Math::Max(context.table_min_size.y, context.table_initial_content_size.y);
+ 
+-	context.table_gap = Vector2f(ResolveValue(computed_table.column_gap(), context.table_initial_content_size.x),
+-		ResolveValue(computed_table.row_gap(), context.table_initial_content_size.y));
++	context.table_gap = Vector2f(Math::Max(0.f, ResolveValue(computed_table.column_gap(), context.table_initial_content_size.x)),
++		Math::Max(0.f, ResolveValue(computed_table.row_gap(), context.table_initial_content_size.y)));
+ 
+ 	context.grid.Build(element_table, *table_wrapper_box);
+ 
+@@ -235,7 +235,7 @@ void TableFormattingContext::DetermineRowHeights(TrackBoxList& rows, BoxList& ce
+ 			// The padding/border/margin and widths of columns are used.
+ 			const ComputedAxisSize computed = LayoutDetails::BuildComputedVerticalSize(element_row->GetComputedValues());
+ 
+-			if (computed.size.type == Style::LengthPercentageAuto::Percentage)
++			if (computed.size.type == Style::LengthPercentageAuto::Percentage || computed.size.type == Style::LengthPercentageAuto::Calc)
+ 				percentage_size_used = true;
+ 
+ 			sizing.ApplyTrackElement(i, 1, computed);
+--- a/Source/Core/Layout/TableFormattingDetails.cpp
++++ b/Source/Core/Layout/TableFormattingDetails.cpp
+@@ -406,8 +406,8 @@ void TracksSizing::InitializeSize(TrackMetric& metric, float& margin_a, float& m
+ 	const float padding_border_sum = padding_border_a + padding_border_b;
+ 
+ 	// Find the min/max size.
+-	metric.min_size = ResolveValue(computed.min_size, table_initial_content_size);
+-	metric.max_size = ResolveValue(computed.max_size, table_initial_content_size);
++	metric.min_size = Math::Max(0.f, ResolveValue(computed.min_size, table_initial_content_size));
++	metric.max_size = Math::Max(0.f, ResolveValue(computed.max_size, table_initial_content_size));
+ 
+ 	if (target_box == Style::BoxSizing::ContentBox && computed.box_sizing == Style::BoxSizing::BorderBox)
+ 	{
+@@ -436,7 +436,7 @@ void TracksSizing::InitializeSize(TrackMetric& metric, float& margin_a, float& m
+ 	}
+ 	else
+ 	{
+-		float width = ResolveValue(computed.size, table_initial_content_size);
++		float width = Math::Max(0.f, ResolveValue(computed.size, table_initial_content_size));
+ 
+ 		if (target_box == Style::BoxSizing::ContentBox && computed.box_sizing == Style::BoxSizing::BorderBox)
+ 			width = Math::Max(0.f, width - padding_border_sum);
+--- a/Source/Core/Property.cpp
++++ b/Source/Core/Property.cpp
+@@ -11,6 +11,9 @@ Property::Property() : unit(Unit::UNKNOWN), specificity(-1)
+ 
+ String Property::ToString() const
+ {
++	if (value.GetType() == Variant::CALCEXPR)
++		return value.Get<String>();
++
+ 	if (!definition)
+ 		return value.Get<String>() + Rml::ToString(unit);
+ 
+--- a/Source/Core/PropertyDefinition.cpp
++++ b/Source/Core/PropertyDefinition.cpp
+@@ -75,18 +75,53 @@ PropertyDefinition& PropertyDefinition::AddParser(const String& parser_name, con
+ 
+ bool PropertyDefinition::ParseValue(Property& property, const String& written) const
+ {
+-	// calc() and its kind become a number first. Text is text: a name or a path that looks like one stays.
++	// calc() and its kind become a number or a deferred expression. Text, decorators, and transforms parse their own arguments.
+ 	String value;
++	const bool allow_calc = (this == StyleSheetSpecification::GetProperty(id));
++	bool had_math = false;
+ 	const bool text = std::any_of(parsers.begin(), parsers.end(), [](const auto& parser) {
+ 		return parser.parser == StyleSheetSpecification::GetParser("string") ||
+-			parser.parser == StyleSheetSpecification::GetParser("decorator");
++			parser.parser == StyleSheetSpecification::GetParser("decorator") ||
++			parser.parser == StyleSheetSpecification::GetParser("transform");
+ 	});
+ 	if (text)
+ 		value = written;
+-	else if (!weft::css::Prepare(written, value))
++	else
+ 	{
+-		property.unit = Unit::UNKNOWN;
+-		return false;
++		weft::calc::ExprPtr calc;
++		int lp_parser_index = -1;
++		if (allow_calc)
++		{
++			const PropertyParser* lp_parser = StyleSheetSpecification::GetParser("length_percent");
++			const PropertyParser* nlp_parser = StyleSheetSpecification::GetParser("number_length_percent");
++			for (size_t i = 0; i < parsers.size(); i++)
++			{
++				if (parsers[i].parser == lp_parser || parsers[i].parser == nlp_parser)
++				{
++					lp_parser_index = (int)i;
++					break;
++				}
++			}
++		}
++
++		if (!weft::css::Prepare(written, value, lp_parser_index >= 0 ? &calc : nullptr, &had_math))
++		{
++			property.unit = Unit::UNKNOWN;
++			return false;
++		}
++		if (calc)
++		{
++			if (calc->is_number)
++			{
++				property.unit = Unit::UNKNOWN;
++				return false;
++			}
++			property.value = Variant(std::move(calc));
++			property.unit = Unit::LENGTH_PERCENT;
++			property.definition = this;
++			property.parser_index = lp_parser_index;
++			return true;
++		}
+ 	}
+ 
+ 	for (size_t i = 0; i < parsers.size(); i++)
+@@ -94,6 +129,11 @@ bool PropertyDefinition::ParseValue(Property& property, const String& written) c
+ 		if (parsers[i].parser->ParseValue(property, value, parsers[i].parameters))
+ 		{
+ 			weft::css::Limit(property);
++			if (allow_calc && had_math && (id == PropertyId::MaxWidth || id == PropertyId::MaxHeight) &&
++				Any(property.unit & Unit::NUMERIC) && property.value.GetType() == Variant::FLOAT && property.value.Get<float>() < 0.f)
++			{
++				property.value = Variant(0.f);
++			}
+ 			property.definition = this;
+ 			property.parser_index = (int)i;
+ 			return true;
+@@ -106,6 +146,12 @@ bool PropertyDefinition::ParseValue(Property& property, const String& written) c
+ 
+ bool PropertyDefinition::GetValue(String& value, const Property& property) const
+ {
++	if (property.value.GetType() == Variant::CALCEXPR)
++	{
++		value = property.value.Get<String>();
++		return true;
++	}
++
+ 	value = property.value.Get<String>();
+ 	// An empty decorator image means no image; serialize it as a valid CSS value so style attributes round-trip.
+ 	if (value.empty() && property.parser_index >= 0 && property.parser_index < (int)parsers.size() &&
+--- a/Source/Core/PropertyParserTransform.cpp
++++ b/Source/Core/PropertyParserTransform.cpp
+@@ -2,6 +2,8 @@
+ #include "../../Include/RmlUi/Core/NumericValue.h"
+ #include "../../Include/RmlUi/Core/Transform.h"
+ #include "../../Include/RmlUi/Core/TransformPrimitive.h"
++#include "weft_calc.h"
++#include "weft_css.h"
+ #include <string.h>
+ 
+ namespace Rml {
+@@ -48,92 +50,92 @@ bool PropertyParserTransform::ParseValue(Property& property, const String& value
+ 		using namespace Transforms;
+ 		int bytes_read = 0;
+ 
+-		if (Scan(bytes_read, next, "perspective", length1, args, 1))
++		if (Scan(bytes_read, next, "perspective", length1, args, 1, *transform))
+ 		{
+ 			transform->AddPrimitive({Perspective(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "matrix", number6, args, 6))
++		else if (Scan(bytes_read, next, "matrix", number6, args, 6, *transform))
+ 		{
+ 			transform->AddPrimitive({Matrix2D(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "matrix3d", number16, args, 16))
++		else if (Scan(bytes_read, next, "matrix3d", number16, args, 16, *transform))
+ 		{
+ 			transform->AddPrimitive({Matrix3D(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "translateX", lengthpct1, args, 1))
++		else if (Scan(bytes_read, next, "translateX", lengthpct1, args, 1, *transform))
+ 		{
+ 			transform->AddPrimitive({TranslateX(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "translateY", lengthpct1, args, 1))
++		else if (Scan(bytes_read, next, "translateY", lengthpct1, args, 1, *transform))
+ 		{
+ 			transform->AddPrimitive({TranslateY(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "translateZ", length1, args, 1))
++		else if (Scan(bytes_read, next, "translateZ", length1, args, 1, *transform))
+ 		{
+ 			transform->AddPrimitive({TranslateZ(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "translate", lengthpct2, args, 2))
++		else if (Scan(bytes_read, next, "translate", lengthpct2, args, 2, *transform))
+ 		{
+ 			transform->AddPrimitive({Translate2D(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "translate3d", lengthpct2_length1, args, 3))
++		else if (Scan(bytes_read, next, "translate3d", lengthpct2_length1, args, 3, *transform))
+ 		{
+ 			transform->AddPrimitive({Translate3D(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "scaleX", number1, args, 1))
++		else if (Scan(bytes_read, next, "scaleX", number1, args, 1, *transform))
+ 		{
+ 			transform->AddPrimitive({ScaleX(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "scaleY", number1, args, 1))
++		else if (Scan(bytes_read, next, "scaleY", number1, args, 1, *transform))
+ 		{
+ 			transform->AddPrimitive({ScaleY(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "scaleZ", number1, args, 1))
++		else if (Scan(bytes_read, next, "scaleZ", number1, args, 1, *transform))
+ 		{
+ 			transform->AddPrimitive({ScaleZ(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "scale", number2, args, 2))
++		else if (Scan(bytes_read, next, "scale", number2, args, 2, *transform))
+ 		{
+ 			transform->AddPrimitive({Scale2D(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "scale", number1, args, 1))
++		else if (Scan(bytes_read, next, "scale", number1, args, 1, *transform))
+ 		{
+ 			args[1] = args[0];
+ 			transform->AddPrimitive({Scale2D(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "scale3d", number3, args, 3))
++		else if (Scan(bytes_read, next, "scale3d", number3, args, 3, *transform))
+ 		{
+ 			transform->AddPrimitive({Scale3D(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "rotateX", angle1, args, 1))
++		else if (Scan(bytes_read, next, "rotateX", angle1, args, 1, *transform))
+ 		{
+ 			transform->AddPrimitive({RotateX(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "rotateY", angle1, args, 1))
++		else if (Scan(bytes_read, next, "rotateY", angle1, args, 1, *transform))
+ 		{
+ 			transform->AddPrimitive({RotateY(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "rotateZ", angle1, args, 1))
++		else if (Scan(bytes_read, next, "rotateZ", angle1, args, 1, *transform))
+ 		{
+ 			transform->AddPrimitive({RotateZ(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "rotate", angle1, args, 1))
++		else if (Scan(bytes_read, next, "rotate", angle1, args, 1, *transform))
+ 		{
+ 			transform->AddPrimitive({Rotate2D(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "rotate3d", number3angle1, args, 4))
++		else if (Scan(bytes_read, next, "rotate3d", number3angle1, args, 4, *transform))
+ 		{
+ 			transform->AddPrimitive({Rotate3D(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "skewX", angle1, args, 1))
++		else if (Scan(bytes_read, next, "skewX", angle1, args, 1, *transform))
+ 		{
+ 			transform->AddPrimitive({SkewX(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "skewY", angle1, args, 1))
++		else if (Scan(bytes_read, next, "skewY", angle1, args, 1, *transform))
+ 		{
+ 			transform->AddPrimitive({SkewY(args)});
+ 		}
+-		else if (Scan(bytes_read, next, "skew", angle2, args, 2))
++		else if (Scan(bytes_read, next, "skew", angle2, args, 2, *transform))
+ 		{
+ 			transform->AddPrimitive({Skew2D(args)});
+ 		}
+@@ -155,109 +157,112 @@ bool PropertyParserTransform::ParseValue(Property& property, const String& value
+ }
+ 
+ bool PropertyParserTransform::Scan(int& out_bytes_read, const char* str, const char* keyword, const PropertyParser** parsers, NumericValue* args,
+-	int nargs) const
++	int nargs, Transform& transform) const
+ {
+ 	out_bytes_read = 0;
+-	int total_bytes_read = 0, bytes_read = 0;
++	const char* p = str;
++	auto skip_space = [&]() {
++		while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r' || *p == '\f')
++			++p;
++	};
+ 
+-	/* skip leading white space */
+-	bytes_read = 0;
+-	sscanf(str, " %n", &bytes_read);
+-	str += bytes_read;
+-	total_bytes_read += bytes_read;
+-
+-	/* find the keyword */
+-	if (!memcmp(str, keyword, strlen(keyword)))
+-	{
+-		bytes_read = (int)strlen(keyword);
+-		str += bytes_read;
+-		total_bytes_read += bytes_read;
+-	}
+-	else
+-	{
++	skip_space();
++	const size_t keyword_len = strlen(keyword);
++	if (strncmp(p, keyword, keyword_len) != 0)
+ 		return false;
+-	}
++	p += keyword_len;
+ 
+-	/* skip any white space */
+-	bytes_read = 0;
+-	sscanf(str, " %n", &bytes_read);
+-	str += bytes_read;
+-	total_bytes_read += bytes_read;
+-
+-	/* find the opening brace */
+-	bytes_read = 0;
+-	if (sscanf(str, " ( %n", &bytes_read), bytes_read)
+-	{
+-		str += bytes_read;
+-		total_bytes_read += bytes_read;
+-	}
+-	else
+-	{
++	skip_space();
++	if (*p != '(')
+ 		return false;
+-	}
++	++p;
+ 
+-	/* use the quicker stack-based argument buffer, if possible */
+-	char* arg = nullptr;
+-	char arg_stack[1024];
+-	String arg_heap;
+-	if (strlen(str) < sizeof(arg_stack))
+-	{
+-		arg = arg_stack;
+-	}
+-	else
+-	{
+-		arg_heap = str;
+-		arg = &arg_heap[0];
+-	}
++	Vector<weft::calc::ExprPtr> pending_refs;
+ 
+-	/* parse the arguments */
++	/* parse the arguments, respecting nested parentheses for calc()/min()/max()/clamp() */
+ 	for (int i = 0; i < nargs; ++i)
+ 	{
+-		Property prop;
++		skip_space();
++		const char* arg_start = p;
++		int depth = 0;
++		while (*p)
++		{
++			if (*p == '(')
++			{
++				++depth;
++				if (depth > weft::calc::kMaxDepth)
++				{
++					weft::css::Warn("a transform expression is nested too deeply");
++					return false;
++				}
++			}
++			else if (*p == ')')
++			{
++				if (depth == 0)
++					break;
++				--depth;
++			}
++			else if (*p == ',' && depth == 0)
++			{
++				break;
++			}
++			++p;
++		}
++		if (depth != 0)
++			return false;
++
++		const char* arg_end = p;
++		while (arg_end > arg_start &&
++			(arg_end[-1] == ' ' || arg_end[-1] == '\t' || arg_end[-1] == '\n' || arg_end[-1] == '\r' || arg_end[-1] == '\f'))
++			--arg_end;
++		if (arg_end == arg_start)
++			return false;
+ 
+-		bytes_read = 0;
+-		if (sscanf(str, " %[^,)] %n", arg, &bytes_read), bytes_read && parsers[i]->ParseValue(prop, String(arg), ParameterMap()))
++		const String raw_arg(arg_start, static_cast<size_t>(arg_end - arg_start));
++		String prepared;
++		weft::calc::ExprPtr calc_expr;
++		const bool allows_length_percent = (parsers[i] == &length_pct);
++		if (!weft::css::Prepare(raw_arg, prepared, allows_length_percent ? &calc_expr : nullptr))
++			return false;
++
++		if (calc_expr)
+ 		{
+-			args[i].number = prop.value.Get<float>();
+-			args[i].unit = prop.unit;
+-			str += bytes_read;
+-			total_bytes_read += bytes_read;
++			if (calc_expr->is_number)
++				return false;
++			args[i] = NumericValue(0.f, Unit::LENGTH_PERCENT, calc_expr.get());
++			pending_refs.push_back(std::move(calc_expr));
+ 		}
+ 		else
+ 		{
+-			return false;
++			Property prop;
++			if (!parsers[i]->ParseValue(prop, prepared, ParameterMap()))
++				return false;
++			weft::css::Limit(prop);
++			args[i] = NumericValue(prop.value.Get<float>(), prop.unit);
+ 		}
+ 
+-		/* find the comma */
+ 		if (i < nargs - 1)
+ 		{
+-			bytes_read = 0;
+-			if (sscanf(str, " , %n", &bytes_read), bytes_read)
+-			{
+-				str += bytes_read;
+-				total_bytes_read += bytes_read;
+-			}
+-			else
+-			{
++			skip_space();
++			if (*p != ',')
+ 				return false;
+-			}
++			++p;
+ 		}
+ 	}
+ 
+-	/* find the closing brace */
+-	bytes_read = 0;
+-	if (sscanf(str, " ) %n", &bytes_read), bytes_read)
+-	{
+-		str += bytes_read;
+-		total_bytes_read += bytes_read;
+-	}
+-	else
+-	{
++	skip_space();
++	if (*p != ')')
+ 		return false;
++	++p;
++
++	for (weft::calc::ExprPtr& ref : pending_refs)
++	{
++		const Units mask = ref->unit_mask;
++		transform.AddCalcRef(std::move(ref), mask);
+ 	}
+ 
+-	out_bytes_read = total_bytes_read;
+-	return total_bytes_read > 0;
++	out_bytes_read = static_cast<int>(p - str);
++	return out_bytes_read > 0;
+ }
+ 
+ } // namespace Rml
+--- a/Source/Core/PropertyParserTransform.h
++++ b/Source/Core/PropertyParserTransform.h
+@@ -29,7 +29,8 @@ private:
+ 	/// @param[out] args The numeric arguments encountered
+ 	/// @param[in] nargs The number of numeric arguments expected
+ 	/// @return True if parsed successfully, false otherwise.
+-	bool Scan(int& out_bytes_read, const char* str, const char* keyword, const PropertyParser** parsers, NumericValue* args, int nargs) const;
++	bool Scan(int& out_bytes_read, const char* str, const char* keyword, const PropertyParser** parsers, NumericValue* args, int nargs,
++		Transform& transform) const;
+ 
+ 	PropertyParserNumber number, length, length_pct, angle;
+ };
+--- a/Source/Core/PropertySpecification.cpp
++++ b/Source/Core/PropertySpecification.cpp
+@@ -464,8 +464,16 @@ bool PropertySpecification::ParseShorthandDeclaration(PropertyDictionary& dictio
+ 		for (; value_index < property_values.size() && property_index < shorthand_definition->items.size(); property_index++)
+ 		{
+ 			Property new_property;
++			bool parsed = false;
++			{
++				const bool may_fall_through =
++					(shorthand_definition->type == ShorthandType::FallThrough || shorthand_definition->type == ShorthandType::Flex) &&
++					(property_index + 1 < shorthand_definition->items.size());
++				weft::css::SuppressMathWarnings suppress(may_fall_through);
++				parsed = shorthand_definition->items[property_index].property_definition->ParseValue(new_property, property_values[value_index]);
++			}
+ 
+-			if (!shorthand_definition->items[property_index].property_definition->ParseValue(new_property, property_values[value_index]))
++			if (!parsed)
+ 			{
+ 				// This definition failed to parse; if we're falling through, try the next property. If there is no
+ 				// next property, then abort!
+--- a/Source/Core/TransformUtilities.cpp
++++ b/Source/Core/TransformUtilities.cpp
+@@ -1,6 +1,8 @@
+ #include "TransformUtilities.h"
+ #include "../../Include/RmlUi/Core/Element.h"
+ #include "../../Include/RmlUi/Core/TransformPrimitive.h"
++#include "ElementStyle.h"
++#include "weft_calc.h"
+ 
+ namespace Rml {
+ 
+@@ -44,6 +46,8 @@ static Vector4f QuaternionSlerp(const Vector4f a, const Vector4f b, float alpha)
+ // Resolve a numeric property value with the element's width as relative base value.
+ static inline float ResolveWidth(NumericValue value, Element& e) noexcept
+ {
++	if (value.calc)
++		return e.GetStyle()->ResolveCalc(value.calc, e.GetBox().GetSize(BoxArea::Border).x);
+ 	if (value.unit == Unit::PX || value.unit == Unit::NUMBER)
+ 		return value.number;
+ 	return e.ResolveNumericValue(value, e.GetBox().GetSize(BoxArea::Border).x);
+@@ -52,6 +56,8 @@ static inline float ResolveWidth(NumericValue value, Element& e) noexcept
+ // Resolve a numeric property value with the element's height as relative base value.
+ static inline float ResolveHeight(NumericValue value, Element& e) noexcept
+ {
++	if (value.calc)
++		return e.GetStyle()->ResolveCalc(value.calc, e.GetBox().GetSize(BoxArea::Border).y);
+ 	if (value.unit == Unit::PX || value.unit == Unit::NUMBER)
+ 		return value.number;
+ 	return e.ResolveNumericValue(value, e.GetBox().GetSize(BoxArea::Border).y);
+@@ -60,6 +66,8 @@ static inline float ResolveHeight(NumericValue value, Element& e) noexcept
+ // Resolve a length numeric property value for the given element.
+ static inline float ResolveLength(NumericValue value, Element& e) noexcept
+ {
++	if (value.calc)
++		return e.GetStyle()->ResolveCalc(value.calc, 0.f);
+ 	if (value.unit == Unit::PX || value.unit == Unit::NUMBER)
+ 		return value.number;
+ 	return e.ResolveLength(value);
+@@ -76,7 +84,10 @@ struct SetIdentityVisitor {
+ 	void operator()(Transforms::UnresolvedPrimitive<N>& p)
+ 	{
+ 		for (auto& value : p.values)
++		{
+ 			value.number = 0.0f;
++			value.calc = nullptr;
++		}
+ 	}
+ 	void operator()(Transforms::Matrix2D& p)
+ 	{
+@@ -575,6 +586,8 @@ static String ToString(const Transforms::ResolvedPrimitive<N>& p, const String&
+ 
+ static inline String ToString(NumericValue value) noexcept
+ {
++	if (value.calc)
++		return weft::calc::SourceOf(value.calc);
+ 	return ToString(value.number) + ToString(value.unit);
+ }
+ 
+--- a/Source/Core/TypeConverter.cpp
++++ b/Source/Core/TypeConverter.cpp
+@@ -12,6 +12,7 @@
+ #include "PropertyParserColour.h"
+ #include "PropertyParserDecorator.h"
+ #include "TransformUtilities.h"
++#include "weft_calc.h"
+ 
+ namespace Rml {
+ 
+@@ -267,6 +268,18 @@ bool TypeConverter<BoxShadowList, String>::Convert(const BoxShadowList& src, Str
+ 	return true;
+ }
+ 
++bool TypeConverter<CalcExprPtr, CalcExprPtr>::Convert(const CalcExprPtr& src, CalcExprPtr& dest)
++{
++	dest = src;
++	return true;
++}
++
++bool TypeConverter<CalcExprPtr, String>::Convert(const CalcExprPtr& src, String& dest)
++{
++	dest = src ? src->source : String();
++	return true;
++}
++
+ bool TypeConverter<Colourb, String>::Convert(const Colourb& src, String& dest)
+ {
+ 	if (src.alpha == 255)
+--- a/Source/Core/Variant.cpp
++++ b/Source/Core/Variant.cpp
+@@ -1,5 +1,6 @@
+ #include "../../Include/RmlUi/Core/Variant.h"
+ #include "../../Include/RmlUi/Core/DecorationTypes.h"
++#include "weft_calc.h"
+ #include <string.h>
+ 
+ namespace Rml {
+@@ -19,6 +20,7 @@ Variant::Variant()
+ 	static_assert(sizeof(FontEffectsPtr) <= LOCAL_DATA_SIZE, "Local data too small for FontEffectsPtr");
+ 	static_assert(sizeof(ColorStopList) <= LOCAL_DATA_SIZE, "Local data too small for ColorStopList");
+ 	static_assert(sizeof(BoxShadowList) <= LOCAL_DATA_SIZE, "Local data too small for BoxShadowList");
++	static_assert(sizeof(CalcExprPtr) <= LOCAL_DATA_SIZE, "Local data too small for CalcExprPtr");
+ }
+ 
+ Variant::Variant(const Variant& copy)
+@@ -99,6 +101,12 @@ void Variant::Clear()
+ 		value->~BoxShadowList();
+ 	}
+ 	break;
++	case CALCEXPR:
++	{
++		CalcExprPtr* value = (CalcExprPtr*)data;
++		value->~CalcExprPtr();
++	}
++	break;
+ 	default: break;
+ 	}
+ 	type = NONE;
+@@ -119,6 +127,7 @@ void Variant::Set(const Variant& copy)
+ 	case FONTEFFECTSPTR: Set(*reinterpret_cast<const FontEffectsPtr*>(copy.data)); break;
+ 	case COLORSTOPLIST: Set(*reinterpret_cast<const ColorStopList*>(copy.data)); break;
+ 	case BOXSHADOWLIST: Set(*reinterpret_cast<const BoxShadowList*>(copy.data)); break;
++	case CALCEXPR: Set(*reinterpret_cast<const CalcExprPtr*>(copy.data)); break;
+ 	default:
+ 		memcpy(data, copy.data, LOCAL_DATA_SIZE);
+ 		type = copy.type;
+@@ -140,6 +149,7 @@ void Variant::Set(Variant&& other)
+ 	case FONTEFFECTSPTR: Set(std::move(*reinterpret_cast<FontEffectsPtr*>(other.data))); break;
+ 	case COLORSTOPLIST: Set(std::move(*reinterpret_cast<ColorStopList*>(other.data))); break;
+ 	case BOXSHADOWLIST: Set(std::move(*reinterpret_cast<BoxShadowList*>(other.data))); break;
++	case CALCEXPR: Set(std::move(*reinterpret_cast<CalcExprPtr*>(other.data))); break;
+ 	default:
+ 		memcpy(data, other.data, LOCAL_DATA_SIZE);
+ 		type = other.type;
+@@ -469,6 +479,30 @@ void Variant::Set(BoxShadowList&& value)
+ 		new (data) BoxShadowList(std::move(value));
+ 	}
+ }
++void Variant::Set(const CalcExprPtr& value)
++{
++	if (type == CALCEXPR)
++	{
++		*(CalcExprPtr*)data = value;
++	}
++	else
++	{
++		type = CALCEXPR;
++		new (data) CalcExprPtr(value);
++	}
++}
++void Variant::Set(CalcExprPtr&& value)
++{
++	if (type == CALCEXPR)
++	{
++		(*(CalcExprPtr*)data) = std::move(value);
++	}
++	else
++	{
++		type = CALCEXPR;
++		new (data) CalcExprPtr(std::move(value));
++	}
++}
+ 
+ Variant& Variant::operator=(const Variant& copy)
+ {
+@@ -524,6 +558,12 @@ bool Variant::operator==(const Variant& other) const
+ 	case FONTEFFECTSPTR: return DEFAULT_VARIANT_COMPARE(FontEffectsPtr);
+ 	case COLORSTOPLIST: return DEFAULT_VARIANT_COMPARE(ColorStopList);
+ 	case BOXSHADOWLIST: return DEFAULT_VARIANT_COMPARE(BoxShadowList);
++	case CALCEXPR:
++	{
++		const auto& a = *reinterpret_cast<const CalcExprPtr*>(data);
++		const auto& b = *reinterpret_cast<const CalcExprPtr*>(other.data);
++		return (a == b) || (a && b && *a == *b);
++	}
+ 	case NONE: return true;
+ 	}
+ 	RMLUI_ERRORMSG("Variant comparison not implemented for this type.");

@@ -5,6 +5,7 @@
 // of what is in its document. A tree that a script took out, or made and never put in, is held by nothing else: the collector frees it together with its elements.
 
 #include "weft_js.h"
+#include "weft_calc.h"
 #include "weft_scripts.h"
 
 #include <algorithm>
@@ -2642,7 +2643,7 @@ namespace
         return buf;
     }
 
-    std::string FormatLength(Rml::Style::LengthPercentage v, float base)
+    std::string FormatLength(Rml::Style::LengthPercentage v, float base, bool non_negative = false)
     {
         if (v.type == Rml::Style::LengthPercentage::Percentage)
         {
@@ -2650,11 +2651,20 @@ namespace
                 return FormatPx(v.value * base / 100.0f);
             return FormatNumber(v.value) + "%";
         }
+        if (v.type == Rml::Style::LengthPercentage::Calc && v.calc != nullptr)
+        {
+            if (base >= 0.0f)
+            {
+                const float px = Rml::ResolveValue(v, base);
+                return FormatPx(non_negative ? std::max(0.0f, px) : px);
+            }
+            return weft::calc::SourceOf(v.calc);
+        }
 
         return FormatPx(v.value);
     }
 
-    std::string FormatLengthAuto(Rml::Style::LengthPercentageAuto v, float base)
+    std::string FormatLengthAuto(Rml::Style::LengthPercentageAuto v, float base, bool non_negative = false)
     {
         if (v.type == Rml::Style::LengthPercentageAuto::Auto)
             return "auto";
@@ -2663,6 +2673,15 @@ namespace
             if (base >= 0.0f)
                 return FormatPx(v.value * base / 100.0f);
             return FormatNumber(v.value) + "%";
+        }
+        if (v.type == Rml::Style::LengthPercentageAuto::Calc && v.calc != nullptr)
+        {
+            if (base >= 0.0f)
+            {
+                const float px = Rml::ResolveValue(v, base);
+                return FormatPx(non_negative ? std::max(0.0f, px) : px);
+            }
+            return weft::calc::SourceOf(v.calc);
         }
 
         return FormatPx(v.value);
@@ -2747,28 +2766,28 @@ namespace
         {
             if (cv.width().type == Rml::Style::LengthPercentageAuto::Auto)
                 return cv.display() == Rml::Style::Display::Inline ? "auto" : FormatPx(box.GetSize(cv.box_sizing() == Rml::Style::BoxSizing::BorderBox ? Rml::BoxArea::Border : Rml::BoxArea::Content).x);
-            return FormatLengthAuto(cv.width(), cb.x);
+            return FormatLengthAuto(cv.width(), cb.x, true);
         }
         if (name == "height")
         {
             if (cv.height().type == Rml::Style::LengthPercentageAuto::Auto)
                 return cv.display() == Rml::Style::Display::Inline ? "auto" : FormatPx(box.GetSize(cv.box_sizing() == Rml::Style::BoxSizing::BorderBox ? Rml::BoxArea::Border : Rml::BoxArea::Content).y);
-            return FormatLengthAuto(cv.height(), cb.y);
+            return FormatLengthAuto(cv.height(), cb.y, true);
         }
-        if (name == "min-width") return FormatLength(cv.min_width(), cb.x);
-        if (name == "min-height") return FormatLength(cv.min_height(), cb.y);
+        if (name == "min-width") return FormatLength(cv.min_width(), cb.x, true);
+        if (name == "min-height") return FormatLength(cv.min_height(), cb.y, true);
         if (name == "max-width")
-            return cv.max_width().type == Rml::Style::LengthPercentage::Length && cv.max_width().value >= FLT_MAX * 0.5f ? "none" : FormatLength(cv.max_width(), cb.x);
+            return cv.max_width().type == Rml::Style::LengthPercentage::Length && cv.max_width().value >= FLT_MAX * 0.5f ? "none" : FormatLength(cv.max_width(), cb.x, true);
         if (name == "max-height")
-            return cv.max_height().type == Rml::Style::LengthPercentage::Length && cv.max_height().value >= FLT_MAX * 0.5f ? "none" : FormatLength(cv.max_height(), cb.y);
+            return cv.max_height().type == Rml::Style::LengthPercentage::Length && cv.max_height().value >= FLT_MAX * 0.5f ? "none" : FormatLength(cv.max_height(), cb.y, true);
         if (name == "margin-top") return FormatLengthAuto(cv.margin_top(), cb.x);
         if (name == "margin-right") return FormatLengthAuto(cv.margin_right(), cb.x);
         if (name == "margin-bottom") return FormatLengthAuto(cv.margin_bottom(), cb.x);
         if (name == "margin-left") return FormatLengthAuto(cv.margin_left(), cb.x);
-        if (name == "padding-top") return FormatLength(cv.padding_top(), cb.x);
-        if (name == "padding-right") return FormatLength(cv.padding_right(), cb.x);
-        if (name == "padding-bottom") return FormatLength(cv.padding_bottom(), cb.x);
-        if (name == "padding-left") return FormatLength(cv.padding_left(), cb.x);
+        if (name == "padding-top") return FormatLength(cv.padding_top(), cb.x, true);
+        if (name == "padding-right") return FormatLength(cv.padding_right(), cb.x, true);
+        if (name == "padding-bottom") return FormatLength(cv.padding_bottom(), cb.x, true);
+        if (name == "padding-left") return FormatLength(cv.padding_left(), cb.x, true);
         if (name == "top") return FormatLengthAuto(cv.top(), cb.y);
         if (name == "right") return FormatLengthAuto(cv.right(), cb.x);
         if (name == "bottom") return FormatLengthAuto(cv.bottom(), cb.y);
@@ -2915,9 +2934,9 @@ namespace
         }
         if (name == "flex-grow") return FormatNumber(cv.flex_grow());
         if (name == "flex-shrink") return FormatNumber(cv.flex_shrink());
-        if (name == "flex-basis") return FormatLengthAuto(cv.flex_basis(), cb.x);
-        if (name == "row-gap") return FormatLength(cv.row_gap(), cb.y);
-        if (name == "column-gap") return FormatLength(cv.column_gap(), cb.x);
+        if (name == "flex-basis") return FormatLengthAuto(cv.flex_basis(), cb.x, true);
+        if (name == "row-gap") return FormatLength(cv.row_gap(), cb.y, true);
+        if (name == "column-gap") return FormatLength(cv.column_gap(), cb.x, true);
         if (name == "cursor") return cv.cursor();
         if (name == "direction")
         {

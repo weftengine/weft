@@ -49,7 +49,6 @@ namespace weft::css
         constexpr size_t kMaxQueries = 4;       // of one @media list: each takes a copy of the rules
         constexpr size_t kMaxListItems = 64;    // of a comma list: backgrounds, transitions
         constexpr int kMaxColourDepth = 8;
-        constexpr int kMaxMathDepth = 32;
         constexpr size_t kMaxSubstitutions = 1024; // var() in the working out of one value
         constexpr size_t kMaxSubstitutedBytes = 64 * 1024;
         constexpr size_t kMaxWarningsPerSheet = 64; // of one file and one writer
@@ -1160,186 +1159,25 @@ namespace weft::css
 
         // ---- calc() ----
 
-        struct Quantity
+        bool g_suppress_math_warnings = false;
+
+        void WarnMath(weft::calc::Status status, const std::string& value)
         {
-            double value = 0;
-            std::string unit; // empty: a number
-        };
-
-        class Math
-        {
-        public:
-            explicit Math(std::string_view text) : text(text) {}
-
-            bool mixed = false;
-            bool pixels = false, physical = false; // the absolute units that were met
-            size_t at = 0;
-
-            // The arguments of calc(), min(), max() or clamp() (no name: of a parenthesis), up to and with their ')'.
-            bool Function(const std::string& name, Quantity& result, int depth)
+            if (g_suppress_math_warnings || status == weft::calc::Status::Ok)
+                return;
+            const std::string shown = value.substr(0, 200);
+            switch (status)
             {
-                if (depth > kMaxMathDepth)
-                    return false;
-                std::vector<Quantity> arguments;
-                for (;;)
-                {
-                    Quantity argument;
-                    if (!Sum(argument, depth))
-                        return false;
-                    arguments.push_back(std::move(argument));
-                    SkipSpace();
-                    if (at < text.size() && text[at] == ',' && arguments.size() < kMaxListItems)
-                    {
-                        at++;
-                        continue;
-                    }
-
-                    break;
-                }
-
-                if (at >= text.size() || text[at] != ')')
-                    return false;
-                at++;
-                if (name == "calc" || name.empty())
-                {
-                    if (arguments.size() != 1)
-                        return false;
-                    result = arguments[0];
-                    return true;
-                }
-
-                if (name == "clamp" && arguments.size() != 3)
-                    return false;
-                for (const Quantity& argument : arguments)
-                    if (!Same(arguments[0], argument))
-                        return false;
-                result = arguments[0];
-                if (name == "clamp")
-                    result.value = std::max(arguments[0].value, std::min(arguments[1].value, arguments[2].value));
-                else
-                    for (const Quantity& argument : arguments)
-                        result.value = name == "min" ? std::min(result.value, argument.value) : std::max(result.value, argument.value);
-                return true;
+            case weft::calc::Status::MixedUnits: Warn("'" + shown + "' mixes units, which this property does not support"); break;
+            case weft::calc::Status::BadUnits: Warn("'" + shown + "' mixes incompatible units in calc()"); break;
+            case weft::calc::Status::DivByZero: Warn("'" + shown + "' divides by zero"); break;
+            case weft::calc::Status::TooDeep: Warn("'" + shown + "' is nested too deeply"); break;
+            case weft::calc::Status::TooComplex: Warn("'" + shown + "' is too complex"); break;
+            case weft::calc::Status::NonFinite: Warn("'" + shown + "' produces a value that is not finite"); break;
+            case weft::calc::Status::Syntax:
+            case weft::calc::Status::Ok: break;
             }
-
-        private:
-            std::string_view text;
-
-            void SkipSpace()
-            {
-                while (at < text.size() && IsSpace(text[at]))
-                    at++;
-            }
-
-            bool Same(const Quantity& a, const Quantity& b)
-            {
-                if (a.unit == b.unit)
-                    return true;
-                mixed = mixed || (!a.unit.empty() && !b.unit.empty());
-                return false;
-            }
-
-            bool Sum(Quantity& result, int depth)
-            {
-                if (!Product(result, depth))
-                    return false;
-                for (;;)
-                {
-                    const size_t before = at;
-                    SkipSpace();
-                    // '+' and '-' stand between spaces: without them they belong to a number.
-                    if (at == before || at + 1 >= text.size() || (text[at] != '+' && text[at] != '-') || !IsSpace(text[at + 1]))
-                        return true;
-                    const bool minus = text[at] == '-';
-                    at++;
-                    Quantity next;
-                    if (!Product(next, depth) || !Same(result, next))
-                        return false;
-                    result.value += minus ? -next.value : next.value;
-                }
-            }
-
-            bool Product(Quantity& result, int depth)
-            {
-                if (!Factor(result, depth))
-                    return false;
-                for (;;)
-                {
-                    const size_t before = at;
-                    SkipSpace();
-                    if (at >= text.size() || (text[at] != '*' && text[at] != '/'))
-                    {
-                        at = before;
-                        return true;
-                    }
-
-                    const bool divide = text[at] == '/';
-                    at++;
-                    Quantity next;
-                    if (!Factor(next, depth))
-                        return false;
-                    if (divide)
-                    {
-                        if (!next.unit.empty() || next.value == 0)
-                            return false;
-                        result.value /= next.value;
-                    }
-                    else
-                    {
-                        if (!next.unit.empty() && !result.unit.empty())
-                            return false;
-                        result.value *= next.value;
-                        if (result.unit.empty())
-                            result.unit = next.unit;
-                    }
-                }
-            }
-
-            bool Factor(Quantity& result, int depth)
-            {
-                SkipSpace();
-                if (at >= text.size())
-                    return false;
-                if (text[at] == '(')
-                {
-                    at++;
-                    return Function("", result, depth + 1);
-                }
-
-                size_t end = at;
-                if (text[end] == '+' || text[end] == '-')
-                    end++;
-                while (end < text.size() && (IsDigit(text[end]) || text[end] == '.'))
-                    end++;
-                if (end + 1 < text.size() && (text[end] == 'e' || text[end] == 'E') && (IsDigit(text[end + 1]) || text[end + 1] == '+' || text[end + 1] == '-'))
-                    end += 2;
-                while (end < text.size() && (IsAlpha(text[end]) || IsDigit(text[end]) || text[end] == '%'))
-                    end++;
-                if (end < text.size() && text[end] == '(')
-                {
-                    const std::string name = Lowered(text.substr(at, end - at));
-                    if (name != "calc" && name != "min" && name != "max" && name != "clamp")
-                        return false;
-                    at = end + 1;
-                    return Function(name, result, depth + 1);
-                }
-
-                if (!ParseNumber(text.substr(at, end - at), result.value, result.unit))
-                    return false;
-                at = end;
-                // Absolute lengths are all so many pixels.
-                static const std::unordered_map<std::string, double> kPixels = {
-                    {"px", 1}, {"in", 96}, {"cm", 96 / 2.54}, {"mm", 96 / 25.4}, {"q", 96 / 101.6}, {"pt", 96.0 / 72}, {"pc", 16}};
-                if (const auto found = kPixels.find(result.unit); found != kPixels.end())
-                {
-                    (result.unit == "px" ? pixels : physical) = true;
-                    result.value *= found->second;
-                    result.unit = "px";
-                }
-
-                return true;
-            }
-        };
+        }
 
         // Where the next math function begins, at or after `from`; `inside` is past its '('. A function stands on its own: `image(a/max(a).png)` and
         // what url() holds have none.
@@ -1798,7 +1636,26 @@ namespace weft::css
             enum Mode { Sized, Cover, Contain } mode = Sized;
             bool automatic[2] = {true, true};
             Rml::NumericValue length[2];
+            weft::calc::ExprPtr calc[2];
         };
+
+        bool LengthOrCalc(const std::string& text, Rml::NumericValue& value, weft::calc::ExprPtr& calc)
+        {
+            calc.reset();
+            std::string prepared;
+            if (!Prepare(text, prepared, &calc))
+                return false;
+            if (calc)
+            {
+                if (calc->is_number)
+                {
+                    calc.reset();
+                    return false;
+                }
+                return true;
+            }
+            return Length(prepared, value);
+        }
 
         bool ReadSize(const std::string& text, Size& size)
         {
@@ -1815,7 +1672,7 @@ namespace weft::css
             for (size_t i = 0; i < words.size(); i++)
             {
                 size.automatic[i] = words[i] == "auto";
-                if (!size.automatic[i] && (!Length(words[i], size.length[i]) || size.length[i].number < 0))
+                if (!size.automatic[i] && (!LengthOrCalc(words[i], size.length[i], size.calc[i]) || (!size.calc[i] && size.length[i].number < 0)))
                     return false;
             }
 
@@ -1898,7 +1755,8 @@ namespace weft::css
                 {
                     const std::string lower = Lowered(word);
                     Rml::NumericValue length;
-                    if (afterSlash && sizeWords < 2 && (lower == "auto" || lower == "cover" || lower == "contain" || Length(lower, length)))
+                    weft::calc::ExprPtr calc;
+                    if (afterSlash && sizeWords < 2 && (lower == "auto" || lower == "cover" || lower == "contain" || LengthOrCalc(lower, length, calc)))
                         size += (sizeWords++ == 0 ? "" : " ") + lower;
                     else if (word == "/")
                     {
@@ -2318,7 +2176,8 @@ namespace weft::css
                 {
                     for (int i = 0; i < 2; i++)
                         if (!size.automatic[i])
-                            tile[i] = element->ResolveNumericValue(size.length[i], surface[i]);
+                            tile[i] = size.calc[i] ? std::max(0.f, element->GetStyle()->ResolveCalc(size.calc[i].get(), surface[i]))
+                                                   : std::max(0.f, element->ResolveNumericValue(size.length[i], surface[i]));
                     // One side alone keeps the shape of the image.
                     for (int i = 0; i < 2; i++)
                         if (size.automatic[i] && !size.automatic[1 - i])
@@ -3335,8 +3194,24 @@ namespace weft::css
         return -1;
     }
 
-    bool Prepare(const std::string& value, std::string& prepared)
+    SuppressMathWarnings::SuppressMathWarnings(bool active) : active(active), previous(g_suppress_math_warnings)
     {
+        if (active)
+            g_suppress_math_warnings = true;
+    }
+
+    SuppressMathWarnings::~SuppressMathWarnings()
+    {
+        if (active)
+            g_suppress_math_warnings = previous;
+    }
+
+    bool Prepare(const std::string& value, std::string& prepared, weft::calc::ExprPtr* out_calc, bool* out_had_math)
+    {
+        if (out_calc)
+            out_calc->reset();
+        if (out_had_math)
+            *out_had_math = false;
         prepared = value;
         // A quarter millimetre, which RmlUi does not count in.
         if (value.size() > 1 && Lower(value.back()) == 'q')
@@ -3351,21 +3226,38 @@ namespace weft::css
         size_t inside = 0, from = 0;
         for (size_t at = FindMath(prepared, from, name, inside); at != std::string::npos; at = FindMath(prepared, from, name, inside))
         {
-            Math math{std::string_view(prepared).substr(inside)};
-            Quantity quantity;
-            if (!math.Function(name, quantity, 0) || !std::isfinite(quantity.value))
+            if (out_had_math)
+                *out_had_math = true;
+            double folded_value = 0.0;
+            std::string folded_unit;
+            weft::calc::ExprPtr expr;
+            size_t consumed = 0;
+            const std::string_view rest = std::string_view(prepared).substr(inside);
+            const weft::calc::Status status =
+                weft::calc::ParseFunction(rest, name, consumed, folded_value, folded_unit, out_calc ? &expr : nullptr, prepared);
+            if (status != weft::calc::Status::Ok)
             {
-                if (math.mixed)
-                    Warn("'" + value.substr(0, 200) + "' mixes units, which calc() does not support yet");
+                WarnMath(status, value);
                 return false;
             }
 
-            // Without a px among them physical units stay physical: they grow with the display's scale, as one of them alone does.
-            if (quantity.unit == "px" && math.physical && !math.pixels)
-                quantity = {quantity.value / 96, "in"};
+            if (expr)
+            {
+                const bool whole = Trim(std::string_view(prepared).substr(0, at)).empty() &&
+                    Trim(std::string_view(prepared).substr(inside + consumed)).empty();
+                if (!whole)
+                {
+                    WarnMath(weft::calc::Status::MixedUnits, value);
+                    return false;
+                }
+
+                *out_calc = std::move(expr);
+                return true;
+            }
+
             out.append(prepared, from, at - from);
-            out += Number(quantity.value) + quantity.unit;
-            from = inside + math.at;
+            out += Number(folded_value) + folded_unit;
+            from = inside + consumed;
         }
 
         if (from > 0)
@@ -3673,11 +3565,27 @@ namespace weft::css
     float RootFontSize(Rml::Element* element, float dpRatio, Rml::Vector2f viewport)
     {
         const Property* property = element->GetStyle()->GetLocalPropertyWithResolvedVariables(g_ids.rootFontSize);
-        if (property == nullptr || !Rml::Any(property->unit & Unit::NUMERIC))
+        if (property == nullptr)
             return 0;
-        const Rml::NumericValue value = property->GetNumericValue();
         // The root has nothing above it: relative sizes count from the 16px of CSS.
         constexpr float kInitial = 16;
+        if (property->value.GetType() == Rml::Variant::CALCEXPR)
+        {
+            const Rml::CalcExprPtr& expr = property->value.GetReference<Rml::CalcExprPtr>();
+            if (!expr)
+                return 0;
+            weft::calc::Context ctx;
+            ctx.font_size = kInitial;
+            ctx.document_font_size = kInitial;
+            ctx.dp_ratio = dpRatio;
+            ctx.viewport = viewport;
+            ctx.percent_base = kInitial;
+            ctx.em_uses_percent_base = true;
+            return std::max(0.f, weft::calc::Evaluate(*expr, ctx));
+        }
+        if (!Rml::Any(property->unit & Unit::NUMERIC))
+            return 0;
+        const Rml::NumericValue value = property->GetNumericValue();
         switch (value.unit)
         {
         case Unit::PERCENT: return value.number * 0.01f * kInitial;

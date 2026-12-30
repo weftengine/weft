@@ -157,11 +157,12 @@ public sealed class UiCssTests
     {
         using var rig = new ScriptedRig();
 
-        UiElement document = Load(rig, "#a { width: 70px; width: calc(100% - 10px); height: 12px }", "<div id=a></div>");
+        // width now supports mixed % and length math; border-left-width only accepts lengths and must reject mixed units with one warning.
+        UiElement document = Load(rig, "#a { box-sizing: content-box; width: 70px; border-left: 4px solid red; border-left-width: calc(100% - 10px); height: 12px }", "<div id=a></div>");
 
-        Close(70, Width(document, "a"));
+        Close(74, Width(document, "a"));
         Close(12, Height(document, "a"));
-        Assert.Contains("not support yet", Assert.Single(rig.Problems).Replace("does not support yet", "not support yet", StringComparison.Ordinal));
+        Assert.Contains("mixes units", Assert.Single(rig.Problems));
     }
 
     [Fact]

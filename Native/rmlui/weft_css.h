@@ -13,6 +13,8 @@
 #include <RmlUi/Core/PropertyIdSet.h>
 #include <RmlUi/Core/Types.h>
 
+#include "weft_calc.h"
+
 namespace Rml
 {
     class Element;
@@ -107,8 +109,25 @@ namespace weft::css
     // For a shorthand that RmlUi cannot take apart: 1 it is read, 0 it is not understood, -1 RmlUi reads it.
     int DeclareShorthand(const Rml::PropertySpecification& specification, Rml::PropertyDictionary& dictionary, Rml::ShorthandId id, const std::string& value);
 
-    // Works out calc(), min(), max() and clamp() in a value. False when one of them cannot be.
-    bool Prepare(const std::string& value, std::string& prepared);
+    // Works out calc(), min(), max() and clamp() in a value. Constant expressions fold into `prepared`.
+    // When `out_calc` is non-null, mixed length-percentage or mixed-length-unit expressions are returned there.
+    // When `out_had_math` is non-null, it is set true if the value contained a math function call.
+    // False when an expression is invalid or cannot be represented for this caller.
+    bool Prepare(const std::string& value, std::string& prepared, weft::calc::ExprPtr* out_calc = nullptr, bool* out_had_math = nullptr);
+
+    // Suppresses calc() diagnostic warnings during speculative fallthrough probes (e.g. `flex: calc(50% - 10px)`).
+    class SuppressMathWarnings
+    {
+    public:
+        explicit SuppressMathWarnings(bool active);
+        ~SuppressMathWarnings();
+        SuppressMathWarnings(const SuppressMathWarnings&) = delete;
+        SuppressMathWarnings& operator=(const SuppressMathWarnings&) = delete;
+
+    private:
+        bool active;
+        bool previous;
+    };
 
     // After a value is parsed: holds a number to what layout can count with.
     void Limit(Rml::Property& property);
