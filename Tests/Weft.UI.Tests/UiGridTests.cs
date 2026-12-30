@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Threading;
 using Xunit;
 
 namespace Weft.UI.Tests;
@@ -526,7 +527,7 @@ public sealed class UiGridTests
     {
         using var rig = new ScriptedRig();
 
-        const int depth = 100;
+        const int depth = 60;
         var body = new StringBuilder();
         for (int i = 0; i < depth; i++)
         {
@@ -546,29 +547,49 @@ public sealed class UiGridTests
 
         var leaf = Box(document, "leaf");
         Assert.True(leaf.W > 0f && leaf.H > 0f);
-        Assert.True(sw.Elapsed.TotalSeconds < 1.0, string.Create(CultureInfo.InvariantCulture, $"100 deep nested grids took {sw.Elapsed.TotalSeconds:F2}s"));
+        Assert.True(sw.Elapsed.TotalSeconds < 1.0, string.Create(CultureInfo.InvariantCulture, $"{depth} nested grids took {sw.Elapsed.TotalSeconds:F2}s"));
         Assert.Empty(rig.Problems);
     }
 
     [Fact]
-    public void DeeplyNestedGridsUpToElementLimitDoNotOverflowStack()
+    public void GridsNestedPastTheLimitAreLeftOutAndDoNotOverflowASmallStack()
     {
-        using var rig = new ScriptedRig();
-
-        UiElement document = Load(rig, ".g { display: grid; grid-template-columns: 1fr; grid-template-rows: auto }", "<div id=root class=g></div>");
-        UiElement parent = document.ById("root")!;
-        for (int i = 0; i < 512; i++)
-        {
-            UiElement child = document.CreateElement("div")!;
-            child.SetAttribute("class", "g");
-            if (!parent.Append(child))
+        // 512 KB: less than the main thread of a Windows game has, so that Linux, with its large stacks, sees a regression too.
+        Exception? failure = null;
+        var thread = new Thread(
+            () =>
             {
-                break;
-            }
-            parent = child;
-        }
-        rig.Frame();
+                try
+                {
+                    using var rig = new ScriptedRig();
 
-        Assert.Empty(rig.Problems);
+                    UiElement document = Load(rig, ".g { display: grid; grid-template-columns: 1fr; grid-template-rows: auto }", "<div id=root class=g></div>");
+                    UiElement parent = document.ById("root")!;
+                    for (int i = 0; i < 512; i++)
+                    {
+                        UiElement child = document.CreateElement("div")!;
+                        child.SetAttribute("class", "g");
+                        if (!parent.Append(child))
+                        {
+                            break;
+                        }
+
+                        parent = child;
+                    }
+
+                    rig.Frame();
+
+                    Assert.Contains(rig.Problems, p => p.Contains("64 grids", StringComparison.Ordinal));
+                }
+                catch (Exception e)
+                {
+                    failure = e;
+                }
+            },
+            512 * 1024);
+        thread.Start();
+        thread.Join();
+
+        Assert.Null(failure);
     }
 }

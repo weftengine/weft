@@ -20,6 +20,7 @@
 #include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementScroll.h>
+#include <RmlUi/Core/Log.h>
 #include <RmlUi/Core/NumericValue.h>
 #include <RmlUi/Core/Property.h>
 #include <RmlUi/Core/PropertyDefinition.h>
@@ -77,8 +78,9 @@ namespace weft::grid
         constexpr size_t kMaxTrackDefBytes = 16 * 1024;
         constexpr size_t kMaxAreaStringBytes = 16 * 1024;
         constexpr int kMaxAreaCells = 10000;
-        constexpr int kMaxFormatDepth = 512;
-        constexpr int kMaxMeasureDepth = 512;
+        // Grids inside grids. A level takes several KB of stack, and a Windows thread may have only 1 MB.
+        constexpr int kMaxFormatDepth = 64;
+        constexpr int kMaxMeasureDepth = 64;
         constexpr int kMaxItemsPerGrid = 100000;
         constexpr int kMaxPlacementWork = 400000;
         constexpr int kMaxSpanUpdates = 500000;
@@ -105,6 +107,15 @@ namespace weft::grid
                 {
                     ++g_format_depth;
                     allowed = true;
+                }
+                else
+                {
+                    static bool warned = false;
+                    if (!warned)
+                    {
+                        warned = true;
+                        Rml::Log::Message(Rml::Log::LT_WARNING, "More than %d grids are nested in one another: what is inside the deepest is not laid out.", kMaxFormatDepth);
+                    }
                 }
             }
             ~ScopedFormatDepth()

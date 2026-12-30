@@ -109,7 +109,7 @@ Every document is read this way. What differs from a browser:
 - **Not read:** `<svg>`, `<math>` and `<template>`, and a `<link>` that is not a style sheet.
 - **A slash does not close a tag:** `<div/>` is an open `<div>`, as in a browser. Write `<div></div>`.
 - **In `{{ }}`**, put spaces around `<`, or the parser takes it for the start of a tag.
-- **Limits**, so that a mod cannot use up the machine: 1 MiB a page, 256 elements nested, 512 attributes on a tag. A page over them is not loaded, and the log says why. Text is drawn at 800 px at most, and all large text together (over 64 px) has a memory limit of 256 MB: past it letters are left out, until the memory is released a few seconds later at most. A text effect has an outline of 32 px and a blur of 100 px at most, and is left out where it would take too long to draw.
+- **Limits**, so that a mod cannot use up the machine: 1 MiB a page, 256 elements nested, 64 grids inside one another (what is inside the deepest is not laid out, and the log says so), 512 attributes on a tag. A page over them is not loaded, and the log says why. Text is drawn at 800 px at most, and all large text together (over 64 px) has a memory limit of 256 MB: past it letters are left out, until the memory is released a few seconds later at most. A text effect has an outline of 32 px and a blur of 100 px at most, and is left out where it would take too long to draw.
 
 ## Styles
 
@@ -140,6 +140,7 @@ Pages are compared with a browser, element by element, to within a pixel. What i
 - Text can be a pixel or two wider or narrower, as letters advance by whole pixels.
 - There are no list markers: draw them yourself.
 - `overflow-wrap: normal` does not turn off an earlier `break-word`; `word-break: normal` does.
+- Boxes inside boxes can get slow, where a browser does not: each level of `display: flex` rows inside one another costs three to four times the one before (8 levels take about 16 ms to lay out, 10 about 200 ms). Columns, and rows and columns alternating, go much further; tables, floats, inline blocks and absolute boxes slow down the same way from about 20 levels.
 
 ## Preview in a browser
 
