@@ -10,7 +10,42 @@ public sealed unsafe partial class LuauVm
     private const int PostDepth = 64;
 
     /// <summary><c>document:post(name, value)</c>: native, because the value may be a table of named fields, which the registry cannot describe.</summary>
-    internal static void RegisterPageNatives() => ScriptNatives.Register("UiElement", "post", &PostBody, "function post(self, name: string, value: any): ()");
+    internal static void RegisterPageNatives()
+    {
+        ScriptNatives.Register("UiElement", "post", &PostBody, "function post(self, name: string, value: any): ()");
+        ScriptNatives.Register("UiClassList", "add", &ClassListAddBody, "function add(self, ...: string): ()");
+        ScriptNatives.Register("UiClassList", "remove", &ClassListRemoveBody, "function remove(self, ...: string): ()");
+    }
+
+    private const int MaxClassListArguments = 64;
+
+    private static int ClassListAddBody(State* L) => CallClassListVariadic(L, "add");
+
+    private static int ClassListRemoveBody(State* L) => CallClassListVariadic(L, "remove");
+
+    private static int CallClassListVariadic(State* L, string method)
+    {
+        LuauVm vm = VmOf(L);
+        EngineObject target = vm.GetObject(L, 1);
+        int count = Math.Min(Lua.Gettop(L) - 1, MaxClassListArguments);
+        if (target is not IVariadicCalls calls)
+        {
+            throw new ValueException($"expected class_list:{method}(...)");
+        }
+
+        var arguments = new Value[count];
+        for (int i = 0; i < count; i++)
+        {
+            arguments[i] = vm.ReadValue(L, i + 2, TypeRef.String);
+        }
+
+        using (ScriptCaller.Enter(vm.CallerOf(L)))
+        {
+            calls.CallVariadic(method, arguments);
+        }
+
+        return 0;
+    }
 
     private static int PostBody(State* L)
     {

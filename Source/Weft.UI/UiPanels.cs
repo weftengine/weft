@@ -276,7 +276,7 @@ public sealed unsafe class UiPanels : IScenePanels, IDisposable
         }
 
         panel.Failed = panel.Document == 0;
-        panel.Element = panel.Document == 0 ? null : new UiElement(_ui, panel.Document);
+        panel.Element = panel.Document == 0 ? null : _ui.RegisterElement(new UiElement(_ui, panel.Document));
     }
 
     private void Unload(Panel panel)

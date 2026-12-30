@@ -50,6 +50,49 @@ Every document automatically receives a base stylesheet (`box-sizing: border-box
 *Pause card layered over the active HUD with a translucent scrim.*
 
 - **Element handles:** Elements held in Luau are weak handles (`el.is_alive`). Unattached elements created via `create_element`/`create_text` are destroyed when garbage-collected or via `el:destroy_element()`; `doc:close()` unloads a document and all its elements.
+- **DOM names in Luau:** Members use the engine's `snake_case` naming; the existing names (`by_id`, `create_text`, `listen`, `unlisten`, `rect`, `child_count`, `child`, `parent`) remain available. Dead or destroyed handles (after `destroy_element()`, replacing `inner_html`/`text_content`, or closing a document) return `nil`, empty strings/tables, or `false` and ignore writes. Detached handles (`remove()` / `remove_child()`) stay alive until re-inserted, destroyed, or garbage-collected.
+
+| DOM name | Luau name | Notes |
+|---|---|---|
+| `getElementById` | `get_element_by_id(id)` | Searches this element and its descendants (including `<select>` options); `nil` when absent. |
+| `querySelector` | `query_selector(selector)` | First match below this element (root included on a document); `nil` when absent or selector invalid. Errors over 512 bytes. |
+| `querySelectorAll` | `query_selector_all(selector)` | Array table of matches (root included on a document), skipping control parts; empty table when absent or selector invalid. Errors over 512 bytes. |
+| `createElement` | `create_element(tag)` | Makes a detached element in this element's document. |
+| `createTextNode` | `create_text_node(text)` | Makes a detached text node. |
+| `appendChild` | `append_child(child)` | Moves `child` (detached or already in a tree) to the end and returns it; `nil` for invalid moves (loops, documents, control parts, excessive depth). |
+| `insertBefore` | `insert_before(child, before?)` | Existing method; returns a boolean and requires `child` to be detached first. |
+| `append` | `append(child)` | Existing method; takes one detached `UiElement` and returns a boolean (not variadic). |
+| `removeChild` | `remove_child(child)` | Detaches a direct child and returns it; `nil` when not a direct child. |
+| `remove` | `remove(child?)` | With no argument, detaches this node (handle stays alive). With `child`, removes that child (existing API). Returns a boolean. |
+| `replaceChild` | `replace_child(new_child, old_child)` | Replaces direct child `old_child` with `new_child` and returns `old_child`; `nil` when invalid. |
+| `cloneNode` | `clone_node(deep?)` | Detached copy (attributes, inline styles, form value, and descendants when `deep` is true); `nil` for documents or dead elements. |
+| `textContent` | `text_content` | Concatenated descendant text; setting replaces children with one plain text node (no HTML parsing). |
+| `innerHTML` | `inner_html` | Existing property; setting replaces children by parsing HTML. |
+| `id` | `id` | Existing property. |
+| `className` | `class_name` | Existing property. |
+| `classList` | `class_list` | `add(...)`, `remove(...)`, `toggle(name, force?)`, `contains(name)`. `nil` for a dead element. |
+| `getAttribute` | `get_attribute(name)` | Existing method (ASCII case-insensitive); `nil` when absent. |
+| `setAttribute` | `set_attribute(name, value)` | Existing method (ASCII case-insensitive). |
+| `hasAttribute` | `has_attribute(name)` | Existing method (ASCII case-insensitive). |
+| `removeAttribute` | `remove_attribute(name)` | Existing method (ASCII case-insensitive). |
+| `style` | `style` | `css_text`, `get_property_value(name)`, `set_property(name, value)`, `remove_property(name)` (camelCase or kebab-case). `nil` for a dead element. |
+| `parentElement` | `parent_element` | `nil` for a document, detached element, or text parent. Skips `<select>`'s internal box. |
+| `children` | `children` | Array table of direct element children (skipping text nodes; `<option>`s for `<select>`). |
+| `firstElementChild` | `first_element_child` | First direct element child (skipping text nodes); `nil` when none. |
+| `lastElementChild` | `last_element_child` | Last direct element child (skipping text nodes); `nil` when none. |
+| `nextElementSibling` | `next_element_sibling` | Next sibling element (skipping text nodes); `nil` when none. |
+| `previousElementSibling` | `previous_element_sibling` | Previous sibling element (skipping text nodes); `nil` when none. |
+| `closest` | `closest(selector)` | Nearest matching element going up (self included); `nil` when absent or invalid. Errors over 512 bytes. |
+| `matches` | `matches(selector)` | Whether this element matches the selector. Errors over 512 bytes. |
+| `contains` | `contains(other)` | Whether `other` is this element or inside it (`false` for `nil` or dead elements). |
+| `addEventListener` | `add_event_listener(type, handler, capture?)` | Same as `listen`; returns a numeric listener token. |
+| `removeEventListener` | `remove_event_listener(token)` | Same as `unlisten`; takes the token returned by `add_event_listener` / `listen`. |
+| `dispatchEvent` | `dispatch_event(type, bubbles?, cancelable?)` | Dispatches an event of `type`; returns `false` if canceled (`event:stop_propagation()` when cancelable) or dead. |
+| `focus` / `blur` / `click` | `focus()` / `blur()` / `click()` | Existing methods (`focus()` returns a boolean). |
+| `getBoundingClientRect` | `get_bounding_client_rect()` | Table with `x`, `y`, `left`, `top`, `width`, `height`, `right`, `bottom` (previous frame's border box; all `0` when dead). `rect()` still returns `x, y, width, height`. |
+| `value` | `value` | Live form control value (`input`, `textarea`, `select`), option text without `value` attr, or `value` attribute. |
+| `checked` | `checked` | Boolean backed by the `checked` attribute. |
+| `disabled` | `disabled` | Boolean backed by the `disabled` attribute. |
 - **In a handler:** A handler of an event may remove the element it is on, close its document or replace the form it is in: the elements are gone at once. `ui:update()` does nothing there. An input whose `type` a handler changes has the new one from the next frame.
 - **Parts of a control:** The elements that a control or a scrollbar is made of (the arrow of a select, the bar of a slider) can be styled and be the target of an event, but scripts cannot move, fill or remove them.
 - **Hot reload:** Reloading a script module automatically closes documents and removes listeners created while that module loaded.

@@ -16,11 +16,30 @@ namespace weft
 {
     // ---- What weft_rmlui.cpp gives the scripts ----
 
+    constexpr size_t kMaxDomText = 1024 * 1024;
+    constexpr size_t kMaxDomSelector = 512;
+    constexpr size_t kMaxDomTreeDepth = 256;
+    constexpr size_t kMaxDomNodes = 50000;
+    constexpr int kMaxDomDispatchDepth = 16;
+
     // Whether the element is one a control or a scrollbar is made of, and whether its children may be changed.
     bool IsPartOfControl(const Rml::Element* element);
     bool CanChangeChildren(const Rml::Element* element);
     // Whether the element is the one a context keeps its documents in.
     bool IsContextRoot(const Rml::Element* element);
+
+    // Pure DOM helpers shared by the C API (Luau) and JavaScript.
+    std::string Lower(std::string text);
+    bool IsText(Rml::Element* element);
+    Rml::Element* SelectBox(const Rml::Element* element);
+    Rml::Element* Container(Rml::Element* element);
+    Rml::Element* ParentOf(Rml::Element* element);
+    size_t DepthOf(Rml::Element* element);
+    size_t HeightOf(Rml::Element* element);
+    Rml::Element* FindById(Rml::Element* element, const std::string& id);
+    void AppendText(Rml::Element* element, std::string& into, size_t maxBytes);
+    std::string CssName(const std::string& name);
+    void SetAttributeOf(Rml::Element* element, const std::string& name, const std::string& value);
 
     // Around whatever may run a script: what it removes is freed later (weft_scripts.h).
     void EnterScript();

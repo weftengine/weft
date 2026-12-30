@@ -81,8 +81,14 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     private bool _disposed;
 
     private readonly List<(long Id, ScriptFunction Handler)> _updates = [];
+    private const int MinElementSweepCount = 256;
+
     private readonly List<LoadedDocument> _documents = [];
+    private readonly Dictionary<ulong, WeakReference<UiElement>> _elements = [];
+    private readonly List<ulong> _deadElements = [];
     private readonly Dictionary<ulong, ulong> _tokenRedirects = [];
+    private int _elementSweepThreshold = MinElementSweepCount;
+    private bool _elementsDirty;
     private HashSet<string>? _loadingDependencies;
     private long _nextUpdate;
 
@@ -340,6 +346,11 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         }
 
         Panels?.Update(); // outside: it loads documents, which may not happen while the UI is at work
+
+        if (_elementsDirty)
+        {
+            SweepElements();
+        }
 
         if (++_framesSincePrune >= 120)
         {
@@ -602,9 +613,102 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         }
 
         DocumentsLoaded++;
-        var element = new UiElement(this, document);
+        UiElement element = RegisterElement(new UiElement(this, document));
         ScriptScope.OnReload(() => CloseDocument(element)); // a module that is reloaded loads its documents again
         return element;
+    }
+
+    internal UiElement? WrapElement(ulong handle)
+    {
+        if (handle == 0 || _disposed)
+        {
+            return null;
+        }
+
+        ulong identity = Rml.ElementIdentity(handle);
+        if (identity == 0)
+        {
+            Rml.ElementRelease(handle);
+            return null;
+        }
+
+        if (_elements.TryGetValue(identity, out WeakReference<UiElement>? weak)
+            && weak.TryGetTarget(out UiElement? existing)
+            && !existing.IsDestroyed
+            && Rml.ElementIdentity(existing.Native) == identity)
+        {
+            Rml.ElementRelease(handle);
+            return existing;
+        }
+
+        return RegisterElement(new UiElement(this, handle, identity: identity));
+    }
+
+    internal UiElement RegisterElement(UiElement element)
+    {
+        if (element.Identity != 0)
+        {
+            if (_elements.Count >= _elementSweepThreshold)
+            {
+                SweepElements();
+            }
+
+            _elements[element.Identity] = new WeakReference<UiElement>(element);
+        }
+
+        return element;
+    }
+
+    internal void ReindexElement(UiElement element, ulong oldIdentity)
+    {
+        if (oldIdentity != element.Identity
+            && oldIdentity != 0
+            && _elements.TryGetValue(oldIdentity, out WeakReference<UiElement>? slot)
+            && slot.TryGetTarget(out UiElement? target)
+            && ReferenceEquals(target, element))
+        {
+            _elements.Remove(oldIdentity);
+        }
+
+        _ = RegisterElement(element);
+    }
+
+    internal void UntrackElement(UiElement element)
+    {
+        ulong identity = element.Identity;
+        if (identity != 0
+            && _elements.TryGetValue(identity, out WeakReference<UiElement>? weak)
+            && weak.TryGetTarget(out UiElement? target)
+            && ReferenceEquals(target, element))
+        {
+            _elements.Remove(identity);
+        }
+    }
+
+    private void SweepElements()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _elementsDirty = false;
+        _deadElements.Clear();
+        foreach ((ulong identity, WeakReference<UiElement> weak) in _elements)
+        {
+            if (!weak.TryGetTarget(out UiElement? element) || element.IsDestroyed || Rml.ElementIdentity(element.Native) != identity)
+            {
+                _deadElements.Add(identity);
+            }
+        }
+
+        foreach (ulong identity in _deadElements)
+        {
+            _elements.Remove(identity);
+        }
+
+        _deadElements.Clear();
+        _elementSweepThreshold = Math.Max(MinElementSweepCount, _elements.Count * 2);
     }
 
     internal void ShowModal(ulong document)
@@ -1184,6 +1288,10 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         _disposed = true;
         _hadModal = false;
         _documents.Clear();
+        _elements.Clear();
+        _deadElements.Clear();
+        _elementSweepThreshold = MinElementSweepCount;
+        _elementsDirty = false;
         _listeners.Clear();
         _tokenRedirects.Clear();
         _updates.Clear();

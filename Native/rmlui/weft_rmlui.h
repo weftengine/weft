@@ -571,6 +571,9 @@ WEFT_RMLUI_API void ar_element_release(ArElement element);
 /** Whether the handle names an element that still exists. */
 WEFT_RMLUI_API bool ar_element_is_alive(ArElement element);
 
+/** An identity for the element `element` names (stable while it lives; may be reused after it is destroyed), or 0 for a dead handle. */
+WEFT_RMLUI_API uint64_t ar_element_identity(ArElement element);
+
 /** Puts `child` (a handle that owns its element) last in `parent`, which owns it from now on. False if `child` is not owned, if it is `parent` or contains it, or if either is dead. */
 WEFT_RMLUI_API bool ar_element_append_child(ArElement parent, ArElement child);
 
@@ -580,16 +583,38 @@ WEFT_RMLUI_API bool ar_element_insert_before(ArElement parent, ArElement child, 
 /** Takes `child` out of `parent`: its handle owns it again, to put somewhere else or destroy. False if it is not a child of `parent`. */
 WEFT_RMLUI_API bool ar_element_remove_child(ArElement parent, ArElement child);
 
+/** Puts `child` (detached or already in a tree) into `parent` before `before` (0 for last), rejecting documents, control parts, loops and excessive nesting. */
+WEFT_RMLUI_API bool ar_element_move_child(ArElement parent, ArElement child, ArElement before);
+
+/** Replaces direct child `oldChild` of `parent` with `newChild`. */
+WEFT_RMLUI_API bool ar_element_replace_child(ArElement parent, ArElement newChild, ArElement oldChild);
+
+/** Clones an element or text node (deeply when `deep` is true), returning a detached handle or 0. Documents cannot be cloned. */
+WEFT_RMLUI_API ArElement ar_element_clone(ArElement element, bool deep);
+
 /** Destroys the element: out of its tree if it is in one, with all its children. Its handle (and every other for it) is dead afterwards. */
 WEFT_RMLUI_API void ar_element_destroy(ArElement element);
 
 /** The element it is in, or 0 for a document and for an element in no tree. No function gives a handle to the root that a context keeps its documents in. */
 WEFT_RMLUI_API ArElement ar_element_parent(ArElement element);
+/** A DOM element relative: 0 parentElement, 1 firstElementChild, 2 lastElementChild, 3 nextElementSibling, 4 previousElementSibling. */
+WEFT_RMLUI_API ArElement ar_element_relative(ArElement element, int32_t which);
 WEFT_RMLUI_API int32_t ar_element_child_count(ArElement element);
 WEFT_RMLUI_API ArElement ar_element_child(ArElement element, int32_t index);
+/** Direct element children (skipping text nodes). Writes up to `capacity` handles when `handles` is non-null; returns total count or -1. */
+WEFT_RMLUI_API int32_t ar_element_children(ArElement element, ArElement* handles, int32_t capacity);
 
 /** The first element below `root` with that id, or 0. */
 WEFT_RMLUI_API ArElement ar_element_by_id(ArElement root, const char* id);
+
+/** The first element matching `selector` in or below `element` (root checked only for a document), or 0. */
+WEFT_RMLUI_API ArElement ar_element_query_selector(ArElement element, const char* selector);
+
+/** All elements matching `selector` below `element` (root checked only for a document), skipping control parts. Writes up to `capacity` handles when `handles` is non-null; returns total count or -1. */
+WEFT_RMLUI_API int32_t ar_element_query_selector_all(ArElement element, const char* selector, ArElement* handles, int32_t capacity);
+
+/** Whether `element` matches the CSS selector. */
+WEFT_RMLUI_API bool ar_element_matches(ArElement element, const char* selector);
 
 /** The nearest element above (and including) this one that matches the selector, or 0. */
 WEFT_RMLUI_API ArElement ar_element_closest(ArElement element, const char* selector);
@@ -603,17 +628,26 @@ WEFT_RMLUI_API int32_t ar_element_get_id(ArElement element, char* buffer, int32_
 WEFT_RMLUI_API bool ar_element_set_id(ArElement element, const char* id);
 WEFT_RMLUI_API int32_t ar_element_get_class_names(ArElement element, char* buffer, int32_t capacity);
 WEFT_RMLUI_API bool ar_element_set_class_names(ArElement element, const char* classNames);
+WEFT_RMLUI_API bool ar_element_has_class(ArElement element, const char* name);
+WEFT_RMLUI_API bool ar_element_set_class(ArElement element, const char* name, bool on);
 WEFT_RMLUI_API int32_t ar_element_get_attribute(ArElement element, const char* name, char* buffer, int32_t capacity);
 WEFT_RMLUI_API bool ar_element_set_attribute(ArElement element, const char* name, const char* value);
 WEFT_RMLUI_API bool ar_element_remove_attribute(ArElement element, const char* name);
 WEFT_RMLUI_API bool ar_element_has_attribute(ArElement element, const char* name);
+WEFT_RMLUI_API int32_t ar_element_get_value(ArElement element, char* buffer, int32_t capacity);
+WEFT_RMLUI_API bool ar_element_set_value(ArElement element, const char* value);
 
 /** Sets an inline style property (as CSS: "width", "100px"); false if the name or value is not valid. */
 WEFT_RMLUI_API bool ar_element_set_property(ArElement element, const char* name, const char* value);
+WEFT_RMLUI_API int32_t ar_element_get_property(ArElement element, const char* name, char* buffer, int32_t capacity);
 WEFT_RMLUI_API bool ar_element_remove_property(ArElement element, const char* name);
+WEFT_RMLUI_API int32_t ar_element_get_css_text(ArElement element, char* buffer, int32_t capacity);
+WEFT_RMLUI_API bool ar_element_set_css_text(ArElement element, const char* css);
 
 WEFT_RMLUI_API int32_t ar_element_get_inner_html(ArElement element, char* buffer, int32_t capacity);
 WEFT_RMLUI_API bool ar_element_set_inner_html(ArElement element, const char* html);
+WEFT_RMLUI_API int32_t ar_element_get_text_content(ArElement element, char* buffer, int32_t capacity);
+WEFT_RMLUI_API bool ar_element_set_text_content(ArElement element, const char* text);
 
 /** The text of a text node (the result of ar_document_create_text); false (or -1) for any other element. */
 WEFT_RMLUI_API bool ar_text_set(ArElement text, const char* value);
@@ -626,6 +660,9 @@ WEFT_RMLUI_API bool ar_element_focus(ArElement element);
 WEFT_RMLUI_API void ar_element_blur(ArElement element);
 WEFT_RMLUI_API void ar_element_click(ArElement element);
 WEFT_RMLUI_API void ar_element_scroll_into_view(ArElement element, bool alignWithTop);
+
+/** Dispatches an event of `type` on `element`. Returns true if not canceled, false if canceled or invalid. */
+WEFT_RMLUI_API bool ar_element_dispatch_event(ArElement element, const char* type, bool bubbles, bool cancelable);
 
 /** The element's border box in the context, in pixels, as the last ar_context_update laid it out. */
 WEFT_RMLUI_API bool ar_element_get_rect(ArElement element, ArRect* rect);

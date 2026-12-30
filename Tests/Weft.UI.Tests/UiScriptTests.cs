@@ -81,6 +81,289 @@ internal sealed class ScriptedRig : IDisposable
 public sealed class UiScriptTests
 {
     [Fact]
+    public void DomNamesWorkForQueriesTreeEditsStylingEventsAndForms()
+    {
+        using var rig = new ScriptedRig();
+        IReadOnlyList<Value> result = rig.Run("""
+            local doc = ui:load_document_text([[<!DOCTYPE html><body>
+              <div id="wrap" class="outer"><span id="first" class="item" data-k="v">hi</span>mid<span id="second" class="item">yo</span></div>
+              <div id="other"></div>
+              <input id="field" type="text" value="abc" style="width: 80px; height: 20px"/>
+              <input id="box" type="checkbox"/>
+              <button id="btn" style="width: 40px; height: 20px">ok</button>
+              <select id="sel"><option value="1">One</option><option id="opt2">Two</option></select>
+            </body>]])
+            doc:show()
+            ui:update(0.016)
+
+            local wrap = doc:get_element_by_id("wrap")
+            local first = doc:query_selector("#wrap .item")
+            local items = doc:query_selector_all(".item")
+            local rootMatch = doc:query_selector("body") == doc
+            local badOne = doc:query_selector("[[[") == nil
+            local badAll = #doc:query_selector_all("[[[") == 0
+            local badMatch = not wrap:matches("[[[")
+            local badClosest = wrap:closest("[[[") == nil
+
+            local okLong = pcall(function() doc:query_selector(string.rep("a", 513)) end)
+            local okLongAll = pcall(function() doc:query_selector_all(string.rep("a", 513)) end)
+            local okLongMatch = pcall(function() wrap:matches(string.rep("a", 513)) end)
+            local okLongClosest = pcall(function() wrap:closest(string.rep("a", 513)) end)
+
+            -- Matches, closest, contains, relatives (skipping text nodes)
+            local matched = first:matches(".item") and not first:matches(".outer")
+            local closestOk = first:closest(".outer") == wrap
+            local containsOk = wrap:contains(first) and not wrap:contains(doc) and not wrap:contains(nil)
+            local relOk = first.parent_element == wrap
+                and wrap.parent_element == doc
+                and doc.parent_element == nil
+                and #wrap.children == 2
+                and wrap.first_element_child == first
+                and wrap.last_element_child.id == "second"
+                and first.next_element_sibling.id == "second"
+                and wrap.last_element_child.previous_element_sibling == first
+                and first.previous_element_sibling == nil
+                and wrap.last_element_child.next_element_sibling == nil
+
+            -- Select option parent/children unwrap selectbox
+            local sel = doc:get_element_by_id("sel")
+            local opt2 = doc:get_element_by_id("opt2")
+            local selectOk = opt2.parent_element == sel and #sel.children == 2 and opt2.value == "Two"
+
+            -- Attributes
+            first:set_attribute("DATA-X", "42")
+            local attrOk = first:has_attribute("data-x") and first:get_attribute("data-x") == "42"
+            first:remove_attribute("DATA-X")
+            attrOk = attrOk and not first:has_attribute("data-x") and first:get_attribute("data-x") == nil
+
+            -- classList (multi-arg add/remove, toggle with/without force, contains)
+            local cl = wrap.class_list
+            cl:add("alpha", "beta")
+            local clOk = cl:contains("alpha") and cl:contains("beta")
+            local t1 = cl:toggle("gamma")
+            local t2 = cl:toggle("gamma", true)
+            local t3 = cl:toggle("gamma", false)
+            cl:remove("alpha", "beta")
+            clOk = clOk and t1 and t2 and (not t3) and not cl:contains("alpha") and not cl:contains("beta") and not cl:contains("gamma")
+
+            -- style
+            local st = wrap.style
+            local setStyle = st:set_property("backgroundColor", "red")
+            local gotStyle = st:get_property_value("background-color") ~= ""
+            local cssText = st.css_text
+            st:remove_property("background-color")
+            local clearedStyle = st:get_property_value("background-color") == ""
+            st.css_text = "margin-left: 4px;"
+            local styleOk = setStyle and gotStyle and cssText ~= "" and clearedStyle and st:get_property_value("margin-left") == "4px"
+
+            -- Tree editing: create, append, append_child move, insert_before, remove(child), remove(), replace_child, loops, clone_node
+            local made = doc:create_element("b")
+            local txt = doc:create_text_node("new")
+            made:append(txt)
+            local added = wrap:append_child(made)
+            local loopSelf = wrap:append_child(wrap) == nil
+            local loopAnc = made:append_child(wrap) == nil
+            local other = doc:get_element_by_id("other")
+            local moved = other:append_child(made) == made and made.parent_element == other and not wrap:contains(made)
+
+            local rep = doc:create_element("em")
+            local badGrandchild = doc:replace_child(rep, first) == nil
+            local repOk = other:replace_child(rep, made) == made and made.parent_element == nil and rep.parent_element == other
+            local inserted = other:insert_before(made, rep)
+            local rmOk = other:remove(rep) and rep.parent_element == nil
+            local rmChildOk = other:remove_child(made) == made and made.parent_element == nil
+            other:append_child(rep)
+            local rmSelfOk = rep:remove() and rep.parent_element == nil
+
+            local shallow = wrap:clone_node(false)
+            local deep = wrap:clone_node(true)
+            local noDocClone = doc:clone_node(true) == nil
+            local cloneOk = shallow ~= nil and #shallow.children == 0 and shallow.id == "wrap"
+                and deep ~= nil and #deep.children == 2 and deep.first_element_child.text_content == "hi"
+                and noDocClone
+
+            -- text_content (plain text, no HTML parsing)
+            other.text_content = "<b>plain</b>"
+            local textOk = other.text_content == "<b>plain</b>" and #other.children == 0 and wrap.text_content == "himidyo"
+
+            -- Form state
+            local field = doc:get_element_by_id("field")
+            local box = doc:get_element_by_id("box")
+            local btn = doc:get_element_by_id("btn")
+            local beforeVal = field.value
+            field.value = "xyz"
+            box.checked = true
+            btn.disabled = true
+            local formOk = beforeVal == "abc" and field.value == "xyz" and box.checked and btn.disabled
+            box.checked = false
+            btn.disabled = false
+            formOk = formOk and not box.checked and not btn.disabled
+
+            -- Events: add_event_listener, remove_event_listener, dispatch_event, focus, blur, click, get_bounding_client_rect
+            local seen = 0
+            local tok = wrap:add_event_listener("ping", function(ev)
+                seen += 1
+                ev:stop_propagation()
+            end)
+            local canceled = wrap:dispatch_event("ping", true, true)
+            local notCanceled = wrap:dispatch_event("ping", true, false)
+            wrap:remove_event_listener(tok)
+            wrap:dispatch_event("ping", true, true)
+            local evOk = (not canceled) and notCanceled and seen == 2
+
+            local clicks = 0
+            btn:add_event_listener("click", function() clicks += 1 end)
+            btn:click()
+            local focused = field:focus()
+            field:blur()
+            local rect = field:get_bounding_client_rect()
+            local rectOk = rect.width == 80 and rect.height == 20 and rect.right == rect.left + rect.width and rect.bottom == rect.top + rect.height and rect.x == rect.left and rect.y == rect.top
+
+            return first ~= nil, #items == 2, rootMatch,
+                badOne and badAll and badMatch and badClosest,
+                (not okLong) and (not okLongAll) and (not okLongMatch) and (not okLongClosest),
+                matched, closestOk, containsOk, relOk, selectOk,
+                attrOk, clOk, styleOk,
+                added == made and loopSelf and loopAnc and moved,
+                badGrandchild and repOk and inserted and rmOk and rmChildOk and rmSelfOk,
+                cloneOk, textOk, formOk, evOk, clicks == 1 and focused and rectOk
+            """);
+        Assert.All(result, static value => Assert.True(value.ToBool()));
+        Assert.Equal(20, result.Count);
+    }
+
+    [Fact]
+    public void DomNamesHandleDestroyedAndClosedElementsSafely()
+    {
+        using var rig = new ScriptedRig();
+        IReadOnlyList<Value> result = rig.Run("""
+            local doc = ui:load_document_text("<!DOCTYPE html><body><div id='parent' class='on' style='width: 50px'><span id='child'>hi</span></div><div id='dead'>gone</div><div id='detach'>keep</div></body>")
+            local parent = doc:get_element_by_id("parent")
+            local child = doc:get_element_by_id("child")
+            local dead = doc:get_element_by_id("dead")
+            local detach = doc:get_element_by_id("detach")
+            local cl = parent.class_list
+            local st = parent.style
+
+            -- Detach keeps the element alive even after closing the document
+            local detached = doc:remove_child(detach)
+            local detachAliveBefore = detach.is_alive
+
+            -- destroy_element kills immediately
+            dead:destroy_element()
+            local deadChecks = (not dead.is_alive)
+                and dead:query_selector("*") == nil
+                and #dead:query_selector_all("*") == 0
+                and dead:closest("div") == nil
+                and not dead:matches("div")
+                and not dead:contains(child)
+                and dead.text_content == ""
+                and dead.value == ""
+                and not dead.checked
+                and not dead.disabled
+                and dead.class_list == nil
+                and dead.style == nil
+                and #dead.children == 0
+                and dead.parent_element == nil
+                and dead.first_element_child == nil
+                and dead.last_element_child == nil
+                and dead.next_element_sibling == nil
+                and dead.previous_element_sibling == nil
+                and dead:clone_node(true) == nil
+                and not dead:dispatch_event("click", true, true)
+                and dead:get_bounding_client_rect().width == 0
+
+            -- Replacing text_content destroys old children
+            local oldChild = child
+            doc:close()
+            ui:update(0.016)
+
+            local closedChecks = (not doc.is_alive)
+                and (not parent.is_alive)
+                and (not oldChild.is_alive)
+                and doc:get_element_by_id("parent") == nil
+                and doc:query_selector("#parent") == nil
+                and #doc:query_selector_all("div") == 0
+                and doc:create_element("div") == nil
+                and doc:create_text_node("x") == nil
+                and parent.class_list == nil
+                and parent.style == nil
+                and not cl:contains("on")
+                and not cl:toggle("on")
+                and st.css_text == ""
+                and st:get_property_value("width") == ""
+                and not st:set_property("width", "10px")
+
+            cl:add("x")
+            cl:remove("x")
+            st:remove_property("width")
+            st.css_text = "height: 1px"
+
+            return detached == detach, detachAliveBefore, detach.is_alive, deadChecks, closedChecks
+            """);
+        Assert.Equal([true, true, true, true, true], result.Select(static value => value.ToBool()).ToArray());
+    }
+
+    [Fact]
+    public void QuerySelectorAllOverFiveThousandElementsReusesWrappersQuicklyAndDoesNotMatchReusedAddresses()
+    {
+        using var rig = new ScriptedRig();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        IReadOnlyList<Value> result = rig.Run("""
+            local html = "<!DOCTYPE html><body>" .. string.rep('<p class="n"></p>', 5000) .. "</body>"
+            local doc = ui:load_document_text(html)
+            local first = doc:query_selector_all(".n")
+            local second = doc:query_selector_all(".n")
+            local sameCount = #first == 5000 and #second == 5000
+            local allSame = sameCount
+            if sameCount then
+                for i = 1, #first do
+                    if first[i] ~= second[i] then
+                        allSame = false
+                        break
+                    end
+                end
+            end
+
+            -- Removing an element and creating another must not equate the new wrapper with the dead handle even if memory is reused
+            local notReused = true
+            local gone = {}
+            for i = 1, 20 do
+                local old = doc:create_element("div")
+                doc:append_child(old)
+                table.insert(gone, old)
+                doc:remove_child(old)
+                old:destroy_element()
+                local fresh = doc:create_element("div")
+                fresh:set_attribute("id", "fresh" .. i)
+                doc:append_child(fresh)
+                local looked = doc:get_element_by_id("fresh" .. i)
+                if looked ~= fresh then
+                    notReused = false
+                end
+                for _, dead in ipairs(gone) do
+                    if fresh == dead or looked == dead or dead.is_alive then
+                        notReused = false
+                    end
+                end
+            end
+
+            -- Sibling walk across 5,020 elements stays linear
+            local walked = 0
+            local cur = doc.first_element_child
+            while cur ~= nil do
+                walked += 1
+                cur = cur.next_element_sibling
+            end
+
+            return sameCount, allSame, notReused, walked == 5020
+            """);
+        watch.Stop();
+        Assert.Equal([true, true, true, true], result.Select(static value => value.ToBool()).ToArray());
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"took {watch.Elapsed.TotalMilliseconds:F0} ms");
+    }
+
+    [Fact]
     public void AModelIsClosedByAHandlerOfItsOwnEvent()
     {
         using var rig = new ScriptedRig();

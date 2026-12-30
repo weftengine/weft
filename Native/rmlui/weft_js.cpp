@@ -524,49 +524,18 @@ namespace
             page.rejections.emplace_back(JS_DupValue(context, promise), JS_DupValue(context, reason));
     }
 
-    // ---- The elements as a script sees them ----
+    // ---- The elements as a script sees them (shared with weft_rmlui.cpp) ----
 
-    Rml::Element* SelectBox(const Rml::Element* element)
-    {
-        if (rmlui_dynamic_cast<const Rml::ElementFormControlSelect*>(element) != nullptr)
-            for (int i = element->GetNumChildren(); i < element->GetNumChildren(true); i++)
-                if (element->GetChild(i)->GetTagName() == "selectbox")
-                    return element->GetChild(i);
-        return nullptr;
-    }
-
-    // Where the children of an element are: the options of a select are in its box.
-    Rml::Element* Container(Rml::Element* element)
-    {
-        Rml::Element* box = SelectBox(element);
-        return box != nullptr ? box : element;
-    }
-
-    Rml::Element* ParentOf(Rml::Element* element)
-    {
-        Rml::Element* parent = element->GetParentNode();
-        if (parent == nullptr || IsContextRoot(parent))
-            return nullptr;
-        if (parent->GetTagName() == "selectbox" && parent->GetParentNode() != nullptr && SelectBox(parent->GetParentNode()) == parent)
-            return parent->GetParentNode();
-        return parent;
-    }
-
-    size_t DepthOf(Rml::Element* element)
-    {
-        size_t depth = 0;
-        for (Rml::Element* e = element; e != nullptr; e = e->GetParentNode())
-            depth++;
-        return depth;
-    }
-
-    size_t HeightOf(Rml::Element* element)
-    {
-        size_t height = 0;
-        for (int i = 0; i < element->GetNumChildren(true); i++)
-            height = std::max(height, HeightOf(element->GetChild(i)));
-        return height + 1;
-    }
+    using weft::Container;
+    using weft::CssName;
+    using weft::DepthOf;
+    using weft::FindById;
+    using weft::HeightOf;
+    using weft::IsText;
+    using weft::Lower;
+    using weft::ParentOf;
+    using weft::SelectBox;
+    using weft::SetAttributeOf;
 
     size_t ByteUnits(size_t bytes) { return (bytes + 1023) / 1024; }
 
@@ -971,8 +940,6 @@ namespace
 #define ARGUMENT(i) (argc > (i) ? argv[i] : JS_UNDEFINED)
 
     using Function = JSValue (*)(JSContext*, JSValueConst, int, JSValueConst*);
-
-    bool IsText(Rml::Element* element) { return rmlui_dynamic_cast<Rml::ElementText*>(element) != nullptr; }
 
     bool InDocument(Page& page, Rml::Element* element)
     {
@@ -1691,8 +1658,6 @@ namespace
         return result;
     }
 
-    void SetAttributeOf(Rml::Element* element, const std::string& name, const std::string& value);
-
     bool IsContextAlive(const Rml::Context* context)
     {
         if (context == nullptr)
@@ -1701,17 +1666,6 @@ namespace
             if (Rml::GetContext(i) == context)
                 return true;
         return false;
-    }
-
-    Rml::Element* FindById(Rml::Element* element, const std::string& id)
-    {
-        if (element->GetId() == id)
-            return element;
-        Rml::Element* container = Container(element);
-        for (int i = 0; i < container->GetNumChildren(); i++)
-            if (Rml::Element* found = FindById(container->GetChild(i), id))
-                return found;
-        return nullptr;
     }
 
     // Clones a node (element, text, comment, or DocumentFragment) without listeners or JS expando properties,
@@ -1907,27 +1861,13 @@ namespace
 
     enum NodeProperty { kNodeType, kNodeName, kNodeValue, kData, kTextContent, kIsConnected, kOwnerDocument };
 
-    void AppendText(Rml::Element* element, std::string& into)
-    {
-        if (auto* text = rmlui_dynamic_cast<Rml::ElementText*>(element))
-            into += text->GetText();
-        for (int i = 0; i < element->GetNumChildren() && into.size() <= kMaxText; i++)
-            AppendText(element->GetChild(i), into);
-    }
+    void AppendText(Rml::Element* element, std::string& into) { weft::AppendText(element, into, kMaxText); }
 
     std::string Upper(std::string text)
     {
         for (char& c : text)
             if (c >= 'a' && c <= 'z')
                 c = (char)(c - 'a' + 'A');
-        return text;
-    }
-
-    std::string Lower(std::string text)
-    {
-        for (char& c : text)
-            if (c >= 'A' && c <= 'Z')
-                c = (char)(c - 'A' + 'a');
         return text;
     }
 
@@ -2219,17 +2159,6 @@ namespace
             return array;
         }
         }
-    }
-
-    // As the C API does (ar_element_set_attribute): what RmlUi makes later from these is by this script too.
-    void SetAttributeOf(Rml::Element* element, const std::string& name, const std::string& value)
-    {
-        bool made = name.compare(0, 5, "data-") == 0 || name.compare(0, 6, "rmlui-") == 0 || name.compare(0, 2, "on") == 0;
-        if (made)
-            element->writers.TouchCode();
-        if (made || name == "src" || name == "sprite" || name == "style")
-            element->writers.TouchFiles();
-        element->SetAttribute(name, Rml::String(value));
     }
 
     // Suppresses JS input/change events on specific elements during a programmatic setter while letting RmlUi's event reach data bindings and Luau.
@@ -2575,26 +2504,6 @@ namespace
     {
         auto* held = static_cast<Held*>(JS_GetOpaque(value, id));
         return held != nullptr ? held->node : JS_UNDEFINED;
-    }
-
-    // backgroundColor -> background-color
-    std::string CssName(const std::string& name)
-    {
-        if (name.compare(0, 2, "--") == 0)
-            return name;
-        std::string css;
-        for (char c : name)
-        {
-            if (c >= 'A' && c <= 'Z')
-            {
-                css += '-';
-                css += (char)(c - 'A' + 'a');
-            }
-            else
-                css += c;
-        }
-
-        return css == "css-float" ? "float" : css;
     }
 
     void SetStyle(NodeData* node, Rml::Element* element, const std::string& name, const std::string& value)

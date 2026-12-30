@@ -26,11 +26,11 @@ public sealed unsafe partial class UiEvent : EngineObject
 
     /// <summary>The element the event is about (the one that was hit, or that has the focus).</summary>
     [Property]
-    public UiElement? Target => _native == null || Rml.EventTarget(_native) is var handle && handle == 0 ? null : new UiElement(_system, handle);
+    public UiElement? Target => _native == null ? null : _system.WrapElement(Rml.EventTarget(_native));
 
     /// <summary>The element whose listener is running.</summary>
     [Property]
-    public UiElement? Current => _native == null || Rml.EventCurrent(_native) is var handle && handle == 0 ? null : new UiElement(_system, handle);
+    public UiElement? Current => _native == null ? null : _system.WrapElement(Rml.EventCurrent(_native));
 
     /// <summary>1 going down (capture), 2 at the target, 4 going up.</summary>
     [Property]

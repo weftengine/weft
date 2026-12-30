@@ -69,7 +69,10 @@ public sealed unsafe partial class UiSystem
             environment = environments.Create();
         }
 
-        environment.SetGlobal("document", Value.Object(new UiElement(this, Rml.ElementDocument(documentHandle))));
+        if (WrapElement(Rml.ElementDocument(documentHandle)) is { } docElement)
+        {
+            environment.SetGlobal("document", Value.Object(docElement));
+        }
         if (PanelEntityOf(documentHandle) is { IsNull: false } panelEntity)
         {
             environment.SetGlobal("entity", Value.Entity(panelEntity));
@@ -240,6 +243,7 @@ public sealed unsafe partial class UiSystem
 
     private void CloseDocumentScripts(ulong documentId)
     {
+        _elementsDirty = true;
         if (_documentScripts.Remove(documentId, out ScriptEnvironment? environment))
         {
             environment.Dispose();

@@ -115,6 +115,10 @@ public sealed unsafe partial class UiSystem
         }
 
         Rml.ContextDestroy(context);
+        if (_elementsDirty)
+        {
+            SweepElements();
+        }
     }
 
     /// <summary>

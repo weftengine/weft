@@ -170,8 +170,16 @@ public static unsafe partial class Rml
     [DllImport(LibraryName, EntryPoint = "ar_element_child_count", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int ElementChildCount(ulong element);
 
+    /// <summary>Direct element children (skipping text nodes). Writes up to `capacity` handles when `handles` is non-null; returns total count or -1.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_element_children", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int ElementChildren(ulong element, ulong* handles, int capacity);
+
     [DllImport(LibraryName, EntryPoint = "ar_element_click", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void ElementClick(ulong element);
+
+    /// <summary>Clones an element or text node (deeply when `deep` is true), returning a detached handle or 0. Documents cannot be cloned.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_element_clone", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern ulong ElementClone(ulong element, CBool deep);
 
     /// <summary>The nearest element above (and including) this one that matches the selector, or 0.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_element_closest", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -184,6 +192,10 @@ public static unsafe partial class Rml
     /// <summary>Destroys the element: out of its tree if it is in one, with all its children. Its handle (and every other for it) is dead afterwards.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_element_destroy", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void ElementDestroy(ulong element);
+
+    /// <summary>Dispatches an event of `type` on `element`. Returns true if not canceled, false if canceled or invalid.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_element_dispatch_event", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ElementDispatchEvent(ulong element, byte* type, CBool bubbles, CBool cancelable);
 
     /// <summary>The document an element belongs to (a document is its own), or 0.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_element_document", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -198,18 +210,37 @@ public static unsafe partial class Rml
     [DllImport(LibraryName, EntryPoint = "ar_element_get_class_names", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int ElementGetClassNames(ulong element, byte* buffer, int capacity);
 
+    [DllImport(LibraryName, EntryPoint = "ar_element_get_css_text", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int ElementGetCssText(ulong element, byte* buffer, int capacity);
+
     [DllImport(LibraryName, EntryPoint = "ar_element_get_id", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int ElementGetId(ulong element, byte* buffer, int capacity);
 
     [DllImport(LibraryName, EntryPoint = "ar_element_get_inner_html", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int ElementGetInnerHtml(ulong element, byte* buffer, int capacity);
 
+    [DllImport(LibraryName, EntryPoint = "ar_element_get_property", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int ElementGetProperty(ulong element, byte* name, byte* buffer, int capacity);
+
     /// <summary>The element's border box in the context, in pixels, as the last ar_context_update laid it out.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_element_get_rect", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool ElementGetRect(ulong element, ArRect* rect);
 
+    [DllImport(LibraryName, EntryPoint = "ar_element_get_text_content", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int ElementGetTextContent(ulong element, byte* buffer, int capacity);
+
+    [DllImport(LibraryName, EntryPoint = "ar_element_get_value", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int ElementGetValue(ulong element, byte* buffer, int capacity);
+
     [DllImport(LibraryName, EntryPoint = "ar_element_has_attribute", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool ElementHasAttribute(ulong element, byte* name);
+
+    [DllImport(LibraryName, EntryPoint = "ar_element_has_class", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ElementHasClass(ulong element, byte* name);
+
+    /// <summary>An identity for the element `element` names (stable while it lives; may be reused after it is destroyed), or 0 for a dead handle.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_element_identity", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern ulong ElementIdentity(ulong element);
 
     /// <summary>The same, before `before` (a child of `parent`; 0 for last).</summary>
     [DllImport(LibraryName, EntryPoint = "ar_element_insert_before", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -226,9 +257,29 @@ public static unsafe partial class Rml
     [DllImport(LibraryName, EntryPoint = "ar_element_is_visible", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool ElementIsVisible(ulong element);
 
+    /// <summary>Whether `element` matches the CSS selector.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_element_matches", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ElementMatches(ulong element, byte* selector);
+
+    /// <summary>Puts `child` (detached or already in a tree) into `parent` before `before` (0 for last), rejecting documents, control parts, loops and excessive nesting.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_element_move_child", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ElementMoveChild(ulong parent, ulong child, ulong before);
+
     /// <summary>The element it is in, or 0 for a document and for an element in no tree. No function gives a handle to the root that a context keeps its documents in.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_element_parent", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern ulong ElementParent(ulong element);
+
+    /// <summary>The first element matching `selector` in or below `element` (root checked only for a document), or 0.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_element_query_selector", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern ulong ElementQuerySelector(ulong element, byte* selector);
+
+    /// <summary>All elements matching `selector` below `element` (root checked only for a document), skipping control parts. Writes up to `capacity` handles when `handles` is non-null; returns total count or -1.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_element_query_selector_all", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int ElementQuerySelectorAll(ulong element, byte* selector, ulong* handles, int capacity);
+
+    /// <summary>A DOM element relative: 0 parentElement, 1 firstElementChild, 2 lastElementChild, 3 nextElementSibling, 4 previousElementSibling.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_element_relative", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern ulong ElementRelative(ulong element, int which);
 
     /// <summary>Releases a handle (the element lives on if a tree holds it; an element no tree ever held is destroyed).</summary>
     [DllImport(LibraryName, EntryPoint = "ar_element_release", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -247,14 +298,24 @@ public static unsafe partial class Rml
     [DllImport(LibraryName, EntryPoint = "ar_element_remove_property", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool ElementRemoveProperty(ulong element, byte* name);
 
+    /// <summary>Replaces direct child `oldChild` of `parent` with `newChild`.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_element_replace_child", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ElementReplaceChild(ulong parent, ulong newChild, ulong oldChild);
+
     [DllImport(LibraryName, EntryPoint = "ar_element_scroll_into_view", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void ElementScrollIntoView(ulong element, CBool alignWithTop);
 
     [DllImport(LibraryName, EntryPoint = "ar_element_set_attribute", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool ElementSetAttribute(ulong element, byte* name, byte* value);
 
+    [DllImport(LibraryName, EntryPoint = "ar_element_set_class", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ElementSetClass(ulong element, byte* name, CBool on);
+
     [DllImport(LibraryName, EntryPoint = "ar_element_set_class_names", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool ElementSetClassNames(ulong element, byte* classNames);
+
+    [DllImport(LibraryName, EntryPoint = "ar_element_set_css_text", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ElementSetCssText(ulong element, byte* css);
 
     [DllImport(LibraryName, EntryPoint = "ar_element_set_id", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool ElementSetId(ulong element, byte* id);
@@ -268,6 +329,12 @@ public static unsafe partial class Rml
 
     [DllImport(LibraryName, EntryPoint = "ar_element_set_pseudo_class", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool ElementSetPseudoClass(ulong element, byte* name, CBool on);
+
+    [DllImport(LibraryName, EntryPoint = "ar_element_set_text_content", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ElementSetTextContent(ulong element, byte* text);
+
+    [DllImport(LibraryName, EntryPoint = "ar_element_set_value", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ElementSetValue(ulong element, byte* value);
 
     [DllImport(LibraryName, EntryPoint = "ar_element_tag", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int ElementTag(ulong element, byte* buffer, int capacity);
