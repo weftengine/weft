@@ -218,6 +218,16 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
 - Built: `./build.sh native` (`Native/rmlui/CMakeLists.txt`), into the `rmlui` library (`LEXBOR_STATIC`: its own API is not exported).
 - Updating: replace those folders from the new tag, `./build.sh native`, and run `Tests/Weft.UI.Tests`.
 
+## quickjs
+
+- Upstream: https://github.com/quickjs-ng/quickjs
+- Version: 0.19.0 (`v0.19.0`; release asset `quickjs-amalgam.zip`)
+- License: MIT (`quickjs/LICENSE`)
+- Vendored: `quickjs-amalgam.c` and `quickjs.h` of the release asset, unchanged. Not `quickjs-libc.h`: the library is compiled without `QJS_BUILD_LIBC`, so scripts get no files, processes or modules from disk. Our changes are patches to a copy of the source
+  (`Native/rmlui/quickjs-patches/`).
+- Built: `./build.sh native` (`Native/rmlui/CMakeLists.txt`), into the `rmlui` library (its own API is not exported). It runs the JavaScript of UI pages (`Native/rmlui/weft_js.cpp`).
+- Updating: replace the two files from the new release, `./build.sh native`, and run `Tests/Weft.UI.Tests`.
+
 ## vulkan
 
 - Upstream: https://github.com/KhronosGroup/Vulkan-Headers

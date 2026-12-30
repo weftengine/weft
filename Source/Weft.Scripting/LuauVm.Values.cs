@@ -11,6 +11,9 @@ public sealed unsafe partial class LuauVm
 {
     private const int MaxDepth = 16;
 
+    // A record or list that the engine gives to a script may be as deep as what a page can post (UI).
+    private const int MaxPushDepth = 64;
+
     // A table can hold the same table many times, and each time is a copy: a few small tables can stand for more values than the machine has memory for, copied where no time or memory limit of the script counts.
     private const long MaxCopied = 8 * 1024 * 1024;
     private long _copied;
@@ -255,7 +258,7 @@ public sealed unsafe partial class LuauVm
             case ValueKind.Table:
                 if (value.ToTable() is ScriptRecord record)
                 {
-                    if (depth >= MaxDepth)
+                    if (depth >= MaxPushDepth)
                     {
                         throw new ValueException("the record is nested too deep");
                     }
@@ -283,7 +286,7 @@ public sealed unsafe partial class LuauVm
                 bytes.AsSpan().CopyTo(new Span<byte>(buffer, bytes.Length));
                 break;
             case ValueKind.List:
-                if (depth >= MaxDepth)
+                if (depth >= MaxPushDepth)
                 {
                     throw new ValueException("the list is nested too deep");
                 }

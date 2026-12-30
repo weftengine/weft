@@ -1,0 +1,49 @@
+quickjs: check the time limit more often, and in the loops of built-ins
+
+Upstream calls the interrupt handler every 10000 loops and calls, and several built-ins (Array join, fill, reverse, shift, slice over a huge length) not at all, so a page could hold the game for minutes. The handler is now called every 100, and
+the functions that read and write an element by its number, which those loops go through, count too.
+
+diff --git a/quickjs-amalgam.c b/quickjs-amalgam.c
+index 6a2ca8c..0c9cd6b 100644
+--- a/quickjs-amalgam.c
++++ b/quickjs-amalgam.c
+@@ -10235,7 +10235,7 @@ enum {
+ 
+ /* must be large enough to have a negligible runtime cost and small
+    enough to call the interrupt callback often. */
+-#define JS_INTERRUPT_COUNTER_INIT 10000
++#define JS_INTERRUPT_COUNTER_INIT 100
+ 
+ struct JSContext {
+     JSGCObjectHeader header; /* must come first */
+@@ -23354,6 +23354,10 @@ static int JS_TryGetPropertyInt64(JSContext *ctx, JSValueConst obj, int64_t idx,
+     JSAtom prop;
+     int present;
+ 
++    if (js_poll_interrupts(ctx)) {
++        *pval = JS_EXCEPTION;
++        return -1;
++    }
+     if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT &&
+                (uint64_t)idx <= INT32_MAX)) {
+         /* fast path for array and typed array access */
+@@ -23384,6 +23388,8 @@ JSValue JS_GetPropertyInt64(JSContext *ctx, JSValueConst obj, int64_t idx)
+     JSAtom prop;
+     JSValue val;
+ 
++    if (js_poll_interrupts(ctx))
++        return JS_EXCEPTION;
+     if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT &&
+                (uint64_t)idx <= INT32_MAX)) {
+         /* fast path for array and typed array access */
+@@ -24256,6 +24262,10 @@ int JS_SetPropertyInt64(JSContext *ctx, JSValueConst this_obj,
+     JSAtom prop;
+     int res;
+ 
++    if (js_poll_interrupts(ctx)) {
++        JS_FreeValue(ctx, val);
++        return -1;
++    }
+     if ((uint64_t)idx <= INT32_MAX) {
+         /* fast path for fast arrays */
+         return JS_SetPropertyValue(ctx, this_obj, js_int32(idx), val,

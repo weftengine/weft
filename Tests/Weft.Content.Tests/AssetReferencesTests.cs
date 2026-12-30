@@ -933,6 +933,27 @@ public class AssetReferencesTests
     }
 
     [Fact]
+    public void JavaScriptMentionsAndRelativeNamesAreFollowedOnMove()
+    {
+        using var project = new Project();
+        project.Write("ui/app.js", "const icon = 'coin.png';\nconst url = 'res://ui/coin.png';\n");
+        project.Write("ui/page.html", "<!DOCTYPE html><script src=\"app.js\"></script>");
+        project.Write("ui/coin.png", "png");
+
+        RewriteReport coinPreview = AssetReferences.Rewrite(project.Assets, "res://ui/coin.png", "res://art/coin.png", dryRun: true);
+        Assert.Equal(2, coinPreview.ScriptMentions.Count(m => m.Document == "res://ui/app.js"));
+
+        RewriteReport jsPreview = AssetReferences.Rewrite(project.Assets, "res://ui/app.js", "res://ui/sub/app.js", dryRun: true);
+        Assert.Contains(jsPreview.ScriptMentions, m => m.Document == "res://ui/page.html" && m.Line == 1);
+        Assert.Contains(jsPreview.ScriptMentions, m => m.Document == "res://ui/app.js" && m.Value.Path == "res://ui/coin.png");
+
+        MoveReport moved = project.Assets.Move("res://ui/app.js", "res://ui/sub/app.js");
+        Assert.Equal(["res://ui/sub/app.js"], moved.Files);
+        Assert.True(project.Has("ui/sub/app.js"));
+        Assert.False(project.Has("ui/app.js"));
+    }
+
+    [Fact]
     public void AHugeScriptFullOfThePathIsSearchedInLinearTime()
     {
         using var project = new Project();

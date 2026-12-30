@@ -65,7 +65,7 @@ public enum BrowserIcon
     /// <summary>A shader source.</summary>
     Shader,
 
-    /// <summary>A Luau script.</summary>
+    /// <summary>A script (Luau or JavaScript).</summary>
     Script,
 
     /// <summary>A visual shader.</summary>
@@ -141,7 +141,7 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
     /// <summary>The row is a curve, which a double click opens in the Curve Editor.</summary>
     public bool IsCurve => Format is { } format && format == AssetFormats.Curve;
 
-    /// <summary>The row is a text source people write in an editor of their choice (a script, a Slang shader, an XML, UI or style sheet file, a particle effect, a terrain), which a double click opens in the system's default application for it.</summary>
+    /// <summary>The row is a text source people write in an editor of their choice (a script, a Slang shader, an XML, UI, style sheet or JavaScript file, a particle effect, a terrain), which a double click opens in the system's default application for it.</summary>
     public bool IsTextSource => Format is { } format && s_textSources.Contains(format);
 
     /// <summary>What opening the row does (<see cref="AssetBrowserModel.Open"/>), for a button or a menu that does it; null for a file there is nothing to open with.</summary>
@@ -159,7 +159,7 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
     /// <summary>Opening the row takes the place of the scene that is being edited, which cannot be while the game runs.</summary>
     public bool OpensInPlaceOfTheScene => IsScene || IsPrefab;
 
-    private static readonly AssetFormat[] s_textSources = [AssetFormats.Luau, AssetFormats.Slang, AssetFormats.XmlData, AssetFormats.Html, AssetFormats.Css, AssetFormats.Effect, AssetFormats.Terrain];
+    private static readonly AssetFormat[] s_textSources = [AssetFormats.Luau, AssetFormats.Slang, AssetFormats.XmlData, AssetFormats.Html, AssetFormats.Css, AssetFormats.Js, AssetFormats.Effect, AssetFormats.Terrain];
 
     /// <summary>The picture of a file with <paramref name="format"/>, or of one no format knows (<paramref name="format"/> null).</summary>
     public static BrowserIcon IconOf(AssetFormat? format)
@@ -234,6 +234,7 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
         (AssetFormats.Sound, BrowserIcon.Sound),
         (AssetFormats.Slang, BrowserIcon.Shader),
         (AssetFormats.Luau, BrowserIcon.Script),
+        (AssetFormats.Js, BrowserIcon.Script),
         (AssetFormats.XmlData, BrowserIcon.Document),
         (AssetFormats.Html, BrowserIcon.Document),
         (AssetFormats.Css, BrowserIcon.Document),

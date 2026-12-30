@@ -19,7 +19,7 @@
 | `--size <w>x<h>` / `--overlay` / `--gpu <name>` | Window/output resolution (`1280x720`), include the dev overlay in screenshots and in the window of an exported game (`--game` and `--run` always have it in theirs), select GPU. |
 | `--debug` / `--debug-port <n>` / `--debug-wait` | Starts the [Luau DAP debugger](../scripting/debugging.md). |
 | `--luau-test <dir> [--luau-filter <text>]` | Runs all `*.test.luau` files under `<dir>`. |
-| `--luau-defs <dir>` | Writes `weft.d.luau` and `engine/*.luau` stubs for `luau-lsp` ([Scripting](../scripting/scripting.md#definitions-for-the-editor)). |
+| `--luau-defs <dir>` | Writes `weft.d.luau`, `weft-ui.d.ts`, and `engine/*.luau` stubs for `luau-lsp` and JavaScript UI editors ([Scripting](../scripting/scripting.md#definitions-for-the-editor)). |
 | `--export <game> <out> --target <rid> [--cooked]` | Builds a standalone game folder ([Exporting a game](../export/index.md#export-from-the-cli)). |
 | `--dump <file> [--ktx2 <out.ktx2>]` | Inspects `.wtex`, `.wmdl`, `.wpak`, or cooked XML (`WXMB`); optionally extracts `.wtex` to KTX2. |
 | `--workshop-upload <mod dir> [--confirm]` | Publishes a mod to Steam Workshop (dry-run without `--confirm`). |

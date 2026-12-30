@@ -2,6 +2,7 @@
 
 #include "weft_rmlui.h"
 #include "weft_html.h"
+#include "weft_js.h"
 #include "weft_scripts.h"
 
 #include <algorithm>
@@ -246,10 +247,47 @@ namespace
 
 bool weft::IsScriptOnStack() { return g_scriptsOnStack > 0; }
 
+void weft::EnterScript() { g_scriptsOnStack++; }
+
+void weft::LeaveScript() { g_scriptsOnStack--; }
+
 void weft::AfterScripts(std::function<void()> free) { g_later.push_back(std::move(free)); }
+
+// The element of a context that its documents are in. It is RmlUi's own: a context counts on documents, and nothing else, being in it.
+bool weft::IsContextRoot(const Rml::Element* element)
+{
+    for (int i = 0; i < Rml::GetNumContexts(); i++)
+    {
+        Rml::Context* context = Rml::GetContext(i); // null while it is being destroyed, and its elements are still sending their last events
+        if (context != nullptr && context->GetRootElement() == element)
+            return true;
+    }
+    return false;
+}
+
+// Whether an element is one that a control or a scrollbar is made of (the arrow of a select, the bar of a slider): the control keeps pointers to them, so
+// they are not to be removed, nor given other content. The options of a select, in its selectbox, are the document's own.
+bool weft::IsPartOfControl(const Rml::Element* element)
+{
+    for (const Rml::Element* parent; (parent = element->GetParentNode()) != nullptr; element = parent)
+    {
+        if (parent->GetTagName() == "selectbox")
+            return false;
+        for (int i = parent->GetNumChildren(); i < parent->GetNumChildren(true); i++)
+            if (parent->GetChild(i) == element)
+                return true;
+    }
+    return false;
+}
+
+bool weft::CanChangeChildren(const Rml::Element* element) { return element->GetTagName() == "selectbox" || !IsPartOfControl(element); }
 
 namespace
 {
+    using weft::CanChangeChildren;
+    using weft::IsContextRoot;
+    using weft::IsPartOfControl;
+
     // ---- The host --------------------------------------------------------------------------------------------------------------------
 
     ArHost g_host = {};
@@ -676,15 +714,6 @@ namespace
     std::vector<Slot> g_slots;
     std::vector<uint32_t> g_freeSlots;
 
-    // The element of a context that its documents are in. It is RmlUi's own: a context counts on documents, and nothing else, being in it.
-    bool IsContextRoot(const Rml::Element* element)
-    {
-        for (int i = 0; i < Rml::GetNumContexts(); i++)
-            if (Rml::GetContext(i)->GetRootElement() == element)
-                return true;
-        return false;
-    }
-
     ArElement Allocate(Rml::Element* element, Rml::ElementPtr owned = nullptr)
     {
         if (element == nullptr || IsContextRoot(element))
@@ -830,28 +859,16 @@ namespace
 
         ~ArDocument() override
         {
+            if (page != nullptr)
+                weft::js::Destroy(page);
             ScriptCall call;
             if (g_host.document_closed != nullptr)
                 g_host.document_closed(g_host.user, DocumentId(this));
         }
 
-        void LoadInlineScript(const Rml::String& content, const Rml::String& source, int line) override
-        {
-            if (Defer({content, source, line, false}))
-                return;
-            ScriptCall call;
-            if (g_host.load_inline_script != nullptr)
-                g_host.load_inline_script(g_host.user, DocumentId(this), Allocate(this), source.c_str(), content.c_str(), (int32_t)line);
-        }
+        void LoadInlineScript(const Rml::String& content, const Rml::String& source, int line) override { Take({content, source, line, false, NextIsJavaScript()}); }
 
-        void LoadExternalScript(const Rml::String& path) override
-        {
-            if (Defer({"", path, 0, true}))
-                return;
-            ScriptCall call;
-            if (g_host.load_external_script != nullptr)
-                g_host.load_external_script(g_host.user, DocumentId(this), Allocate(this), path.c_str());
-        }
+        void LoadExternalScript(const Rml::String& path) override { Take({"", path, 0, true, NextIsJavaScript()}); }
 
         // As in a browser, the scripts of the <head> run before the body is there. The others run when the whole page is built, before its load event.
         void RunDeferredScripts()
@@ -863,15 +880,14 @@ namespace
             {
                 if (GetParentNode() == nullptr) // a script before this one closed the document
                     break;
-                if (script.external)
-                    LoadExternalScript(script.source);
-                else
-                    LoadInlineScript(script.content, script.source, script.line);
+                Execute(script);
             }
         }
 
-        size_t early = 0; // scripts that are yet to run at once
+        size_t early = 0;             // scripts that are yet to run at once
+        std::vector<bool> javascript; // of the scripts that the header gives, in their order
         bool built = false;
+        weft::js::Page* page = nullptr; // made when the first JavaScript runs
 
     private:
         struct Script
@@ -880,26 +896,97 @@ namespace
             Rml::String source;
             int line;
             bool external;
+            bool javascript;
         };
 
-        bool Defer(Script script)
+        bool NextIsJavaScript() { return given < javascript.size() && javascript[given++]; }
+
+        void Take(Script script)
         {
-            if (built)
-                return false;
-            if (early > 0)
+            if (!built)
             {
-                early--;
-                return false;
+                if (early > 0)
+                    early--;
+                else
+                {
+                    deferred.push_back(std::move(script));
+                    return;
+                }
             }
 
-            deferred.push_back(std::move(script));
-            return true;
+            Execute(script);
+        }
+
+        void Execute(const Script& script)
+        {
+            if (script.javascript)
+                ExecuteJavaScript(script);
+            else if (script.external)
+            {
+                ScriptCall call;
+                if (g_host.load_external_script != nullptr)
+                    g_host.load_external_script(g_host.user, DocumentId(this), Allocate(this), script.source.c_str());
+            }
+            else
+            {
+                ScriptCall call;
+                if (g_host.load_inline_script != nullptr)
+                    g_host.load_inline_script(g_host.user, DocumentId(this), Allocate(this), script.source.c_str(), script.content.c_str(), (int32_t)script.line);
+            }
+        }
+
+        // RmlUi writes the colon of a scheme as '|' in its paths.
+        static Rml::String Readable(const Rml::String& path) { return Rml::StringUtilities::Replace(path, '|', ':'); }
+
+        void ExecuteJavaScript(const Script& script)
+        {
+            if (page == nullptr)
+                page = weft::js::Create(this, writers.code);
+            if (page == nullptr)
+                return;
+            if (!script.external)
+            {
+                weft::js::Run(page, script.content, Readable(script.source), script.line);
+                return;
+            }
+
+            // The file is read as a style sheet is: as the document's writer, who may not be allowed to.
+            Rml::String code;
+            {
+                weft::WriterScope writer(writers.code);
+                if (!weft::CanRead(Readable(script.source)))
+                    return;
+                if (!Rml::GetFileInterface()->LoadFile(Readable(script.source), code))
+                {
+                    Rml::Log::Message(Rml::Log::LT_ERROR, "the script %s cannot be read", Readable(script.source).c_str());
+                    return;
+                }
+            }
+
+            weft::js::Run(page, code, Readable(script.source), 1);
         }
 
         std::vector<Script> deferred;
+        size_t given = 0;
         bool wantsBase;
         bool baseApplied = false;
     };
+
+    // Timers and the like of the context's pages. A timer may open and close documents.
+    void UpdatePages(Rml::Context* context)
+    {
+        std::vector<Rml::ObserverPtr<Rml::Element>> documents;
+        for (int i = 0; i < context->GetNumDocuments(); i++)
+            if (auto* mine = dynamic_cast<ArDocument*>(context->GetDocument(i)); mine != nullptr && mine->page != nullptr)
+                documents.push_back(mine->GetObserverPtr());
+        // Each frame starts with another one, so that the pages of one owner take turns when its share of the frame runs out.
+        static size_t first = 0;
+        weft::js::BeginFrame();
+        first++;
+        for (size_t i = 0; i < documents.size(); i++)
+            if (auto* mine = dynamic_cast<ArDocument*>(documents[(first + i) % documents.size()].get()))
+                weft::js::Update(mine->page);
+    }
 
     class HtmlPlugin final : public Rml::Plugin
     {
@@ -925,6 +1012,12 @@ namespace
         {
             if (g_host.compile_inline_handler == nullptr || element == nullptr)
                 return nullptr;
+            // An attribute's code is Luau, and JavaScript is not given Luau.
+            if (weft::js::IsRunning())
+            {
+                Rml::Log::Message(Rml::Log::LT_WARNING, "an on* attribute that JavaScript writes is not run: use addEventListener");
+                return nullptr;
+            }
             auto listener = std::make_unique<Listener>();
             listener->token = g_nextToken++;
             listener->capture = false;
@@ -1068,23 +1161,6 @@ namespace
         return document;
     }
 
-    // Whether an element is one that a control or a scrollbar is made of (the arrow of a select, the bar of a slider): the control keeps pointers to them, so
-    // they are not to be removed, nor given other content. The options of a select, in its selectbox, are the document's own.
-    bool IsPartOfControl(const Rml::Element* element)
-    {
-        for (const Rml::Element* parent; (parent = element->GetParentNode()) != nullptr; element = parent)
-        {
-            if (parent->GetTagName() == "selectbox")
-                return false;
-            for (int i = parent->GetNumChildren(); i < parent->GetNumChildren(true); i++)
-                if (parent->GetChild(i) == element)
-                    return true;
-        }
-        return false;
-    }
-
-    bool CanChangeChildren(const Rml::Element* element) { return element->GetTagName() == "selectbox" || !IsPartOfControl(element); }
-
     // The child is its handle's to give, and is not the parent or an element the parent is in: that would close the tree into a ring, and RmlUi walks up it to the end.
     bool CanAdopt(Rml::Element* parent, const Slot& child) { return child.owned && child.observer.get() != nullptr && !child.owned->Contains(parent) && CanChangeChildren(parent); }
 
@@ -1110,10 +1186,13 @@ namespace
 
 namespace weft
 {
-    void SetEarlyScripts(Rml::ElementDocument& document, size_t count)
+    void SetScripts(Rml::ElementDocument& document, size_t early, std::vector<bool> javascript)
     {
         if (auto* mine = dynamic_cast<ArDocument*>(&document))
-            mine->early = count;
+        {
+            mine->early = early;
+            mine->javascript = std::move(javascript);
+        }
     }
 }
 
@@ -1146,6 +1225,7 @@ extern "C"
             // Documents and on* attributes reach the host's scripts.
             Rml::Factory::RegisterElementInstancer("body", &g_documentInstancer);
             Rml::Factory::RegisterEventListenerInstancer(&g_listenerInstancer);
+            weft::js::Initialise();
         }
         return g_initialized;
     }
@@ -1233,6 +1313,7 @@ extern "C"
         if (g_scriptsOnStack > 0)
             return false;
         ReleaseFontsWhenFull();
+        UpdatePages(ContextOf(context));
         bool changed = ContextOf(context)->Update();
         RunAfterScripts();
         return changed;
@@ -1527,10 +1608,28 @@ extern "C"
         return e != nullptr && index >= 0 && index < e->GetNumChildren() ? Allocate(e->GetChild(index)) : 0;
     }
 
+    static Rml::Element* FindById(Rml::Element* element, const char* id)
+    {
+        if (element->GetId() == id)
+            return element;
+        Rml::Element* container = element;
+        if (rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(element) != nullptr)
+            for (int i = element->GetNumChildren(); i < element->GetNumChildren(true); i++)
+                if (element->GetChild(i)->GetTagName() == "selectbox")
+                {
+                    container = element->GetChild(i);
+                    break;
+                }
+        for (int i = 0; i < container->GetNumChildren(); i++)
+            if (Rml::Element* found = FindById(container->GetChild(i), id))
+                return found;
+        return nullptr;
+    }
+
     WEFT_RMLUI_API ArElement ar_element_by_id(ArElement root, const char* id)
     {
         Rml::Element* e = Get(root);
-        return e != nullptr && id != nullptr ? Allocate(e->GetElementById(id)) : 0;
+        return e != nullptr && id != nullptr && id[0] != 0 ? Allocate(FindById(e, id)) : 0;
     }
 
     WEFT_RMLUI_API ArElement ar_element_closest(ArElement element, const char* selector)
@@ -1868,6 +1967,25 @@ extern "C"
     WEFT_RMLUI_API bool ar_data_model_remove(ArContext* context, const char* model)
     {
         return context != nullptr && model != nullptr && ContextOf(context)->RemoveDataModel(model);
+    }
+
+    // ---- JavaScript ----
+
+    WEFT_RMLUI_API void ar_set_javascript_limits(uint64_t memoryBytes, uint32_t stackBytes, double milliseconds, double frameMilliseconds)
+    {
+        weft::js::SetLimits(memoryBytes, stackBytes, milliseconds, frameMilliseconds);
+    }
+
+    WEFT_RMLUI_API bool ar_document_post(ArElement document, const char* name, const char* json)
+    {
+        auto* mine = dynamic_cast<ArDocument*>(DocumentOf(document));
+        return mine != nullptr && mine->page != nullptr && name != nullptr && json != nullptr && weft::js::Post(mine->page, name, json);
+    }
+
+    WEFT_RMLUI_API int64_t ar_document_javascript_memory(ArElement document)
+    {
+        auto* mine = dynamic_cast<ArDocument*>(DocumentOf(document));
+        return mine != nullptr && mine->page != nullptr ? (int64_t)weft::js::MemoryUsed(mine->page) : -1;
     }
 
     // ---- The debugger ----

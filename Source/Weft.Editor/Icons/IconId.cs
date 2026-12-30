@@ -318,7 +318,7 @@ public enum IconId
     /// <summary>A stack: a list of what there is.</summary>
     Layers,
 
-    /// <summary>Braces: a Luau script.</summary>
+    /// <summary>Braces: a script.</summary>
     Script,
 
     /// <summary>A ball on a drawing board: a visual shader.</summary>

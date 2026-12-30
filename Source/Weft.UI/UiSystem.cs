@@ -81,13 +81,36 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     private bool _disposed;
 
     private readonly List<(long Id, ScriptFunction Handler)> _updates = [];
+    private readonly List<LoadedDocument> _documents = [];
+    private readonly Dictionary<ulong, ulong> _tokenRedirects = [];
+    private HashSet<string>? _loadingDependencies;
     private long _nextUpdate;
 
-    private sealed class Listener(ScriptFunction handler, string type)
+    private sealed class LoadedDocument(string path, UiElement element, object? writer, HashSet<string> dependencies)
     {
+        public string Path { get; } = path;
+
+        public UiElement Element { get; } = element;
+
+        public object? Writer { get; } = writer;
+
+        public HashSet<string> Dependencies { get; set; } = dependencies;
+    }
+
+    private sealed class Listener(ScriptFunction handler, string type, string? post = null)
+    {
+        /// <summary>The name of the values from a page's JavaScript that the handler takes; null for a handler of events.</summary>
+        public string? Post { get; } = post;
+
         public ScriptFunction Handler { get; } = handler;
 
         public string Type { get; } = type;
+
+        public LoadedDocument? Document { get; init; }
+
+        public bool Capture { get; init; }
+
+        public ulong OriginalToken { get; init; }
     }
 
     /// <summary>Starts RmlUi with <paramref name="width"/> x <paramref name="height"/> pixels of screen. Throws when there is a system already (RmlUi has one state per process) or the library is missing.</summary>
@@ -400,13 +423,157 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     [Method]
     public UiElement? LoadDocument(string path)
     {
+        HashSet<string> dependencies = NewDependencies(path);
+        HashSet<string>? previous = _loadingDependencies;
+        _loadingDependencies = dependencies;
         ulong document;
-        fixed (byte* p = Utf8.ToZeroTerminated(path))
+        try
         {
-            document = Rml.ContextLoadDocument(Context, p);
+            fixed (byte* p = Utf8.ToZeroTerminated(path))
+            {
+                document = Rml.ContextLoadDocument(Context, p);
+            }
+        }
+        finally
+        {
+            _loadingDependencies = previous;
         }
 
-        return Track(document);
+        UiElement? element = Track(document);
+        if (element is not null)
+        {
+            _documents.Add(new LoadedDocument(path, element, ScriptCaller.Current, dependencies));
+        }
+
+        return element;
+    }
+
+    private static HashSet<string> NewDependencies(string path)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        if (VfsPath.TryParse(path, out string normalized, out _))
+        {
+            _ = set.Add(normalized);
+        }
+
+        return set;
+    }
+
+    /// <summary>Reloads open documents and in-world panels whose source or linked <c>.html</c>, <c>.css</c> or <c>.js</c> file is among <paramref name="paths"/>.</summary>
+    public void ReloadPages(IReadOnlyList<string> paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        if (_disposed || paths.Count == 0)
+        {
+            return;
+        }
+
+        var changed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string path in paths)
+        {
+            if (!VfsPath.TryParse(path, out string normalized, out _))
+            {
+                continue;
+            }
+
+            _ = changed.Add(normalized);
+            foreach (string view in _files.ViewsOf(normalized))
+            {
+                _ = changed.Add(view);
+            }
+        }
+
+        if (changed.Count == 0)
+        {
+            return;
+        }
+
+        _documents.RemoveAll(d => d.Element.IsDestroyed || !Rml.ElementIsAlive(d.Element.Native));
+        foreach (LoadedDocument loaded in _documents.ToArray())
+        {
+            if (loaded.Dependencies.Overlaps(changed))
+            {
+                ReloadDocument(loaded);
+            }
+        }
+
+        Panels?.ReloadMatching(changed);
+    }
+
+    private void ReloadDocument(LoadedDocument loaded)
+    {
+        ulong oldNative = loaded.Element.Native;
+        ulong modal = Rml.ContextModalDocument(Context);
+        bool wasModal = loaded.Element.Display == DocumentDisplay.Modal || modal == oldNative;
+        if (modal != 0)
+        {
+            Rml.ElementRelease(modal);
+        }
+
+        bool wasShown = !wasModal && (loaded.Element.Display == DocumentDisplay.Shown || Rml.ElementIsVisible(oldNative));
+        HashSet<string> dependencies = NewDependencies(loaded.Path);
+        HashSet<string>? previous = _loadingDependencies;
+        _loadingDependencies = dependencies;
+        ulong replacement;
+        try
+        {
+            using (ScriptCaller.Enter(loaded.Writer))
+            fixed (byte* p = Utf8.ToZeroTerminated(loaded.Path))
+            {
+                replacement = Rml.ContextLoadDocument(Context, p);
+            }
+        }
+        finally
+        {
+            _loadingDependencies = previous;
+        }
+
+        if (replacement == 0)
+        {
+            Log.Error("HotReload", $"UI page {loaded.Path} failed to reload; the previous page stays");
+            return;
+        }
+
+        var attached = new List<(ulong NativeToken, Listener Listener)>();
+        foreach ((ulong nativeToken, Listener listener) in _listeners)
+        {
+            if (ReferenceEquals(listener.Document, loaded))
+            {
+                attached.Add((nativeToken, listener));
+            }
+        }
+
+        foreach ((ulong oldToken, Listener listener) in attached)
+        {
+            ulong freshToken;
+            fixed (byte* t = Utf8.ToZeroTerminated(listener.Type))
+            {
+                freshToken = Rml.ElementAddListener(replacement, t, listener.Capture);
+            }
+
+            if (freshToken != 0)
+            {
+                _listeners.Remove(oldToken);
+                _listeners[freshToken] = listener;
+                _tokenRedirects[listener.OriginalToken] = freshToken;
+            }
+        }
+
+        loaded.Element.ReplaceNative(replacement);
+        loaded.Dependencies = dependencies;
+        Rml.ContextUnloadDocument(_context, oldNative);
+        Rml.ElementRelease(oldNative);
+
+        if (wasModal)
+        {
+            loaded.Element.ShowModal();
+        }
+        else if (wasShown)
+        {
+            loaded.Element.Show();
+        }
+
+        Log.Info("HotReload", $"UI page {loaded.Path} reloaded");
     }
 
     /// <summary>Loads a document from HTML text; <paramref name="sourceUrl"/> is what its relative paths (stylesheets, images) are relative to.</summary>
@@ -450,6 +617,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
     internal void CloseDocument(UiElement document)
     {
+        _documents.RemoveAll(d => ReferenceEquals(d.Element, document));
         if (!_disposed && !document.IsDestroyed && Rml.ElementIsAlive(document.Native))
         {
             Rml.ContextUnloadDocument(_context, document.Native);
@@ -666,6 +834,24 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
     // ---- Events ----
 
+    private LoadedDocument? FindDocument(UiElement element)
+    {
+        if (element.IsDestroyed || !Rml.ElementIsAlive(element.Native))
+        {
+            return null;
+        }
+
+        foreach (LoadedDocument loaded in _documents)
+        {
+            if (ReferenceEquals(loaded.Element, element) || (Rml.ElementIsAlive(loaded.Element.Native) && Rml.ElementContains(loaded.Element.Native, element.Native)))
+            {
+                return loaded;
+            }
+        }
+
+        return null;
+    }
+
     internal ulong Listen(UiElement element, string type, bool capture, ScriptFunction handler)
     {
         ulong token;
@@ -676,7 +862,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
         if (token != 0)
         {
-            _listeners[token] = new Listener(handler, type);
+            _listeners[token] = new Listener(handler, type) { Document = FindDocument(element), Capture = capture, OriginalToken = token };
         }
 
         return token;
@@ -686,8 +872,10 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     [Method]
     public bool Unlisten(long token)
     {
-        _listeners.Remove((ulong)token);
-        return Rml.ElementRemoveListener((ulong)token);
+        ulong id = (ulong)token;
+        ulong current = _tokenRedirects.Remove(id, out ulong redirected) ? redirected : id;
+        _listeners.Remove(current);
+        return Rml.ElementRemoveListener(current);
     }
 
     /// <summary>Forgets the handlers of listeners that went with their elements.</summary>
@@ -706,7 +894,10 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         {
             foreach (ulong token in gone)
             {
-                _listeners.Remove(token);
+                if (_listeners.Remove(token, out Listener? removed))
+                {
+                    _tokenRedirects.Remove(removed.OriginalToken);
+                }
             }
         }
     }
@@ -725,6 +916,12 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     {
         if (!_listeners.TryGetValue(token, out Listener? listener))
         {
+            return;
+        }
+
+        if (listener.Post is not null)
+        {
+            DeliverPost(listener, native);
             return;
         }
 
@@ -948,6 +1145,11 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
         try
         {
+            if (VfsPath.TryParse(name.Replace('|', ':'), out string normalized, out _))
+            {
+                ui._loadingDependencies?.Add(normalized);
+            }
+
             byte[] bytes = ui._files.ReadAllBytes(name);
             fixed (byte* p = bytes)
             {
@@ -981,7 +1183,9 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         CloseModels();
         _disposed = true;
         _hadModal = false;
+        _documents.Clear();
         _listeners.Clear();
+        _tokenRedirects.Clear();
         _updates.Clear();
         Rml.Shutdown();
         DisposeScripts();

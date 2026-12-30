@@ -145,6 +145,7 @@ nav:
           - Sound events: manual/audio/sound-events.md
       - User interface:
           - User interface: manual/ui/index.md
+          - JavaScript in pages: manual/ui/javascript.md
           - Panels in the world: manual/ui/in-the-world.md
       - Input:
           - Input actions: manual/input/index.md
@@ -200,6 +201,7 @@ nav:
           - Metal: engine/graphics/metal.md
       - Dev tools: engine/devtools.md
       - The Luau debugger: engine/scripting/debugger.md
+      - JavaScript in UI pages: engine/ui-javascript.md
       - Using the engine from C#:
           - Overview: engine/hosting/index.md
           - Weft.Host and the session: engine/hosting/runtime.md

@@ -1,0 +1,114 @@
+quickjs: normalize() and localeCompare() cannot hold the thread
+
+Canonical ordering sorted a run of combining marks by insertion, which takes the square of its length: a long run is now sorted by counting. What is normalized at once is also limited to 256 Ki characters (a RangeError above), since the Unicode
+code cannot be interrupted.
+
+diff --git a/quickjs-amalgam.c b/quickjs-amalgam.c
+index 463aaca..a3e7f11 100644
+--- a/quickjs-amalgam.c
++++ b/quickjs-amalgam.c
+@@ -62843,6 +62843,9 @@ static int to_utf32_buf(JSContext *ctx, JSString *p, uint32_t **pbuf)
+     return j;
+ }
+ 
++/* The longest string that is normalized. */
++#define JS_NORMALIZE_MAX (256 * 1024)
++
+ static JSValue js_string_localeCompare(JSContext *ctx, JSValueConst this_val,
+                                        int argc, JSValueConst *argv)
+ {
+@@ -62862,6 +62865,11 @@ static JSValue js_string_localeCompare(JSContext *ctx, JSValueConst this_val,
+     if (JS_IsException(b))
+         goto exception;
+ 
++    if (JS_VALUE_GET_STRING(a)->len > JS_NORMALIZE_MAX || JS_VALUE_GET_STRING(b)->len > JS_NORMALIZE_MAX) {
++        JS_ThrowRangeError(ctx, "string too long to compare");
++        goto exception;
++    }
++
+     an = to_utf32_buf(ctx, JS_VALUE_GET_STRING(a), &as);
+     if (an == -1)
+         goto exception;
+@@ -62985,6 +62993,10 @@ static JSValue js_string_normalize(JSContext *ctx, JSValueConst this_val,
+     val = JS_ToStringCheckObject(ctx, this_val);
+     if (JS_IsException(val))
+         return val;
++    if (JS_VALUE_GET_TAG(val) == JS_TAG_STRING && JS_VALUE_GET_STRING(val)->len > JS_NORMALIZE_MAX) {
++        JS_FreeValue(ctx, val);
++        return JS_ThrowRangeError(ctx, "string too long to normalize");
++    }
+     buf = NULL; // appease bogus -Wmaybe-uninitialized warning
+     buf_len = JS_ToUTF32String(ctx, &buf, val);
+     JS_FreeValue(ctx, val);
+@@ -85973,7 +85985,32 @@ static int unicode_get_cc(uint32_t c)
+     }
+ }
+ 
+-static void sort_cc(int *buf, int len)
++/* A run of combining marks too long to insert one by one: counted by class, which keeps the order of equal ones. */
++static int sort_cc_run(int *buf, int len, void *opaque, DynBufReallocFunc *realloc_func)
++{
++    int count[256], i, cc, at, n, *copy;
++
++    copy = realloc_func(opaque, NULL, len * sizeof(*copy));
++    if (!copy)
++        return -1;
++    memset(count, 0, sizeof(count));
++    for(i = 0; i < len; i++) {
++        copy[i] = buf[i];
++        count[unicode_get_cc(buf[i]) & 0xff]++;
++    }
++    at = 0;
++    for(cc = 0; cc < 256; cc++) {
++        n = count[cc];
++        count[cc] = at;
++        at += n;
++    }
++    for(i = 0; i < len; i++)
++        buf[count[unicode_get_cc(copy[i]) & 0xff]++] = copy[i];
++    realloc_func(opaque, copy, 0);
++    return 0;
++}
++
++static int sort_cc(int *buf, int len, void *opaque, DynBufReallocFunc *realloc_func)
+ {
+     int i, j, k, cc, cc1, start, ch1;
+ 
+@@ -85982,6 +86019,17 @@ static void sort_cc(int *buf, int len)
+         if (cc != 0) {
+             start = i;
+             j = i + 1;
++            while (j < len && j - start <= 32 && unicode_get_cc(buf[j]) != 0)
++                j++;
++            if (j - start > 32) {
++                while (j < len && unicode_get_cc(buf[j]) != 0)
++                    j++;
++                if (sort_cc_run(buf + start, j - start, opaque, realloc_func))
++                    return -1;
++                i = j;
++                continue;
++            }
++            j = i + 1;
+             while (j < len) {
+                 ch1 = buf[j];
+                 cc1 = unicode_get_cc(ch1);
+@@ -86000,6 +86048,7 @@ static void sort_cc(int *buf, int len)
+             i = j;
+         }
+     }
++    return 0;
+ }
+ 
+ static void to_nfd_rec(DynBuf *dbuf,
+@@ -86087,7 +86136,10 @@ int unicode_normalize(uint32_t **pdst, const uint32_t *src, int src_len,
+     buf = (int *)dbuf->buf;
+     buf_len = dbuf->size / sizeof(int);
+ 
+-    sort_cc(buf, buf_len);
++    if (sort_cc(buf, buf_len, opaque, realloc_func)) {
++        dbuf_free(dbuf);
++        goto fail;
++    }
+ 
+     if (buf_len <= 1 || (n_type & 1) != 0) {
+         /* NFD / NFKD */

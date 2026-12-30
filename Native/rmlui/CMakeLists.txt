@@ -23,9 +23,15 @@ else()
 endif()
 file(GLOB_RECURSE LEXBOR_SOURCES CONFIGURE_DEPENDS "${LEXBOR}/lexbor/core/*.c" "${LEXBOR}/lexbor/dom/*.c" "${LEXBOR}/lexbor/html/*.c" "${LEXBOR}/lexbor/ns/*.c" "${LEXBOR}/lexbor/tag/*.c"
   "${LEXBOR}/lexbor/ports/${LEXBOR_PORT}/*.c")
-add_library(rmlui SHARED ${RMLUI_SOURCES} ${LEXBOR_SOURCES} weft_html.cpp weft_rmlui.cpp)
+# QuickJS-NG runs the JavaScript of pages (weft_js.cpp): the language alone, without its library of files and processes. Patched for the limits of pages of mods (quickjs-patches/).
+set(QUICKJS "${CMAKE_CURRENT_BINARY_DIR}/quickjs")
+weft_patched_sources("${WEFT_THIRDPARTY}/quickjs" "${CMAKE_CURRENT_SOURCE_DIR}/quickjs-patches" "${QUICKJS}" quickjs-amalgam.c quickjs.h)
+add_library(rmlui SHARED ${RMLUI_SOURCES} ${LEXBOR_SOURCES} "${QUICKJS}/quickjs-amalgam.c" weft_html.cpp weft_js.cpp weft_rmlui.cpp)
+if(UNIX)
+  target_link_libraries(rmlui PRIVATE m ${CMAKE_DL_LIBS})
+endif()
 # Not Source/Core: it has a Memory.h, which is the <memory.h> of lexbor where file names ignore case (Windows, macOS).
-target_include_directories(rmlui PRIVATE "${LEXBOR}" "${RMLUI}/Include" "${RMLUI}/Source" "${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(rmlui PRIVATE "${LEXBOR}" "${QUICKJS}" "${RMLUI}/Include" "${RMLUI}/Source" "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(rmlui PRIVATE RMLUI_STATIC_LIB RMLUI_FONT_ENGINE_FREETYPE LEXBOR_STATIC "RMLUI_VERSION=\"6.3\"")
 target_link_libraries(rmlui PRIVATE freetype)
 # The CSS of pages. It asks an element's style, which is a header of RmlUi's core ("Core/ElementStyle.h").

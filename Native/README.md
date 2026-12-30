@@ -14,6 +14,7 @@ the build directory, applies the patches to the copies in the order of their nam
 | `imgui` (Dear ImGui) | `imgui/patches/` |
 | `recast` (Detour, DetourTileCache) | `recast/patches/` |
 | `rmlui` (RmlUi) | `rmlui/patches/`; they use `rmlui/weft_scripts.h` |
+| `rmlui` (QuickJS-NG) | `rmlui/quickjs-patches/` |
 
 To add a patch, or to make one again after an update of the library:
 

@@ -1,6 +1,6 @@
 # User interface
 
-Weft's game UI is made of **HTML pages** styled with CSS and scripted in **Luau**, drawn by **RmlUi** and exposed through the Luau global `ui`. Both the base game and mods build screens, HUDs, and widgets using documents with embedded [Luau scripts](#scripts-in-documents) and [data models](#data-models). Documents can also stand [in the world](in-the-world.md). (For developer overlays and editor tools, see [Dev tools](../running/devtools.md).)
+Weft's game UI is made of **HTML pages** styled with CSS and scripted in **Luau**—or, inside a page only, in [JavaScript](javascript.md)—drawn by **RmlUi** and exposed through the Luau global `ui`. Both the base game and mods build screens, HUDs, and widgets using documents with embedded [Luau scripts](#scripts-in-documents), [JavaScript](javascript.md), and [data models](#data-models). Documents can also stand [in the world](in-the-world.md). (For developer overlays and editor tools, see [Dev tools](../running/devtools.md).)
 
 ```lua
 local doc = ui:load_document("res://ui/menu.html")   -- or ui:load_document_text(html) / ui:create_document()
@@ -62,7 +62,7 @@ A document is read as a browser reads HTML: tags may be left open, names are not
 Every document is read this way. What differs from a browser:
 
 - **Styles** are CSS, but not all of it: see [Styles](#styles). The log names what is not understood.
-- **Scripts** are Luau: `<script type="text/luau">`. A `<script>` of another type, or of none (which means JavaScript), is not run, and the log says so.
+- **Scripts** are Luau, `<script type="text/luau">`, or [JavaScript](#javascript), a `<script>` with no type or with `type="text/javascript"`. A `<script>` of another type, `module` included, is not run, and the log says so.
 - **Not read:** `<svg>`, `<math>` and `<template>`, and a `<link>` that is not a style sheet.
 - **A slash does not close a tag:** `<div/>` is an open `<div>`, as in a browser. Write `<div></div>`.
 - **In `{{ }}`**, put spaces around `<`, or the parser takes it for the start of a tag.
@@ -184,6 +184,17 @@ Documents support inline `<script type="text/luau">`, `<script type="text/luau" 
 - **Execution timing:** As in a browser, a script in the `<head>` runs before the body is there: define functions and open the data models the page uses there. A script in the body, and one in the head with `src` and `defer`, runs once the whole page is built, before its `load` event, so `document:by_id` finds everything. A `<script>` put in with `inner_html` is not run.
 - **Scope:** Each document has isolated globals (`document` is the root `UiElement`). Inline `on*` attributes receive `element` (`event.current`) and `event`. Share state across documents via `require`.
 - **Mod sandboxing:** Code and files belong to whoever wrote the markup, not to the document it is in. `<script>` and `on*` handlers run under the memory/time budget and VFS permissions of the script that loaded the document or, for markup that another script put in with `inner_html` or `set_attribute`, of that script, also when the UI makes the elements later (`data-for`, `data-html`). A mod that injects a panel into a HUD cannot reach the HUD document's globals. If the element and the data model it is bound to are of different packages, the mod's rights apply; between two mods nothing runs. Documents, stylesheets, images and fonts are refused, with an error in the log, when the script they are for may not read them.
+
+## JavaScript
+
+A `<script>` with no `type` or `type="text/javascript"` runs JavaScript in that page's own sandboxed runtime ([JavaScript in pages](javascript.md)), enough of the DOM to drive UI frameworks such as Preact alongside Luau:
+
+| In the page (JS) | In Luau |
+| --- | --- |
+| `game.post("buy", { id: 3 })` | `document:on_post("buy", function(v) … end)` |
+| `game.on("gold", n => …)` | `document:post("gold", 120)` |
+
+JavaScript runs only inside UI pages—never in game logic or mods outside a page—and talks to the game only through `game.post` and `game.on`. See [JavaScript in pages](javascript.md) for the setup guide, limits, mod rules, and supported DOM surface.
 
 ## Data models
 

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/Elements/ElementFormControlSelect.h>
@@ -504,8 +505,12 @@ namespace
         {
             size_t early = header.scripts.size() - late;
             header.scripts.insert(header.scripts.end(), deferred.begin(), deferred.end());
+            javascript.insert(javascript.end(), deferredJavascript.begin(), deferredJavascript.end());
             return early;
         }
+
+        // Which of the scripts are JavaScript, in the order of header.scripts.
+        std::vector<bool> javascript;
 
         // Of the <head>, and what a browser takes from the body as well.
         void Read(lxb_dom_node_t* root, bool isHead)
@@ -550,6 +555,7 @@ namespace
         Rml::DocumentHeader& header;
         Builder& builder;
         Rml::DocumentHeader::ResourceList deferred; // <script defer src>
+        std::vector<bool> deferredJavascript;
         size_t late = 0;                           // the scripts of the body
 
         void Inline(Rml::DocumentHeader::ResourceList& list, lxb_dom_node_t* node)
@@ -581,20 +587,28 @@ namespace
 
         void Script(lxb_dom_element_t* element, bool isHead)
         {
-            if (!EqualsNoCase(AttributeOf(element, "type"), "text/luau"))
+            // Without a type it is JavaScript, as in a browser.
+            std::string_view type = AttributeOf(element, "type");
+            bool js = type.empty() || EqualsNoCase(type, "text/javascript");
+            if (!js && !EqualsNoCase(type, "text/luau"))
             {
-                builder.Warn("a <script> is not run: only type=\"text/luau\" is Luau (without a type it is JavaScript)");
+                builder.Warn(EqualsNoCase(type, "module") ? "a <script type=\"module\"> is not run: modules are not supported"
+                                                          : "a <script> of type \"" + std::string(type.substr(0, 64)) + "\" is not run: pages run JavaScript and text/luau");
                 return;
             }
 
             std::string_view path = AttributeOf(element, "src");
-            const size_t before = header.scripts.size();
+            const size_t before = header.scripts.size(), deferredBefore = deferred.size();
             if (path.empty())
                 Inline(header.scripts, lxb_dom_interface_node(element));
             else if (lxb_dom_element_has_attribute(element, Bytes("defer"), 5))
                 External(deferred, path);
             else
                 External(header.scripts, path);
+            if (header.scripts.size() != before)
+                javascript.push_back(js);
+            if (deferred.size() != deferredBefore)
+                deferredJavascript.push_back(js);
             if (!isHead)
                 late += header.scripts.size() - before;
         }
@@ -658,7 +672,8 @@ namespace weft
             reader.Read(lxb_dom_interface_node(head), true);
         if (body != nullptr)
             reader.Read(lxb_dom_interface_node(body), false);
-        SetEarlyScripts(document, reader.Finish());
+        size_t early = reader.Finish();
+        SetScripts(document, early, std::move(reader.javascript));
         document.ProcessHeader(&header);
 
         if (body != nullptr)

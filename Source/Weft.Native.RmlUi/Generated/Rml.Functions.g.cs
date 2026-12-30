@@ -134,6 +134,14 @@ public static unsafe partial class Rml
     [DllImport(LibraryName, EntryPoint = "ar_document_hide", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void DocumentHide(ulong document);
 
+    /// <summary>The bytes the document's JavaScript runtime has allocated: -1 when the document has none, 0 when they have been turned off.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_document_javascript_memory", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern long DocumentJavascriptMemory(ulong document);
+
+    /// <summary>Gives the value, as JSON text of at most 1 MiB and 64 levels, to the handler that the document's JavaScript set with game.on for the name. False when there is none.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_document_post", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool DocumentPost(ulong document, byte* name, byte* json);
+
     [DllImport(LibraryName, EntryPoint = "ar_document_show", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void DocumentShow(ulong document);
 
@@ -316,6 +324,10 @@ public static unsafe partial class Rml
     /// <summary>The stylesheet (CSS text) that goes under the rules of every document loaded afterwards with ar_context_load_document*: RmlUi has no user-agent stylesheet, so a host gives it one. A document's own rules win. NULL or empty removes it. False if the text does not parse.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_set_base_style", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool SetBaseStyle(byte* css);
+
+    /// <summary>The limits of each page whose first JavaScript runs afterwards: what its runtime may allocate, its stack, and how long one entry (a script, an event, a timer, with its microtasks) may run. 0 for any of them is the default: 64 MiB, 512 KiB, 50 ms.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_set_javascript_limits", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void SetJavascriptLimits(ulong memoryBytes, uint stackBytes, double milliseconds, double frameMilliseconds);
 
     /// <summary>Closes every context and document and stops RmlUi. Every handle is invalid afterwards.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_shutdown", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]

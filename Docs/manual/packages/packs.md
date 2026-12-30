@@ -26,7 +26,7 @@ Files and folders starting with `.` are skipped; all relative paths must be vali
 
 A `--cooked` pack replaces raw source assets with runtime-ready binaries:
 
-- **Imported assets & cooked XML:** Ships imported artifacts instead of sources and `.wimp` files; converts scenes, prefabs, base-package definitions (`Content` folders in `packages/<id>/mod.wmod`), and `imported/assets.xml` into binary [cooked XML](../assets/import.md#cooking) at the same paths. `mod.wmod`, `.xsd`, `.html`, `.css`, Luau scripts, and `dev_mods/` stay text. Scripts must read cooked XML via `defs`, `world:load_scene_file`, or `xml.load` (never `fs.read_text`).
+- **Imported assets & cooked XML:** Ships imported artifacts instead of sources and `.wimp` files; converts scenes, prefabs, base-package definitions (`Content` folders in `packages/<id>/mod.wmod`), and `imported/assets.xml` into binary [cooked XML](../assets/import.md#cooking) at the same paths. `mod.wmod`, `.xsd`, `.html`, `.css`, `.js`, Luau scripts, and `dev_mods/` stay text. Scripts must read cooked XML via `defs`, `world:load_scene_file`, or `xml.load` (never `fs.read_text`).
 - **GPU-ready world textures:** Transcodes model textures and standalone images with `<Import group="world"/>` into native GPU block formats (BC7 for color/data, BC4 for `channels="r"` masks, RGBA8 for `group="ui"`) so the runtime uploads without libktx. Unclassified standalone images stay portable for UI pixel decoding. Transcoded results cache in `imported/.cooked/` (auto-gitignored, excluded from packs) so repeated packs are fast and deterministic for patch packs.
 
 ## Mounting at runtime

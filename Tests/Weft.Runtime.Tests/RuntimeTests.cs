@@ -1729,6 +1729,11 @@ public class CommandTests
         string definitions = File.ReadAllText(Path.Combine(target, "weft.d.luau"));
         Assert.Contains("declare extern type World extends EngineObject with", definitions);
         Assert.DoesNotContain('\r', definitions);
+        string jsDefinitions = File.ReadAllText(Path.Combine(target, "weft-ui.d.ts"));
+        Assert.Contains("declare const game:", jsDefinitions);
+        Assert.Contains("post(", jsDefinitions);
+        Assert.Contains("on<", jsDefinitions);
+        Assert.DoesNotContain('\r', jsDefinitions);
         Assert.True(File.Exists(Path.Combine(target, "engine", "test.luau")));
     }
 
@@ -2058,5 +2063,43 @@ public sealed class WorldRenderingTests : Weft.Graphics.Tests.GpuTest
 
         AssertColor(shot, 40, 40, 0, 255, 0, "the box, green after the click changed the model");
         Assert.Equal("click:1", File.ReadAllText(Path.Combine(user, "pressed.txt")));
+    }
+
+    [Fact]
+    public void WatchReloadsAUiPageWhenItsJavaScriptChanges()
+    {
+        using var scratch = new Scratch();
+        string game = Scene(scratch, """
+            local doc = ui:load_document("mod://scene/ui/page.html")
+            assert(doc ~= nil)
+            doc:show()
+            doc:on_post("state", function(v) fs.write_text("user://state.txt", tostring(v)) end)
+            """);
+        scratch.Write("game/packages/scene/ui/page.html", "<!DOCTYPE html><body><script src=\"app.js\"></script></body>");
+        scratch.Write("game/packages/scene/ui/app.js", "requestAnimationFrame(() => game.post('state', 'v1'));");
+        string user = Path.Combine(scratch.Root, "user");
+        string stateFile = Path.Combine(user, "state.txt");
+
+        using ScriptSession session = ScriptSession.StartGame(new GameStart { Folder = game, UserFolder = user, Watch = true });
+        DateTime startDeadline = DateTime.UtcNow.AddSeconds(5);
+        while ((!File.Exists(stateFile) || File.ReadAllText(stateFile) != "v1") && DateTime.UtcNow < startDeadline)
+        {
+            session.Progress(1f / 60);
+            session.EndFrame();
+        }
+
+        Assert.Equal("v1", File.ReadAllText(stateFile));
+
+        scratch.Write("game/packages/scene/ui/app.js", "requestAnimationFrame(() => game.post('state', 'v2'));");
+        DateTime end = DateTime.UtcNow.AddSeconds(10);
+        while (File.ReadAllText(stateFile) != "v2" && DateTime.UtcNow < end)
+        {
+            session.Reload();
+            session.Progress(1f / 60);
+            session.EndFrame();
+            System.Threading.Thread.Sleep(25);
+        }
+
+        Assert.Equal("v2", File.ReadAllText(stateFile));
     }
 }

@@ -713,4 +713,22 @@ public class GameExporterTests
 
         Assert.DoesNotContain(Hex, e.Message + e + string.Concat(lines), StringComparison.OrdinalIgnoreCase);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UiPagesAndJavaScriptAreIncludedInExports(bool cooked)
+    {
+        using var setup = new Setup();
+        setup.Scratch.Write("game/ui/page.html", "<!DOCTYPE html><script src=\"app.js\"></script>");
+        setup.Scratch.Write("game/ui/style.css", "body {}");
+        setup.Scratch.Write("game/ui/app.js", "game.post('hi', true);");
+
+        ExportResult result = GameExporter.Export(setup.Options(new ExportTarget("linux", "x64"), cooked: cooked));
+
+        List<string> packed = Setup.PackedFiles(Path.Combine(result.GameRoot, "data", "game.wpak"), null);
+        Assert.Contains("ui/page.html", packed);
+        Assert.Contains("ui/style.css", packed);
+        Assert.Contains("ui/app.js", packed);
+    }
 }

@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 namespace Rml
 {
@@ -22,6 +23,7 @@ namespace weft
     // True while elements are made from a page. What changes then (the option a <select> begins with) is no event for the page's scripts, as in a browser.
     bool IsReadingHtml();
 
-    // How many of the scripts that the document is about to be given run at once (those of the <head>); the rest run when the page is built (weft_rmlui.cpp).
-    void SetEarlyScripts(Rml::ElementDocument& document, size_t count);
+    // Of the scripts that the document is about to be given: how many run at once (those of the <head>; the rest run when the page is built), and which of them, in their order, are JavaScript and not
+    // Luau (weft_rmlui.cpp).
+    void SetScripts(Rml::ElementDocument& document, size_t early, std::vector<bool> javascript);
 }

@@ -93,7 +93,7 @@ internal sealed class RuntimeOptions
                                                its native libraries, and the game's files in data/game.wpak (encrypted when WEFT_PACK_KEY is set, which is then also written into the executable)
                                                --cooked: pack the imported artifacts and cooked documents instead of the sources; --runtime: the folder the runtime was published to (default: Bin/publish/runtime); --console: Windows, keep the console window
           --import <folder> [--force]          import the models, images and sounds of a game folder into imported/ (only what changed, unless --force)
-          --luau-defs <folder>                 write weft.d.luau (and the engine's Luau modules) for luau-lsp
+          --luau-defs <folder>                 write weft.d.luau, weft-ui.d.ts (game global in JS pages) and the engine's Luau modules
           --luau-docs <folder>                 write the Luau API as Markdown pages (the Manual's API reference)
           --workshop-upload <mod folder> [--item <id>] [--title <text>] [--description <text>] [--preview <image>] [--visibility private|friends|unlisted|public] [--tags <a,b>] [--note <text>] [--confirm]
                                                publish a mod folder (it has a mod.wmod) as a Steam Workshop item of the game in ./steam_appid.txt, or update --item; without --confirm it only says what it would do

@@ -1,0 +1,76 @@
+quickjs: no SharedArrayBuffer and no Atomics
+
+A page has one thread, so they are of no use, and what is not there cannot be attacked. This also removes <stdatomic.h>, which the Microsoft compiler only takes behind an experimental flag.
+
+diff --git a/quickjs-amalgam.c b/quickjs-amalgam.c
+index 578bc79..a44670b 100644
+--- a/quickjs-amalgam.c
++++ b/quickjs-amalgam.c
+@@ -25,36 +25,6 @@
+  * THE SOFTWARE.
+  */
+ 
+-#if (defined(__GNUC__) || defined(__GNUG__)) && !defined(__clang__)
+-   // Use GCC builtins for version < 4.9
+-#  if((__GNUC__ << 16) + __GNUC_MINOR__ < ((4) << 16) + 9)
+-#    define GCC_BUILTIN_ATOMICS
+-#  endif
+-#endif
+-
+-#ifdef GCC_BUILTIN_ATOMICS
+-#define atomic_fetch_add(obj, arg) \
+-    __atomic_fetch_add(obj, arg, __ATOMIC_SEQ_CST)
+-#define atomic_compare_exchange_strong(obj, expected, desired) \
+-    __atomic_compare_exchange_n(obj, expected, desired, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)
+-#define atomic_exchange(obj, desired) \
+-    __atomic_exchange_n (obj, desired, __ATOMIC_SEQ_CST)
+-#define atomic_load(obj) \
+-    __atomic_load_n(obj, __ATOMIC_SEQ_CST)
+-#define atomic_store(obj, desired) \
+-    __atomic_store_n(obj, desired, __ATOMIC_SEQ_CST)
+-#define atomic_fetch_or(obj, arg) \
+-    __atomic_fetch_or(obj, arg, __ATOMIC_SEQ_CST)
+-#define atomic_fetch_xor(obj, arg) \
+-    __atomic_fetch_xor(obj, arg, __ATOMIC_SEQ_CST)
+-#define atomic_fetch_and(obj, arg) \
+-    __atomic_fetch_and(obj, arg, __ATOMIC_SEQ_CST)
+-#define atomic_fetch_sub(obj, arg) \
+-    __atomic_fetch_sub(obj, arg, __ATOMIC_SEQ_CST)
+-#define _Atomic
+-#else
+-#include <stdatomic.h>
+-#endif
+ /*
+  * C utilities
+  *
+@@ -9741,13 +9711,6 @@ JS_EXTERN uintptr_t js_std_cmd(int cmd, ...);
+ #define NO_TM_GMTOFF
+ #endif
+ 
+-// atomic_store etc. are completely busted in recent versions of tcc;
+-// somehow the compiler forgets to load |ptr| into %rdi when calling
+-// the __atomic_*() helpers in its lib/stdatomic.c and lib/atomic.S
+-#if !defined(__TINYC__) && !defined(EMSCRIPTEN) && !defined(__wasi__) && !__STDC_NO_ATOMICS__ && !defined(__DJGPP) && !defined(QJS_FREERTOS)
+-
+-#define CONFIG_ATOMICS
+-#endif
+ 
+ #ifndef __GNUC__
+ #define __extension__
+@@ -77708,16 +77671,6 @@ int JS_AddIntrinsicTypedArrays(JSContext *ctx)
+         return -1;
+     JS_FreeValue(ctx, obj);
+ 
+-    obj = JS_NewCConstructor(ctx, JS_CLASS_SHARED_ARRAY_BUFFER, "SharedArrayBuffer",
+-                             js_shared_array_buffer_constructor, 1, JS_CFUNC_constructor, 0,
+-                             JS_UNDEFINED,
+-                             js_shared_array_buffer_funcs, countof(js_shared_array_buffer_funcs),
+-                             js_shared_array_buffer_proto_funcs, countof(js_shared_array_buffer_proto_funcs),
+-                             0);
+-    if (JS_IsException(obj))
+-        return -1;
+-    JS_FreeValue(ctx, obj);
+-
+     typed_array_base_func =
+         JS_NewCConstructor(ctx, -1, "TypedArray",
+                            js_typed_array_base_constructor, 0, JS_CFUNC_constructor_or_func, 0,

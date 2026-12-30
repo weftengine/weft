@@ -169,6 +169,11 @@ includes the notice. RmlUi carries two third-party parts, whose licenses travel 
 Courier Prime Code and Courier Prime Code Italic (Copyright (c) 2013 Quote-Unquote Apps, with the Reserved Font Name Courier Prime, under the SIL Open Font License 1.1; `ThirdParty/rmlui/Source/Debugger/LICENSE.txt`).
 The debugger is part of the library in every build, so a game includes the font notice with it.
 
+## QuickJS-NG
+
+JavaScript in UI pages is run by QuickJS-NG, which is part of the `rmlui` library. It is MIT-licensed (`ThirdParty/quickjs/LICENSE`: "Copyright (c) 2017-2026 Fabrice Bellard; Copyright (c) 2017-2024 Charlie Gordon; Copyright (c) 2023-2026
+Ben Noordhuis; Copyright (c) 2023-2026 Saúl Ibarra Corretgé"). A game that ships the `rmlui` library includes the notice.
+
 ## lexbor
 
 HTML pages of the UI are parsed by lexbor (`ThirdParty/lexbor/LICENSE` and `NOTICE`: Apache-2.0, "Copyright 2018-2020 Alexander Borisov"), which is part of the `rmlui` library. Its number conversion

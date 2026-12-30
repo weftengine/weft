@@ -242,6 +242,9 @@ public static class AssetFormats
     /// <summary>A style sheet of UI documents.</summary>
     public static readonly AssetFormat Css = Register(new(".css", AssetFormKind.Plain, "UI style sheet"));
 
+    /// <summary>A JavaScript file of a UI page.</summary>
+    public static readonly AssetFormat Js = Register(new(".js", AssetFormKind.Plain, "JavaScript"));
+
     /// <summary>Every format, in the order they were registered.</summary>
     public static IReadOnlyList<AssetFormat> All
     {

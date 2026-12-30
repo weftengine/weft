@@ -671,6 +671,18 @@ WEFT_RMLUI_API bool ar_data_model_is_dirty(ArContext* context, const char* model
 /** Removes the model; documents that use it must be closed first. */
 WEFT_RMLUI_API bool ar_data_model_remove(ArContext* context, const char* model);
 
+/* ---- JavaScript ----
+ * A page's <script> without a type, or of type text/javascript, is JavaScript, run by the library itself (QuickJS-NG): each such page has a runtime of its own, with the DOM and `game` and nothing else. */
+
+/** The limits of each page whose first JavaScript runs afterwards: what its runtime may allocate, its stack, and how long one entry (a script, an event, a timer, with its microtasks) may run. 0 for any of them is the default: 64 MiB, 512 KiB, 50 ms. */
+WEFT_RMLUI_API void ar_set_javascript_limits(uint64_t memoryBytes, uint32_t stackBytes, double milliseconds, double frameMilliseconds);
+
+/** Gives the value, as JSON text of at most 1 MiB and 64 levels, to the handler that the document's JavaScript set with game.on for the name. False when there is none. */
+WEFT_RMLUI_API bool ar_document_post(ArElement document, const char* name, const char* json);
+
+/** The bytes the document's JavaScript runtime has allocated: -1 when the document has none, 0 when they have been turned off. */
+WEFT_RMLUI_API int64_t ar_document_javascript_memory(ArElement document);
+
 /* ---- The debugger ---- */
 
 /** RmlUi's inspector (element tree, styles, log) as a window in `context`. */

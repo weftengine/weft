@@ -1,13 +1,13 @@
 # Weft Engine
 
 A C# 3D game engine and framework: CoreCLR (JIT) in the editor and dev builds, NativeAOT in shipped games. Libraries are
-small: one `Weft.*` project each, own interop, unsafe/unmanaged where it counts. Luau is the only
-scripting language (the engine is C#; games and mods are Luau and data). Apache-2.0.
+small: one `Weft.*` project each, own interop, unsafe/unmanaged where it counts. Luau is the
+language of games and mods (the engine is C#; JavaScript runs only inside UI pages). Apache-2.0.
 
 ## Stack
 
 SDL3 (window, input) · Vulkan 1.3 + VMA + Slang (the only backend that has run; Metal 3 is written but untested: a contributor task, see `Docs/contributing/help-wanted.md`) · Flecs ECS · Luau · Jolt · OpenAL Soft · GameNetworkingSockets ·
-Steamworks · Dear ImGui (dev tools and the editor) · RmlUi with Luau in its documents (game UI).
+Steamworks · Dear ImGui (dev tools and the editor) · RmlUi with Luau and page-only JavaScript in its documents (game UI).
 
 ## Layout
 

@@ -7,7 +7,7 @@ Not yet. It is pre-alpha and APIs still change, though every library is tested a
 Weft targets simulations with huge worlds, custom data layouts, and heavy per-frame math where general-purpose engine assumptions get in the way.
 
 **Why C# for the engine and Luau for games?**
-Modern C# (`unsafe`, spans, SIMD, NativeAOT) is fast to write and fast at runtime. Luau gives games and mods a sandboxed, hot-reloadable scripting language with strict time and memory limits.
+Modern C# (`unsafe`, spans, SIMD, NativeAOT) is fast to write and fast at runtime. Luau is the language of games and mods, giving them a sandboxed, hot-reloadable scripting language with strict time and memory limits (JavaScript runs only inside HTML UI pages, under its own limits).
 
 **Which platforms are supported?**
 Windows (x64), Linux (x64), and macOS (Apple silicon and Intel). Graphics use Vulkan 1.3 on Windows/Linux and Metal 3 on macOS (untested on hardware; [help wanted](../contributing/help-wanted.md)). No Direct3D 12, console, mobile, or web targets.

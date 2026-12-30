@@ -8,14 +8,14 @@ Weft is an engine for games that crunch numbers: simulations with large worlds, 
 - **Focused native libraries.** SDL3 (windowing/input), Vulkan 1.3 + VMA + Slang (graphics), Jolt (physics), Luau (scripting), OpenAL Soft (audio), GameNetworkingSockets (networking), Dear ImGui (dev tools/editor), and RmlUi (game UI).
 - **Small `Weft.*` libraries.** Each concern is a separate project with its own generated, test-verified bindings (`Weft.Native.*`).
 - **AOT by default.** Shipped games compile with NativeAOT—no JIT, no runtime reflection, and a Roslyn source generator for the type registry.
-- **Luau for games and mods.** Game logic and mods run in sandboxed, hot-reloadable Luau VMs with per-owner memory and time limits.
+- **Luau for games and mods.** Game logic and mods run in sandboxed, hot-reloadable Luau VMs with per-owner memory and time limits. JavaScript runs only inside UI pages.
 - **Redistributable & Apache-2.0.** Every dependency is redistributable, so a clone builds and runs with nothing extra to download. No royalties or splash-screen requirements.
 
 ## What Weft is not
 
 - Not a general-purpose replacement for Unity, Unreal, or Godot.
 - Desktop only (Windows, Linux, macOS). No console, mobile, or web targets.
-- Games and mods use Luau and XML data, not C#.
+- Games and mods use Luau and XML data, not C#. JavaScript runs only inside UI pages.
 - No feature toggles: everything is always compiled.
 
 ## Status
@@ -38,5 +38,5 @@ Pre-alpha: core libraries are tested, but APIs evolve. Maintained on Linux/Vulka
 | `Weft.Export` | Standalone game export, platform runtimes, encrypted packs |
 | `Weft.Physics` | Jolt double-precision physics, vehicles, hitches, character controller |
 | `Weft.Audio`, `Weft.Network`, `Weft.Steam` | OpenAL Soft, GameNetworkingSockets, Steamworks |
-| `Weft.UI`, `Weft.DevTools` | RmlUi with Luau; Dear ImGui dev tools |
+| `Weft.UI`, `Weft.DevTools` | RmlUi with Luau and page JavaScript; Dear ImGui dev tools |
 | `Weft.Host`, `Weft.Runtime`, `Weft.Editor` | Game session/world host, standalone runtime, ImGui editor |

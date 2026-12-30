@@ -1,0 +1,124 @@
+quickjs: compiling under a memory or time limit fails cleanly and in time
+
+A page sets the memory limit and picks the script, so it picks where the compiler runs out: a write at an offset of a failed buffer, instructions cut in half and atoms freed twice crashed it. A failed write now stops all later ones, the
+passes check it, and the last one leaks atoms (they go with the runtime) rather than free them twice. Two passes grew with the square of the size and could not be interrupted: shortening the jumps of a large function, which is now left out, and
+looking for two parameters with the same name.
+
+diff --git a/quickjs-amalgam.c b/quickjs-amalgam.c
+index a3e7f11..2821cec 100644
+--- a/quickjs-amalgam.c
++++ b/quickjs-amalgam.c
+@@ -1125,6 +1125,7 @@ static inline int dbuf_claim(DynBuf *s, size_t len)
+         new_buf = s->realloc_func(s->opaque, s->buf, new_allocated_size);
+         if (!new_buf) {
+             s->error = true;
++            s->allocated_size = s->size;
+             return -1;
+         }
+         s->buf = new_buf;
+@@ -37278,6 +37279,10 @@ static __exception int next_token(JSParseState *s)
+ 
+     if (js_poll_interrupts(s->ctx))
+         return -1;
++    if (s->cur_func && dbuf_error(&s->cur_func->byte_code)) {
++        JS_ThrowOutOfMemory(s->ctx);
++        return -1;
++    }
+ 
+     free_token(s, &s->token);
+ 
+@@ -47317,6 +47322,8 @@ static void free_bytecode_atoms(JSRuntime *rt,
+             oi = &opcode_info[op];
+ 
+         len = oi->size;
++        if (pos + len > bc_len)
++            break;
+         switch(oi->fmt) {
+         case OP_FMT_atom:
+         case OP_FMT_atom_u8:
+@@ -50090,6 +50097,7 @@ static void put_short_code(DynBuf *bc_out, int op, int idx)
+ static __exception int resolve_labels(JSContext *ctx, JSFunctionDef *s)
+ {
+     int pos, pos_next, bc_len, op, op1, len, i, line_num, col_num, patch_offsets;
++    int shorten;
+     const uint8_t *bc_buf;
+     DynBuf bc_out;
+     LabelSlot *label_slots, *ls;
+@@ -50188,6 +50196,9 @@ static __exception int resolve_labels(JSContext *ctx, JSFunctionDef *s)
+ 
+     for (pos = 0; pos < bc_len; pos = pos_next) {
+         int val;
++        /* what follows writes at offsets from the end of the output: with a failed write, there is none */
++        if (dbuf_error(&bc_out))
++            goto oom;
+         op = bc_buf[pos];
+         len = opcode_info[op].size;
+         pos_next = pos + len;
+@@ -50900,6 +50911,9 @@ static __exception int resolve_labels(JSContext *ctx, JSFunctionDef *s)
+         }
+     }
+ 
++    if (dbuf_error(&bc_out))
++        goto oom;
++
+     /* check that there were no missing labels */
+     for(i = 0; i < s->label_count; i++) {
+         assert(label_slots[i].first_reloc == NULL);
+@@ -50907,7 +50921,12 @@ static __exception int resolve_labels(JSContext *ctx, JSFunctionDef *s)
+ 
+     /* more jump optimizations */
+     patch_offsets = 0;
+-    for (i = 0, jp = s->jump_slots; i < s->jump_count; i++, jp++) {
++    /* Shortening one jump moves all that follows it, so shortening all of them grows with the square of the size of the
++       function: a large function keeps the long forms. */
++    shorten = (uint64_t)s->jump_count *
++        ((uint64_t)s->label_count + s->jump_count + s->source_loc_count + bc_out.size / 16) < (1 << 24)
++        ? s->jump_count : 0;
++    for (i = 0, jp = s->jump_slots; i < shorten; i++, jp++) {
+         LabelSlot *ls;
+         JumpSlot *jp1;
+         int j, pos, diff, delta;
+@@ -50997,8 +51016,21 @@ static __exception int resolve_labels(JSContext *ctx, JSFunctionDef *s)
+         return -1;
+     }
+     return 0;
++ oom:
++    JS_ThrowOutOfMemory(ctx);
+  fail:
+-    /* XXX: not safe */
++    for (i = 0; i < s->label_count; i++) {
++        RelocEntry *re = s->label_slots[i].first_reloc;
++        while (re != NULL) {
++            RelocEntry *next = re->next;
++            js_free(ctx, re);
++            re = next;
++        }
++        s->label_slots[i].first_reloc = NULL;
++    }
++    /* The atoms of the input were moved to the output, or freed where an instruction went: freeing those of the input
++       again would free them twice. They stay until the runtime goes. */
++    s->byte_code.size = 0;
+     dbuf_free(&bc_out);
+     return -1;
+ }
+@@ -51368,6 +51400,11 @@ static JSValue js_create_function(JSContext *ctx, JSFunctionDef *fd)
+     }
+ #endif
+ 
++    if (dbuf_error(&fd->byte_code)) {
++        JS_ThrowOutOfMemory(ctx);
++        goto fail;
++    }
++
+     if (resolve_variables(ctx, fd))
+         goto fail;
+     if (fd->has_compile_error)
+@@ -51670,6 +51707,8 @@ static int js_parse_function_check_names(JSParseState *s, JSFunctionDef *fd,
+     ||  fd->func_type == JS_PARSE_FUNC_METHOD) {
+         for (idx = 0; idx < fd->arg_count; idx++) {
+             name = fd->args[idx].var_name;
++            if (js_poll_interrupts(s->ctx))
++                return -1;
+             if (name != JS_ATOM_NULL) {
+                 for (i = 0; i < idx; i++) {
+                     if (fd->args[i].var_name == name)

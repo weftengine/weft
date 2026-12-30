@@ -34,6 +34,7 @@ public static class LicenseFiles
         Library("meshoptimizer", "LICENSE.md"),
         Library("openal-soft", "COPYING", "LICENSE-pffft"),
         Library("openexr", "LICENSE.md", "PATENTS", "external/deflate/COPYING", "external/OpenJPH/LICENSE"),
+        Library("quickjs", "LICENSE"),
         Library("recastnavigation", "License.txt"),
         Library("rmlui", "LICENSE.txt", "Include/RmlUi/Core/Containers/LICENSE.txt", "Source/Debugger/LICENSE.txt"),
         Library("sdl", "LICENSE.txt"),

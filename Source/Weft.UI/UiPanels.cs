@@ -37,6 +37,8 @@ public sealed unsafe class UiPanels : IScenePanels, IDisposable
         /// <summary>The document did not load: not tried again until it is another.</summary>
         public bool Failed { get; set; }
 
+        public HashSet<string>? Dependencies { get; set; }
+
         /// <summary>The document was loaded without its scripts (no game was running).</summary>
         public bool Inert { get; set; }
 
@@ -265,7 +267,8 @@ public sealed unsafe class UiPanels : IScenePanels, IDisposable
         panel.Loading = true;
         try
         {
-            panel.Document = _ui.LoadPanelDocument(panel.Context, path, panel.Entity, runScripts: live);
+            panel.Document = _ui.LoadPanelDocument(panel.Context, path, panel.Entity, runScripts: live, out HashSet<string> dependencies);
+            panel.Dependencies = dependencies;
         }
         finally
         {
@@ -286,6 +289,25 @@ public sealed unsafe class UiPanels : IScenePanels, IDisposable
         }
 
         panel.Document = 0;
+        panel.Dependencies = null;
+    }
+
+    internal void ReloadMatching(HashSet<string> changed)
+    {
+        if (_disposed || changed.Count == 0)
+        {
+            return;
+        }
+
+        foreach (Panel panel in _panels.Values)
+        {
+            string? path = _ui.PanelPathOf(panel.Component.Document);
+            if ((path is not null && changed.Contains(path)) || (panel.Dependencies?.Overlaps(changed) ?? false))
+            {
+                panel.Reload = true;
+                panel.Failed = false;
+            }
+        }
     }
 
     private void Drop(ulong key)

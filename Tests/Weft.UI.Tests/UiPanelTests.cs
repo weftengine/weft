@@ -389,6 +389,23 @@ public sealed class UiPanelTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.Empty(rig.Scripts.Problems);
     }
 
+    [Fact]
+    public void ReloadPagesReloadsAPanelWhenItsJavaScriptChanges()
+    {
+        using var rig = new Rig(Device);
+        rig.Scripts.Rig.Write("panel.js", "document.getElementById('fill').style.backgroundColor = '#ff0000';");
+        rig.Scripts.Rig.Write("screen.html", "<!DOCTYPE html><head><style>body{width:100%;height:100%;} #fill{width:100%;height:100%;}</style></head><body><div id='fill'></div><script src='panel.js'></script></body>");
+        _ = rig.Panel(document: "res://screen.html");
+        AssertRed(rig.Middle());
+
+        rig.Scripts.Rig.Write("panel.js", "document.getElementById('fill').style.backgroundColor = '#0000ff';");
+        rig.Ui.ReloadPages(["res://panel.js"]);
+        (byte r, byte g, byte b) = rig.Middle();
+
+        Assert.True(b > 200 && r < 50 && g < 50, $"expected blue after reload, got ({r},{g},{b})");
+        Assert.Empty(rig.Scripts.Problems);
+    }
+
     private static List<string> Sorted(List<string> lines)
     {
         var sorted = new List<string>(lines);

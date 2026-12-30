@@ -12,7 +12,7 @@ namespace Weft.Native.Tests;
 
 /// <summary>RmlUi through our C API: layout, drawing (what the host is handed), the element tree and its handles, events, files and styles. RmlUi is process-wide, so these run one at a time.</summary>
 [Collection("rmlui")]
-public sealed unsafe class RmlUiSmokeTests : IDisposable
+public sealed unsafe partial class RmlUiSmokeTests : IDisposable
 {
     /// <summary>What the host functions recorded, reached through the <c>user</c> pointer.</summary>
     private sealed class HostState

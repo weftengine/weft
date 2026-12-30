@@ -490,4 +490,25 @@ public class GamePackerTests
         Assert.True(XmlBinary.IsBinary(Mount(pack).ReadAllBytes("res://scenes/start.wscn")));
         Assert.True(sealedPack.Parts.Count > 1);
     }
+
+    [Fact]
+    public void UiPagesAndJavaScriptStayTextInPlainAndCookedPacks()
+    {
+        using var game = new Game();
+        game.Populate();
+        game.Write("ui/page.html", "<!DOCTYPE html><script src=\"app.js\"></script>");
+        game.Write("ui/style.css", "body { color: white; }");
+        game.Write("ui/app.js", "game.post('ready', 1);");
+        game.Import();
+
+        foreach (bool cooked in new[] { false, true })
+        {
+            PackReport report = GamePacker.Pack(game.Request(cooked ? "cooked.wpak" : "plain.wpak", cooked: cooked));
+            using var pack = PackSource.Open(report.Parts[0]);
+            VirtualFileSystem files = Mount(pack);
+            Assert.Equal("game.post('ready', 1);", files.ReadAllText("res://ui/app.js"));
+            Assert.Equal("body { color: white; }", files.ReadAllText("res://ui/style.css"));
+            Assert.Equal("<!DOCTYPE html><script src=\"app.js\"></script>", files.ReadAllText("res://ui/page.html"));
+        }
+    }
 }

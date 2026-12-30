@@ -56,7 +56,12 @@ public class HotReloaderTests
 
     private static string Core(GameFixture game, string relative) => Path.Combine(game.Root, "res", "packages", "core", relative);
 
-    private static void Edit(GameFixture game, string relative, string text) => File.WriteAllText(Core(game, relative), text);
+    private static void Edit(GameFixture game, string relative, string text)
+    {
+        string path = Core(game, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+    }
 
     private static GameFixture Game()
     {
@@ -295,6 +300,7 @@ public class HotReloaderTests
             Assert.Empty(later.Shaders);
             Assert.Empty(later.Modules);
             Assert.True(later.Documents is null or { Count: 0 });
+            Assert.True(later.Pages is null or { Count: 0 });
             Thread.Sleep(25);
         }
     }
@@ -451,5 +457,33 @@ public class HotReloaderTests
 
         Assert.Equal(documents.Select(d => "res://" + d.File), reported);
         Assert.Equal(reported, raised);
+    }
+
+    [Fact]
+    public void ChangedUiPagesStyleSheetsAndJavaScriptAreReported()
+    {
+        using GameFixture game = Game();
+        Edit(game, "ui/page.html", "<!DOCTYPE html><script src=\"app.js\"></script>");
+        Edit(game, "ui/style.css", "body {}");
+        Edit(game, "ui/app.js", "1");
+        using HotReloader reloader = Watch(game.Files, game.Vm!, game.Packages, s_debounce);
+        var raised = new SortedSet<string>(StringComparer.Ordinal);
+        reloader.PagesChanged += raised.UnionWith;
+
+        Edit(game, "ui/page.html", "<!DOCTYPE html><body>hi</body>");
+        Edit(game, "ui/style.css", "body { color: white; }");
+        Edit(game, "ui/app.js", "2");
+
+        var reported = new SortedSet<string>(StringComparer.Ordinal);
+        string[] expected = ["mod://core/ui/app.js", "mod://core/ui/page.html", "mod://core/ui/style.css", "res://packages/core/ui/app.js", "res://packages/core/ui/page.html", "res://packages/core/ui/style.css"];
+        DateTime end = DateTime.UtcNow.AddSeconds(10);
+        while (reported.Count < expected.Length && DateTime.UtcNow < end)
+        {
+            reported.UnionWith(reloader.Poll().Pages ?? []);
+            Thread.Sleep(25);
+        }
+
+        Assert.Equal(expected, reported);
+        Assert.Equal(expected, raised);
     }
 }

@@ -20,6 +20,7 @@ namespace Weft.Scripting;
 /// <param name="NeedsRestart">Changes that only take effect when the game starts again: a package's manifest, a script that runs once.</param>
 /// <param name="Failures">What could not be reloaded and why; the old version stays.</param>
 /// <param name="Documents">Authored documents (<see cref="AuthoredAssets.Extensions"/>: scenes, prefabs) that changed under <c>res://</c> or <c>mod://</c>, for the host to read again.</param>
+/// <param name="Pages">UI pages and their files (<c>.html</c>, <c>.css</c>, <c>.js</c>) that changed under <c>res://</c> or <c>mod://</c>, for the UI system to reload affected pages.</param>
 public sealed record ReloadReport(
     IReadOnlyList<string> Modules,
     bool DefsReloaded,
@@ -27,12 +28,13 @@ public sealed record ReloadReport(
     IReadOnlyList<string> Shaders,
     IReadOnlyList<string> NeedsRestart,
     IReadOnlyList<(string Path, string Message)> Failures,
-    IReadOnlyList<string>? Documents = null)
+    IReadOnlyList<string>? Documents = null,
+    IReadOnlyList<string>? Pages = null)
 {
     /// <summary>How many files changed, with the ones nothing is done about (a text file, a file of a script nobody has loaded): what lists files looks at them again.</summary>
     public int Changes { get; init; }
 
-    public bool Any => Modules.Count > 0 || DefsReloaded || Assets.Count > 0 || Shaders.Count > 0 || NeedsRestart.Count > 0 || Failures.Count > 0 || Documents is { Count: > 0 };
+    public bool Any => Modules.Count > 0 || DefsReloaded || Assets.Count > 0 || Shaders.Count > 0 || NeedsRestart.Count > 0 || Failures.Count > 0 || Documents is { Count: > 0 } || Pages is { Count: > 0 };
 }
 
 /// <summary>
@@ -81,6 +83,9 @@ public sealed class HotReloader : IDisposable
     /// </summary>
     public event Action<IReadOnlyList<string>>? DocumentsChanged;
 
+    /// <summary>Raised with the paths of UI page files (<c>.html</c>, <c>.css</c>, <c>.js</c>) that changed under <c>res://</c> or <c>mod://</c>, for the UI system to reload affected pages. Called on the thread that calls <see cref="Poll"/>.</summary>
+    public event Action<IReadOnlyList<string>>? PagesChanged;
+
     /// <summary>
     /// Lets the host import what changed somewhere else than in <see cref="Poll"/> (the editor does it on a worker thread, so that a model or a texture does not stop its window). It is called, on the thread that calls
     /// <see cref="Poll"/>, with the paths that changed and what <see cref="Poll"/> would do once they are imported (raise <see cref="AssetsChanged"/>, <see cref="ShadersChanged"/> or <see cref="DocumentsChanged"/>), and
@@ -126,6 +131,7 @@ public sealed class HotReloader : IDisposable
         var assets = new List<string>();
         var shaders = new List<string>();
         var documents = new List<string>();
+        var pages = new List<string>();
         var restart = new List<string>();
         var failures = new List<(string, string)>();
         bool defs = false;
@@ -190,6 +196,10 @@ public sealed class HotReloader : IDisposable
             {
                 documents.Add(path);
             }
+            else if ((extension == AssetFormats.Html.Extension || extension == AssetFormats.Css.Extension || extension == AssetFormats.Js.Extension) && (path.StartsWith("res://", StringComparison.Ordinal) || path.StartsWith("mod://", StringComparison.Ordinal)))
+            {
+                pages.Add(path);
+            }
             else if ((extension == AssetFormats.XmlData.Extension || extension == ".xsd") && _packages is not null && IsDefinitionFile(path))
             {
                 defs = true;
@@ -253,12 +263,17 @@ public sealed class HotReloader : IDisposable
             }
         }
 
+        if (pages.Count > 0)
+        {
+            PagesChanged?.Invoke(pages);
+        }
+
         foreach (string path in restart)
         {
             Log.Warn("HotReload", $"{path} changed: restart the game to use it.");
         }
 
-        return new ReloadReport(modules, defs, assets, shaders, restart, failures, documents) { Changes = changes.Count };
+        return new ReloadReport(modules, defs, assets, shaders, restart, failures, documents, pages) { Changes = changes.Count };
     }
 
     /// <summary>Whether the document is one of the project's files an importer takes (<see cref="AssetImporter.Defaults"/> or the importers the host gave).</summary>

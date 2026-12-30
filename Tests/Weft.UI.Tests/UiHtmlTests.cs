@@ -141,14 +141,15 @@ public sealed class UiHtmlTests
     }
 
     [Fact]
-    public void AScriptThatIsNotLuauIsNotRun()
+    public void AScriptOfAnotherLanguageIsNotRun()
     {
         using var rig = new ScriptedRig();
 
-        Load(rig, "<!DOCTYPE html><script>print('javascript')</script><script type='module'>print('module')</script><div>x</div>");
+        Load(rig, "<!DOCTYPE html><script type='text/lua'>print('lua')</script><script type='module'>print('module')</script><div>x</div>");
 
         Assert.Empty(rig.Output);
         Assert.Contains(rig.Problems, p => p.Contains("text/luau", StringComparison.Ordinal));
+        Assert.Contains(rig.Problems, p => p.Contains("modules are not supported", StringComparison.Ordinal));
     }
 
     [Fact]

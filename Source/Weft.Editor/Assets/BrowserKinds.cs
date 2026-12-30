@@ -29,7 +29,7 @@ public enum BrowserKind
     /// <summary>Sounds and sound events.</summary>
     Sounds,
 
-    /// <summary>Luau scripts.</summary>
+    /// <summary>Scripts (Luau and JavaScript).</summary>
     Scripts,
 
     /// <summary>Data, curves, texts and documents.</summary>

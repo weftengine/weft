@@ -13,6 +13,7 @@ Weft.Runtime --game Samples/Mods --watch
 | File type | Reload behavior |
 | --- | --- |
 | **`.luau`** (`require`d modules & [behaviours](../scripting/behaviours.md#hot-reload)) | Re-executed and updated **in place** (see below). Unrequired modules are not loaded. |
+| **UI pages** (`.html`, `.css`, `.js`) | Open screen documents reload in place (keeping their visibility/modal state and document-level `listen`/`on_post` handlers); [panels in the world](../ui/in-the-world.md) reload when updated or drawn. |
 | **Definitions & schemas** (`Content/`, `Schema/`) | Reloaded; `defs.on_change` listeners are invoked. |
 | **Models & images** (`.glb`, `.gltf`, `.fbx`, `.obj`, `.dae`, `.bin`, `.mtl`, images, `.wimp`) | Re-imported automatically (if `imported/index.xml` exists) and loaded again, by whichever address the game uses for them (`res://packages/core/car.glb` or `mod://core/car.glb`). |
 | **Animation clips** (in model files) | Every character that plays a clip of the file, also from another model or in a graph, goes on with the new one. |

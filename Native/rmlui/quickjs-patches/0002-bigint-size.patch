@@ -1,0 +1,18 @@
+quickjs: a BigInt has at most 64 Kbit
+
+Multiplication, division and the conversion to and from text grow with the square of the size, in one step that nothing can stop: with the upstream limit of 1 Mbit, one toString() took two seconds. At 64 Kbit the slowest takes a few milliseconds. A larger
+one is a RangeError, as before.
+
+diff --git a/quickjs-amalgam.c b/quickjs-amalgam.c
+index 0c9cd6b..312d46c 100644
+--- a/quickjs-amalgam.c
++++ b/quickjs-amalgam.c
+@@ -10201,7 +10201,7 @@ typedef uint64_t js_dlimb_t;
+ /* Must match the size of short_big_int in JSValueUnion */
+ #define JS_LIMB_BITS 32
+ #define JS_SHORT_BIG_INT_BITS JS_LIMB_BITS
+-#define JS_BIGINT_MAX_SIZE ((1024 * 1024) / JS_LIMB_BITS) /* in limbs */
++#define JS_BIGINT_MAX_SIZE ((64 * 1024) / JS_LIMB_BITS) /* in limbs: multiplication, division and conversion are quadratic */
+ #define JS_SHORT_BIG_INT_MIN INT32_MIN
+ #define JS_SHORT_BIG_INT_MAX INT32_MAX
+ 

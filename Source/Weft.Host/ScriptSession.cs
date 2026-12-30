@@ -1194,7 +1194,8 @@ public sealed partial class ScriptSession : IDisposable
                         }
                     }
                 };
-                Log.Info("Runtime", "Watching for changes: scripts that were required, definitions and assets are reloaded when their files change.");
+                reloader.PagesChanged += parts.Ui.ReloadPages;
+                Log.Info("Runtime", "Watching for changes: scripts that were required, UI pages, definitions and assets are reloaded when their files change.");
             }
 
             replication.SmoothSteps = !start.DedicatedServer;

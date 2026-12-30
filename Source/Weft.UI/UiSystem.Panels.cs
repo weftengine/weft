@@ -120,7 +120,7 @@ public sealed unsafe partial class UiSystem
     /// <summary>
     /// Loads and shows the document of a panel into the panel's context. Its scripts run as the package that has the file, and see the panel's entity as <c>entity</c>. 0 when it does not load.
     /// </summary>
-    internal ulong LoadPanelDocument(ArContext* context, string path, Entity entity, bool runScripts)
+    internal ulong LoadPanelDocument(ArContext* context, string path, Entity entity, bool runScripts, out HashSet<string> dependencies)
     {
         // With no game running (an editor) no script runs, and the document is read as the host reads.
         object? caller = runScripts && ScriptEnvironments is { } environments ? environments.OwnerOfFile(path) ?? s_nobody : null;
@@ -128,6 +128,9 @@ public sealed unsafe partial class UiSystem
         bool beforeOff = _scriptsOff;
         _scriptsOff = !runScripts;
         Entity beforeEntity = _loadingEntity;
+        HashSet<string>? previousDeps = _loadingDependencies;
+        dependencies = NewDependencies(path);
+        _loadingDependencies = dependencies;
         _loadingContext = context;
         _loadingEntity = entity;
         try
@@ -163,6 +166,7 @@ public sealed unsafe partial class UiSystem
         }
         finally
         {
+            _loadingDependencies = previousDeps;
             _loadingContext = before;
             _scriptsOff = beforeOff;
             _loadingEntity = beforeEntity;

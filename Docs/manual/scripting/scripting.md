@@ -1,6 +1,6 @@
 # Scripting
 
-Luau is Weft's scripting language for both base games and mods. Scripts run in a single sandboxed VM with per-owner memory/time budgets, `require`-by-string, ECS queries/systems, [behaviours](behaviours.md), [tasks](tasks.md), and [tweens](tweens.md).
+Luau is the language of games and mods (JavaScript runs only inside [UI pages](../ui/javascript.md)). Scripts run in a single sandboxed VM with per-owner memory/time budgets, `require`-by-string, ECS queries/systems, [behaviours](behaviours.md), [tasks](tasks.md), and [tweens](tweens.md).
 
 ## Sandbox and budgets
 
@@ -167,7 +167,7 @@ end, "on_update")
 
 ## Definitions for the editor
 
-Generate type definitions (`weft.d.luau`) and `@engine` module stubs for `luau-lsp`:
+Generate type definitions (`weft.d.luau`, plus `weft-ui.d.ts` for `game` in JavaScript UI pages) and `@engine` module stubs for `luau-lsp`:
 
 ```sh
 Weft.Runtime --luau-defs Bin/defs

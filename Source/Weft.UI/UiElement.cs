@@ -6,6 +6,13 @@ using Weft.Reflection;
 
 namespace Weft.UI;
 
+internal enum DocumentDisplay
+{
+    Hidden,
+    Shown,
+    Modal,
+}
+
 /// <summary>
 /// An element of a document (a <c>div</c>, a text node, a whole document) as scripts hold it. The object is a handle: it names the element without keeping it alive, so one whose element has been destroyed
 /// (its document was closed, an ancestor was destroyed) is <see cref="IsAlive"/> false and every call on it does nothing or answers "none". An element made with <see cref="CreateElement"/> or
@@ -13,7 +20,7 @@ namespace Weft.UI;
 /// when the script lets go of it, and one in a tree lives as long as the tree does. Elements are made, moved and changed here.
 /// </summary>
 [WeftClass]
-public sealed unsafe partial class UiElement : EngineObject
+public sealed unsafe partial class UiElement : EngineObject, IVariadicCalls
 {
     private readonly UiSystem _system;
 
@@ -28,7 +35,11 @@ public sealed unsafe partial class UiElement : EngineObject
     }
 
     /// <summary>The handle of the C API (<see cref="EngineObject.Handle"/> is the script's).</summary>
-    internal ulong Native { get; }
+    internal ulong Native { get; private set; }
+
+    internal DocumentDisplay Display { get; private set; }
+
+    internal void ReplaceNative(ulong handle) => Native = handle;
 
     private UiElement? Wrap(ulong handle) => handle == 0 ? null : new UiElement(_system, handle);
 
@@ -123,14 +134,26 @@ public sealed unsafe partial class UiElement : EngineObject
 
     /// <summary>Makes the document visible (and it starts to be drawn and to take input).</summary>
     [Method]
-    public void Show() => Rml.DocumentShow(Native);
+    public void Show()
+    {
+        Display = DocumentDisplay.Shown;
+        Rml.DocumentShow(Native);
+    }
 
     /// <summary>Shows the document as a modal menu: it takes and keeps the focus, arrows and Tab move between its controls, and other documents do not react to input. Focus is shown visibly unless the mouse was used last.</summary>
     [Method]
-    public void ShowModal() => _system.ShowModal(Native);
+    public void ShowModal()
+    {
+        Display = DocumentDisplay.Modal;
+        _system.ShowModal(Native);
+    }
 
     [Method]
-    public void Hide() => Rml.DocumentHide(Native);
+    public void Hide()
+    {
+        Display = DocumentDisplay.Hidden;
+        Rml.DocumentHide(Native);
+    }
 
     /// <summary>Unloads the document: everything in it is destroyed. Call it on the document.</summary>
     [Method]
@@ -363,6 +386,51 @@ public sealed unsafe partial class UiElement : EngineObject
     /// <summary>Takes back a listener of this element (the number <see cref="Listen"/> returned); the same as <see cref="UiSystem.Unlisten"/>.</summary>
     [Method]
     public bool Unlisten(long token) => _system.Unlisten(token);
+
+    // ---- JavaScript of the page ----
+
+    /// <summary>The bytes that the JavaScript of this document has allocated: -1 when it has none (or this is not a document), 0 when its scripts have been turned off.</summary>
+    public long JavaScriptMemory => Rml.DocumentJavascriptMemory(Native);
+
+    /// <summary>
+    /// Gives a value (a number, string, boolean, nil, list or table of named fields, at most 1 MiB and 64 levels) to the handler that the document's JavaScript set with <c>game.on(name, …)</c>. False when there is
+    /// none. In Luau: <c>document:post(name, value)</c>.
+    /// </summary>
+    public bool Post(string name, Value value) => _system.PostToPage(this, name, value);
+
+    void IVariadicCalls.CallVariadic(string method, ReadOnlySpan<Value> arguments)
+    {
+        if (arguments.Length is < 1 or > 2 || arguments[0].Kind != ValueKind.String)
+        {
+            throw new ValueException("expected post(name, value)");
+        }
+
+        Post(arguments[0].ToStringValue(), arguments.Length > 1 ? arguments[1] : default);
+    }
+
+    /// <summary>
+    /// Calls <paramref name="handler"/> with the value each time the document's JavaScript calls <c>game.post(name, value)</c>. The value is a copy, and data from the page: a page of a mod may send anything. Returns a
+    /// number for <see cref="UiSystem.Unlisten"/>.
+    /// </summary>
+    [Method]
+    public long OnPost(string name, ScriptFunction handler)
+    {
+        ulong document = DocumentHandle();
+        try
+        {
+            ulong token = _system.ListenForPost(this, document, name, handler);
+            if (token != 0)
+            {
+                ScriptScope.OnReload(() => _system.Unlisten((long)token));
+            }
+
+            return (long)token;
+        }
+        finally
+        {
+            Rml.ElementRelease(document);
+        }
+    }
 
     protected override void OnDestroyed()
     {

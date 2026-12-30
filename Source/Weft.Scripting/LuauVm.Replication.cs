@@ -79,7 +79,7 @@ public sealed unsafe partial class LuauVm
     /// A value of a remote call's arguments: nil, a boolean, a number, a string, a vector, a Quat, a buffer, an engine object (only as the connection that some calls take first), and tables that are either lists (keys 1 to n)
     /// or records (string keys) of those. A table with other keys, a function or a thread is an error that says which argument.
     /// </summary>
-    private Value ReadCallValue(State* L, int index, int depth)
+    private Value ReadCallValue(State* L, int index, int depth, int maxDepth = CallDepth)
     {
         switch ((LuaType)Lua.Type(L, index))
         {
@@ -90,7 +90,7 @@ public sealed unsafe partial class LuauVm
             case LuaType.Tuserdata when !IsQuat(L, index):
                 return Value.Object(GetObject(L, index));
             case LuaType.Ttable:
-                return ReadCallTable(L, index, depth);
+                return ReadCallTable(L, index, depth, maxDepth);
             case LuaType.Tfunction:
             case LuaType.Tthread:
                 throw new ValueException($"a {Stack.TypeName(L, index)} cannot be sent in a remote call");
@@ -99,11 +99,11 @@ public sealed unsafe partial class LuauVm
         }
     }
 
-    private Value ReadCallTable(State* L, int index, int depth)
+    private Value ReadCallTable(State* L, int index, int depth, int maxDepth)
     {
-        if (depth >= CallDepth)
+        if (depth >= maxDepth)
         {
-            throw new ValueException($"a table in a remote call is nested deeper than {CallDepth} levels (is it a cycle?)");
+            throw new ValueException($"a table in a remote call is nested deeper than {maxDepth} levels (is it a cycle?)");
         }
 
         int table = Lua.Absindex(L, index);
@@ -123,7 +123,7 @@ public sealed unsafe partial class LuauVm
                     CountCopied(1, 1);
                     CountCopiedText(L, -1);
                     record ??= new ScriptRecord();
-                    _ = record.With(Stack.ReadText(L, -2), ReadCallValue(L, -1, depth + 1) is { IsNil: false } field ? field : throw new ValueException("a record in a remote call cannot hold nil"));
+                    _ = record.With(Stack.ReadText(L, -2), ReadCallValue(L, -1, depth + 1, maxDepth) is { IsNil: false } field ? field : throw new ValueException("a record in a remote call cannot hold nil"));
                 }
                 else if (!Stack.Is(L, -2, LuaType.Tnumber))
                 {
@@ -157,7 +157,7 @@ public sealed unsafe partial class LuauVm
             try
             {
                 CountCopiedText(L, -1);
-                items.Add(ReadCallValue(L, -1, depth + 1));
+                items.Add(ReadCallValue(L, -1, depth + 1, maxDepth));
             }
             finally
             {

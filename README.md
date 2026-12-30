@@ -12,7 +12,7 @@
 
 **A free, open-source C# 3D engine made for crunching numbers.**
 
-Weft is a set of small `Weft.*` libraries on top of SDL3, Vulkan, Flecs, Luau, Jolt, OpenAL Soft, GameNetworkingSockets, Dear ImGui, and RmlUi. Built for simulations with large worlds and heavy per-frame arithmetic. The editor and dev builds run on CoreCLR; shipped games compile with NativeAOT. Games and mods are written in Luau and XML data.
+Weft is a set of small `Weft.*` libraries on top of SDL3, Vulkan, Flecs, Luau, Jolt, OpenAL Soft, GameNetworkingSockets, Dear ImGui, and RmlUi. Built for simulations with large worlds and heavy per-frame arithmetic. The editor and dev builds run on CoreCLR; shipped games compile with NativeAOT. Games and mods are written in Luau and XML data; UI pages may also run JavaScript.
 
 > **Pre-alpha.** APIs change without notice. Developed on Linux with Vulkan; Windows is built and tested in CI; Metal (macOS) compiles but is untested on a GPU. [Help wanted](#help-wanted).
 
@@ -44,7 +44,7 @@ Weft is a set of small `Weft.*` libraries on top of SDL3, Vulkan, Flecs, Luau, J
 | `Weft.Export` | Standalone game export, platform runtimes, encrypted packs |
 | `Weft.Physics` | Jolt double-precision physics, vehicles, hitches, character controller |
 | `Weft.Audio`, `Weft.Network`, `Weft.Steam` | OpenAL Soft, GameNetworkingSockets, Steamworks |
-| `Weft.UI`, `Weft.DevTools` | RmlUi with Luau; Dear ImGui dev tools |
+| `Weft.UI`, `Weft.DevTools` | RmlUi with Luau and page JavaScript; Dear ImGui dev tools |
 | `Weft.Host`, `Weft.Runtime`, `Weft.Editor` | Game session/world host, standalone runtime, ImGui editor with play-in-editor |
 
 ### Built on
