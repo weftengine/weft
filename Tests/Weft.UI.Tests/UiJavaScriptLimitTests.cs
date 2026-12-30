@@ -53,8 +53,8 @@ public sealed class UiJavaScriptLimitTests
         {
             var watch = Stopwatch.StartNew();
             Load(rig, $"<body><script>{setup};\nfor (;;) {{ {step} }}</script>");
-            // What a slow machine adds is small beside what these took.
-            Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(700), $"took {watch.Elapsed.TotalMilliseconds} ms\n" + string.Join('\n', rig.Problems));
+            // One step over the limit took 0.76 s on a busy CI machine; without the check these took seconds or hours.
+            Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(1500), $"took {watch.Elapsed.TotalMilliseconds} ms\n" + string.Join('\n', rig.Problems));
             Assert.NotEmpty(rig.Problems);
         }
         finally

@@ -461,8 +461,16 @@ public class AnimationStateMachineTests
         }
 
         Frames(100);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Frames(200);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        // The least of a few rounds: the runtime may allocate once on the thread, and a machine that allocates does so in every round.
+        long least = long.MaxValue;
+        for (int round = 0; round < 4; round++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Frames(200);
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        Assert.Equal(0, least);
     }
 }
