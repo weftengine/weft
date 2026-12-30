@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+#a { width: 100px; height: 30px; overflow: hidden; }
+#b { height: 100px; }
+#c { width: 100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#d { width: 80px; white-space: nowrap; }
+#e { width: 120px; height: 40px; overflow: auto; }
+</style>
+</head>
+<body>
+<div id="a"><div id="b"></div></div><div id="c">A very long line that does not fit at all</div><div id="d"><span id="s">A very long line that does not fit</span></div>
+<div id="e"><div id="f" style="height: 90px"></div></div><div id="end" style="height: 4px"></div>
+</body>
+</html>

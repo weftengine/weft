@@ -2005,6 +2005,18 @@ namespace weft::css
                 return true;
             if (name == "list-style" || name == "list-style-type")
                 return lower == "none" || Unsupported("list markers are not drawn");
+            // A word too long for its line is broken: what `word-break: break-word` does here.
+            if (name == "overflow-wrap" || name == "word-wrap")
+            {
+                if (lower == "normal")
+                    return true;
+                if (lower != "break-word" && lower != "anywhere")
+                    return false;
+                const Property* breaking = d.out.GetProperty(PropertyId::WordBreak);
+                if (breaking != nullptr && breaking->Get<int>() == static_cast<int>(Rml::Style::WordBreak::BreakAll))
+                    return true;
+                return specification.ParsePropertyDeclaration(d.out, "word-break", "break-word");
+            }
             if (name == "user-select")
                 return lower == "none" || lower == "auto" || Unsupported("only text fields have text that can be selected");
             if (name == "outline" || name == "outline-style")
@@ -3046,6 +3058,7 @@ namespace weft::css
         g_ids.animationFill = add("animation-fill-mode", "", "string");
         g_ids.rootFontSize = add("-weft-root-font-size", "0px", "length_percent");
         weft::grid::RegisterProperties();
+        Rml::StyleSheetSpecification::RegisterProperty("order", "0", false, true).AddParser("number");
     }
 
     bool Declare(const PropertySpecification& specification, PropertyDictionary& dictionary, const std::string& name, const std::string& value)

@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+#g { display: grid; width: 420px; grid-template-columns: 100px 1fr 2fr; grid-auto-rows: 30px; gap: 6px 10px; }
+#n { display: grid; width: 300px; grid-template-columns: repeat(3, 1fr); grid-template-areas: "head head head" "side main main"; grid-template-rows: 20px 40px; }
+#m { display: grid; width: 350px; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 5px; }
+#m div { height: 15px; }
+</style>
+</head>
+<body>
+<div id="g"><div id="a"></div><div id="b"></div><div id="c"></div><div id="d" style="grid-column: span 2"></div><div id="e"></div><div id="f" style="justify-self: end; align-self: center; width: 40px; height: 10px"></div></div>
+<div id="n"><div id="h" style="grid-area: head"></div><div id="s" style="grid-area: side"></div><div id="o" style="grid-area: main"></div></div>
+<div id="m"><div id="m1"></div><div id="m2"></div><div id="m3"></div><div id="m4"></div></div>
+</body>
+</html>

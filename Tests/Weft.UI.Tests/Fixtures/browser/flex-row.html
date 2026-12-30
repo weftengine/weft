@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+.row { display: flex; width: 400px; height: 40px; gap: 10px; margin-bottom: 8px; }
+.row div { min-height: 10px; }
+</style>
+</head>
+<body>
+<div class="row" id="r1"><div id="a" style="flex: 1"></div><div id="b" style="flex: 2"></div><div id="c" style="width: 50px"></div></div>
+<div class="row" id="r2" style="justify-content: space-between"><div id="d" style="width: 60px"></div><div id="e" style="width: 60px"></div><div id="f" style="width: 60px"></div></div>
+<div class="row" id="r3" style="align-items: center; justify-content: center"><div id="g" style="width: 60px; height: 20px"></div><div id="h" style="width: 60px; height: 10px; align-self: flex-end"></div></div>
+<div class="row" id="r4"><div id="i" style="flex: 0 1 300px"></div><div id="j" style="flex: 0 3 300px"></div></div>
+<div class="row" id="r5" style="height: auto"><div id="k">text item</div><div id="l" style="margin-left: auto">last</div></div>
+</body>
+</html>

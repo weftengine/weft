@@ -326,10 +326,33 @@ namespace
             return translated;
         }
 
-        // Not Factory::InstanceElementText: what it is given is RML, and this is the text itself, a '<' in it included.
-        void Text(std::string_view raw, Rml::Element& parent)
+        // A blank between two pieces of content is a space between words or boxes. One at the start or the end of its parent is left out,
+        // as is one where it can mean nothing. Layout gives it no room between blocks, or in a flex or grid container.
+        static bool Separates(lxb_dom_node_t* node, const Rml::Element& parent)
         {
-            if (IsBlank(raw))
+            const Rml::String& tag = parent.GetTagName();
+            for (const char* without : {"table", "thead", "tbody", "tfoot", "tr", "colgroup", "select", "optgroup", "tabset", "tabs", "head", "html"})
+            {
+                if (tag == without)
+                    return false;
+            }
+            auto content = [node](bool forward) {
+                lxb_dom_node_t* other = forward ? node->next : node->prev;
+                // Not further than a few comments: a page of nothing but them would be searched once for each blank.
+                for (int skipped = 0; other != nullptr && skipped < 16; other = forward ? other->next : other->prev, ++skipped)
+                {
+                    if (other->type == LXB_DOM_NODE_TYPE_ELEMENT || (other->type == LXB_DOM_NODE_TYPE_TEXT && !IsBlank(DataOf(other))))
+                        return true;
+                }
+                return false;
+            };
+            return content(false) && content(true);
+        }
+
+        // Not Factory::InstanceElementText: what it is given is RML, and this is the text itself, a '<' in it included.
+        void Text(std::string_view raw, Rml::Element& parent, bool separates)
+        {
+            if (IsBlank(raw) && !separates)
                 return;
             std::string text = Translated(std::string(raw));
 
@@ -385,7 +408,7 @@ namespace
         {
             if (node->type == LXB_DOM_NODE_TYPE_TEXT)
             {
-                Text(DataOf(node), parent);
+                Text(DataOf(node), parent, Separates(node, parent));
                 return;
             }
 

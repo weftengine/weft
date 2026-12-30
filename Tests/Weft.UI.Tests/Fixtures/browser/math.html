@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+#wrap { width: 500px; height: 200px; }
+#wrap > div { height: 12px; margin-bottom: 2px; }
+#a { width: calc(100% - 20px); }
+#b { width: min(50%, 180px); }
+#c { width: max(25%, 180px); }
+#d { width: clamp(100px, 50%, 200px); }
+#e { width: calc(2 * (10% + 5px)); margin-left: calc(10% - 10px); }
+#f { height: calc(25% - 10px) !important; width: 40px; padding-left: calc(1em + 2%); }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="a"></div><div id="b"></div><div id="c"></div><div id="d"></div><div id="e"></div><div id="f"></div></div>
+</body>
+</html>

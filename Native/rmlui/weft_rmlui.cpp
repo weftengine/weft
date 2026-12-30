@@ -1945,16 +1945,35 @@ extern "C"
         return 0;
     }
 
+    // Children by number: elements and texts, not the blanks between them (a page's own script sees those, as in a browser).
+    static bool IsBlankText(Rml::Element* child)
+    {
+        auto* text = rmlui_dynamic_cast<Rml::ElementText*>(child);
+        return text != nullptr && text->GetText().find_first_not_of(" \t\r\n\f") == Rml::String::npos;
+    }
+
     WEFT_RMLUI_API int32_t ar_element_child_count(ArElement element)
     {
         Rml::Element* e = Get(element);
-        return e != nullptr ? e->GetNumChildren() : -1;
+        if (e == nullptr)
+            return -1;
+        int32_t count = 0;
+        for (int i = 0; i < e->GetNumChildren(); i++)
+            count += IsBlankText(e->GetChild(i)) ? 0 : 1;
+        return count;
     }
 
     WEFT_RMLUI_API ArElement ar_element_child(ArElement element, int32_t index)
     {
         Rml::Element* e = Get(element);
-        return e != nullptr && index >= 0 && index < e->GetNumChildren() ? Allocate(e->GetChild(index)) : 0;
+        if (e == nullptr || index < 0)
+            return 0;
+        for (int i = 0; i < e->GetNumChildren(); i++)
+        {
+            if (!IsBlankText(e->GetChild(i)) && index-- == 0)
+                return Allocate(e->GetChild(i));
+        }
+        return 0;
     }
 
     WEFT_RMLUI_API int32_t ar_element_children(ArElement element, ArElement* handles, int32_t capacity)

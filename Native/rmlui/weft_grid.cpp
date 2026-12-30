@@ -15,6 +15,7 @@
 #include <intrin.h>
 #endif
 
+#include <RmlUi/Core/ElementText.h>
 #include <RmlUi/Core/Box.h>
 #include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/Element.h>
@@ -3099,6 +3100,12 @@ namespace weft::grid
                     const ComputedValues& cc = child->GetComputedValues();
                     if (cc.display() == Style::Display::None)
                         continue;
+                    // A blank between two items is not an item.
+                    if (auto* text = rmlui_dynamic_cast<Rml::ElementText*>(child); text != nullptr && text->GetText().find_first_not_of(" \t\r\n\f") == std::string::npos)
+                    {
+                        text->ClearLines();
+                        continue;
+                    }
                     if (cc.position() == Style::Position::Absolute || cc.position() == Style::Position::Fixed)
                     {
                         if (is_abs_cb)
