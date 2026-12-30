@@ -13,6 +13,11 @@ namespace Weft.UI.Tests;
 [Collection("gpu")]
 public sealed class UiJavaScriptDomTests
 {
+    private sealed class LimitsBack : IDisposable
+    {
+        public void Dispose() => UiSystem.SetJavaScriptLimits();
+    }
+
     private const string Head = "<!DOCTYPE html><style>button, div, input, p, select, span, textarea { display: block; height: 10px; margin: 0; padding: 0; }</style>";
 
     private static UiElement Load(ScriptedRig rig, string page, string name = "ui/dom.html")
@@ -600,6 +605,11 @@ public sealed class UiJavaScriptDomTests
     public void AbortingManyListenersOnOneElementFinishesQuickly()
     {
         using var rig = new ScriptedRig();
+
+        // The usual limit of one run is too short for a slow machine: the bound here is the one below, which a search that grows with the square would miss.
+        // A page takes its limit when it is made, so it is raised before the page is loaded.
+        UiSystem.SetJavaScriptLimits(time: TimeSpan.FromSeconds(5), frameTime: TimeSpan.FromSeconds(5));
+        using var limits = new LimitsBack();
         UiElement document = Load(rig, Head + """
             <body><button id="add">add</button><button id="go">go</button><p id="out"></p>
             <script>

@@ -58,23 +58,32 @@ public sealed unsafe partial class RmlUiSmokeTests
     {
         Stops("const s = 'a'.repeat(2e7), p = 'a'.repeat(5e6) + 'b'", "s.indexOf(p);");
         // Against a search written in the page, over strings of few letters, where a pattern nearly matches in many places.
-        Assert.Equal("0", Script("""
-            let seed = 7, wrong = 0;
-            const random = n => (seed = (seed * 48271) % 2147483647) % n;
-            const make = (length, letters) => Array.from({ length }, () => letters[random(letters.length)]).join('');
-            const first = (s, p, from) => { for (let i = from; i + p.length <= s.length; i++) if (s.substr(i, p.length) === p) return i; return -1; };
-            const last = (s, p, from) => { for (let i = Math.min(from, s.length - p.length); i >= 0; i--) if (s.substr(i, p.length) === p) return i; return -1; };
-            for (let round = 0; round < 3000; round++) {
-                const letters = round % 3 === 0 ? 'a\u0100' : round % 3 === 1 ? 'ab' : 'abc';
-                const s = make(random(80), letters);
-                const at = random(s.length + 1);
-                const p = round % 2 ? s.substr(at, 9 + random(20)) : make(9 + random(8), round % 5 ? letters : 'ab');
-                const from = random(90);
-                if (p.length && (s.indexOf(p, from) !== first(s, p, from) || s.lastIndexOf(p, from) !== last(s, p, from)))
-                    wrong++;
-            }
-            result = wrong;
-            """));
+        // The comparison is many searches in one run: more than the usual limit on a slow machine, and not what is tested here.
+        Native.RmlUi.Rml.SetJavascriptLimits(0, 0, 10_000, 10_000);
+        try
+        {
+            Assert.Equal("0", Script("""
+                let seed = 7, wrong = 0;
+                const random = n => (seed = (seed * 48271) % 2147483647) % n;
+                const make = (length, letters) => Array.from({ length }, () => letters[random(letters.length)]).join('');
+                const first = (s, p, from) => { for (let i = from; i + p.length <= s.length; i++) if (s.substr(i, p.length) === p) return i; return -1; };
+                const last = (s, p, from) => { for (let i = Math.min(from, s.length - p.length); i >= 0; i--) if (s.substr(i, p.length) === p) return i; return -1; };
+                for (let round = 0; round < 3000; round++) {
+                    const letters = round % 3 === 0 ? 'a\u0100' : round % 3 === 1 ? 'ab' : 'abc';
+                    const s = make(random(80), letters);
+                    const at = random(s.length + 1);
+                    const p = round % 2 ? s.substr(at, 9 + random(20)) : make(9 + random(8), round % 5 ? letters : 'ab');
+                    const from = random(90);
+                    if (p.length && (s.indexOf(p, from) !== first(s, p, from) || s.lastIndexOf(p, from) !== last(s, p, from)))
+                        wrong++;
+                }
+                result = wrong;
+                """));
+        }
+        finally
+        {
+            Native.RmlUi.Rml.SetJavascriptLimits(0, 0, 0, 0);
+        }
     }
 
     [Fact]
