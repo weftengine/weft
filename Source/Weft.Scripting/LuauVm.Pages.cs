@@ -27,7 +27,13 @@ public sealed unsafe partial class LuauVm
     {
         LuauVm vm = VmOf(L);
         EngineObject target = vm.GetObject(L, 1);
-        int count = Math.Min(Lua.Gettop(L) - 1, MaxClassListArguments);
+        int argCount = Lua.Gettop(L) - 1;
+        if (argCount > MaxClassListArguments)
+        {
+            throw new ValueException($"class_list:{method} takes at most {MaxClassListArguments} arguments");
+        }
+
+        int count = argCount;
         if (target is not IVariadicCalls calls)
         {
             throw new ValueException($"expected class_list:{method}(...)");
@@ -52,7 +58,7 @@ public sealed unsafe partial class LuauVm
         LuauVm vm = VmOf(L);
         EngineObject target = vm.GetObject(L, 1);
         int count = Lua.Gettop(L) - 1;
-        if (target is not IVariadicCalls calls || count > 2)
+        if (target is not IVariadicCalls calls || count is < 1 or > 2)
         {
             throw new ValueException("expected document:post(name, value)");
         }
