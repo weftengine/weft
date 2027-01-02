@@ -914,7 +914,14 @@ namespace
         void ProcessEvent(Rml::Event& event) override;
 
         // The element let go of us (it was destroyed, or we were removed): this is the one place a listener dies.
-        void OnDetach(Rml::Element*) override { g_listeners.erase(token); }
+        void OnDetach(Rml::Element*) override
+        {
+            const uint64_t id = token;
+            if (weft::IsScriptOnStack())
+                weft::AfterScripts([id] { g_listeners.erase(id); });
+            else
+                g_listeners.erase(id);
+        }
     };
 
     uint64_t DocumentId(Rml::ElementDocument* document) { return (uint64_t)(uintptr_t)document; }
@@ -923,6 +930,7 @@ namespace
     {
         if (weft::IsReadingHtml())
             return;
+        const uint64_t listenerToken = token;
         ScriptCall call;
         if (pending)
         {
@@ -931,13 +939,13 @@ namespace
             Rml::Element* current = event.GetCurrentElement();
             Rml::ElementDocument* document = current != nullptr ? current->GetOwnerDocument() : nullptr;
             if (document == nullptr || g_host.compile_inline_handler == nullptr
-                || g_host.compile_inline_handler(g_host.user, DocumentId(document), Allocate(document), token, pendingCode.c_str(), pendingWriter) == 0)
+                || g_host.compile_inline_handler(g_host.user, DocumentId(document), Allocate(document), listenerToken, pendingCode.c_str(), pendingWriter) == 0)
                 return;
         }
         if (g_host.on_event == nullptr)
             return;
         ArEvent wrapper{ &event };
-        g_host.on_event(g_host.user, token, &wrapper);
+        g_host.on_event(g_host.user, listenerToken, &wrapper);
     }
 
     // ---- Scripts in documents --------------------------------------------------------------------------------------------------------
@@ -1259,13 +1267,19 @@ namespace
 {
     Rml::Context* ContextOf(ArContext* context) { return reinterpret_cast<Rml::Context*>(context); }
 
+    struct ScopedLoadingDocument
+    {
+        bool previous;
+        ScopedLoadingDocument() : previous(g_loadingDocument) { g_loadingDocument = true; }
+        ~ScopedLoadingDocument() { g_loadingDocument = previous; }
+    };
+
     // Loads a document that gets the host's base stylesheet (also when its body is empty, which never asks for it).
     template <typename Load>
     Rml::ElementDocument* LoadWithBase(Load load)
     {
-        g_loadingDocument = true;
+        ScopedLoadingDocument loadingGuard;
         Rml::ElementDocument* document = load();
-        g_loadingDocument = false;
         if (document != nullptr)
             if (auto* mine = dynamic_cast<ArDocument*>(document))
                 mine->ApplyBase();
@@ -1512,6 +1526,7 @@ extern "C"
         Rml::ElementDocument* doc = DocumentOf(document);
         if (doc == nullptr || css == nullptr)
             return false;
+        doc->writers.TouchFiles();
         Rml::SharedPtr<Rml::StyleSheetContainer> sheet = Rml::Factory::InstanceStyleSheetString(css);
         if (!sheet)
             return false;
@@ -1646,7 +1661,9 @@ extern "C"
     {
         Rml::Element* parentElement = Get(parent);
         Slot* childSlot = SlotOf(child);
-        if (parentElement == nullptr || childSlot == nullptr || !CanAdopt(parentElement, *childSlot))
+        if (parentElement == nullptr || weft::IsText(parentElement) || childSlot == nullptr)
+            return false;
+        if (weft::DepthOf(parentElement) + weft::HeightOf(childSlot->owned.get()) > weft::kMaxDomTreeDepth || !CanAdopt(parentElement, *childSlot))
             return false;
         parentElement->AppendChild(std::move(childSlot->owned));
         return true;

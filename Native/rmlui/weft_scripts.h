@@ -63,7 +63,7 @@ namespace weft
         void TouchFiles()
         {
             if (uint32_t writer = CurrentWriter())
-                files = writer;
+                files = files == 0 ? writer : BothWriters(files, writer);
         }
     };
 
