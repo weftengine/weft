@@ -419,18 +419,7 @@ public sealed unsafe class UiInput : IDisposable
     internal static int MapButton(byte sdlButton) => sdlButton switch { 1 => 0, 3 => 1, 2 => 2, _ => -1 };
 
     /// <summary>RmlUi's key modifiers from SDL's current ones.</summary>
-    internal static int Modifiers()
-    {
-        ushort state = Sdl.SDL.GetModState();
-        int result = 0;
-        result |= (state & 0x00C0) != 0 ? (int)ArKeyModifier.Ctrl : 0;
-        result |= (state & 0x0003) != 0 ? (int)ArKeyModifier.Shift : 0;
-        result |= (state & 0x0300) != 0 ? (int)ArKeyModifier.Alt : 0;
-        result |= (state & 0x0C00) != 0 ? (int)ArKeyModifier.Meta : 0;
-        result |= (state & 0x2000) != 0 ? (int)ArKeyModifier.Capslock : 0;
-        result |= (state & 0x1000) != 0 ? (int)ArKeyModifier.Numlock : 0;
-        return result;
-    }
+    internal static int Modifiers() => PlatformUiSupport.GetUiKeyModifiers();
 
     /// <summary>
     /// Once a frame, after the events were pumped: runs held gamepad direction repeats and right-stick scrolling, then (with a <paramref name="window"/>) sizes the pointer to the window's pixels, starts and stops SDL's text input as a text field takes the focus, and, with
@@ -451,20 +440,17 @@ public sealed unsafe class UiInput : IDisposable
             _textInput = wantsText;
             if (wantsText)
             {
-                Sdl.SDL.StartTextInput(window.NativeHandle);
+                PlatformUiSupport.StartTextInput(window);
             }
             else
             {
-                Sdl.SDL.StopTextInput(window.NativeHandle);
+                PlatformUiSupport.StopTextInput(window);
             }
         }
 
         if (applyCursor && _ui.WantsMouse)
         {
-            Sdl.SystemCursor wanted = CursorFor(_ui.Cursor);
-            int index = (int)wanted;
-            _cursors[index] = _cursors[index] != null ? _cursors[index] : Sdl.SDL.CreateSystemCursor(wanted);
-            Sdl.SDL.SetCursor(_cursors[index]);
+            PlatformUiSupport.SetSystemCursor(_ui.Cursor);
         }
     }
 

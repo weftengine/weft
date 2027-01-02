@@ -11,7 +11,6 @@ using Weft.Core.Logging;
 using Weft.Interop;
 using Weft.Native.RmlUi;
 using Weft.Reflection;
-using Sdl = Weft.Native.Sdl;
 
 namespace Weft.UI;
 
