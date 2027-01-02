@@ -53,12 +53,11 @@ namespace weft::calc
         std::vector<Node> nodes;
         Rml::Units unit_mask = Rml::Unit::UNKNOWN;
         bool has_percent = false;
-        bool is_number = false;
         std::string source;
 
         bool operator==(const Expr& other) const
         {
-            return is_number == other.is_number && has_percent == other.has_percent && unit_mask == other.unit_mask &&
+            return has_percent == other.has_percent && unit_mask == other.unit_mask &&
                 source == other.source && nodes == other.nodes;
         }
     };

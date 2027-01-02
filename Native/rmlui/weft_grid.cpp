@@ -1831,18 +1831,28 @@ namespace weft::grid
 
             if (!ignore_specified_width)
             {
-                float content_w = -1.f;
+                float raw_w = -1.f;
                 if (computed.width().type == Style::LengthPercentageAuto::Length)
-                    content_w = AdjustForBoxSizing(computed.width().value, h_pb, computed.box_sizing());
+                    raw_w = computed.width().value;
                 else if (computed.width().type == Style::LengthPercentageAuto::Percentage && containing_w >= 0.f)
-                    content_w = AdjustForBoxSizing(computed.width().value * 0.01f * containing_w, h_pb, computed.box_sizing());
+                    raw_w = computed.width().value * 0.01f * containing_w;
+                else if (computed.width().type == Style::LengthPercentageAuto::Calc && containing_w >= 0.f)
+                {
+                    float resolved = Rml::ResolveValueOr(computed.width(), containing_w, -1.f);
+                    if (resolved >= 0.f)
+                        raw_w = resolved;
+                }
 
-                if (content_w >= 0.f)
+                if (raw_w >= 0.f)
+                {
+                    float content_w = AdjustForBoxSizing(raw_w, h_pb, computed.box_sizing());
                     return std::clamp(content_w, min_w, eff_max) + h_pb + margin_l + margin_r;
+                }
             }
 
             const bool can_cache = !ignore_specified_width && g_measure_cache != nullptr &&
-                computed.width().type != Style::LengthPercentageAuto::Percentage;
+                computed.width().type != Style::LengthPercentageAuto::Percentage &&
+                computed.width().type != Style::LengthPercentageAuto::Calc;
             if (can_cache)
             {
                 const auto& map = is_min_content ? g_measure_cache->min_content_w : g_measure_cache->max_content_w;

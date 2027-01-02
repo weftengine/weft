@@ -1110,7 +1110,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  
 --- a/Source/Core/PropertyDefinition.cpp
 +++ b/Source/Core/PropertyDefinition.cpp
-@@ -75,18 +75,53 @@ PropertyDefinition& PropertyDefinition::AddParser(const String& parser_name, con
+@@ -75,18 +75,48 @@ PropertyDefinition& PropertyDefinition::AddParser(const String& parser_name, con
  
  bool PropertyDefinition::ParseValue(Property& property, const String& written) const
  {
@@ -1155,11 +1155,6 @@ computing, animation and transforms, and work it out where the percentage is kno
 +		}
 +		if (calc)
 +		{
-+			if (calc->is_number)
-+			{
-+				property.unit = Unit::UNKNOWN;
-+				return false;
-+			}
 +			property.value = Variant(std::move(calc));
 +			property.unit = Unit::LENGTH_PERCENT;
 +			property.definition = this;
@@ -1169,7 +1164,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  	}
  
  	for (size_t i = 0; i < parsers.size(); i++)
-@@ -94,6 +129,11 @@ bool PropertyDefinition::ParseValue(Property& property, const String& written) c
+@@ -94,6 +124,11 @@ bool PropertyDefinition::ParseValue(Property& property, const String& written) c
  		if (parsers[i].parser->ParseValue(property, value, parsers[i].parameters))
  		{
  			weft::css::Limit(property);
@@ -1181,7 +1176,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  			property.definition = this;
  			property.parser_index = (int)i;
  			return true;
-@@ -106,6 +146,12 @@ bool PropertyDefinition::ParseValue(Property& property, const String& written) c
+@@ -106,6 +141,12 @@ bool PropertyDefinition::ParseValue(Property& property, const String& written) c
  
  bool PropertyDefinition::GetValue(String& value, const Property& property) const
  {
@@ -1320,7 +1315,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  		{
  			transform->AddPrimitive({Skew2D(args)});
  		}
-@@ -155,109 +157,112 @@ bool PropertyParserTransform::ParseValue(Property& property, const String& value
+@@ -155,109 +157,110 @@ bool PropertyParserTransform::ParseValue(Property& property, const String& value
  }
  
  bool PropertyParserTransform::Scan(int& out_bytes_read, const char* str, const char* keyword, const PropertyParser** parsers, NumericValue* args,
@@ -1449,8 +1444,6 @@ computing, animation and transforms, and work it out where the percentage is kno
 -			args[i].unit = prop.unit;
 -			str += bytes_read;
 -			total_bytes_read += bytes_read;
-+			if (calc_expr->is_number)
-+				return false;
 +			args[i] = NumericValue(0.f, Unit::LENGTH_PERCENT, calc_expr.get());
 +			pending_refs.push_back(std::move(calc_expr));
  		}

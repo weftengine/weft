@@ -249,17 +249,9 @@ namespace
         // The rules for what may be in what (a <td> in a <tr>) need to know the element the nodes go into.
         void Fragment(std::string_view html, const std::string& inside)
         {
-            lxb_tag_id_t tag = LXB_TAG_DIV;
-            for (lxb_tag_id_t id = LXB_TAG__UNDEF + 1; id < LXB_TAG__LAST_ENTRY; id++)
-            {
-                size_t length = 0;
-                const lxb_char_t* name = lxb_tag_name_by_id(id, &length);
-                if (View(name, length) == inside)
-                {
-                    tag = id;
-                    break;
-                }
-            }
+            lxb_tag_id_t tag = lxb_tag_id_by_name(nullptr, reinterpret_cast<const lxb_char_t*>(inside.data()), inside.size());
+            if (tag == LXB_TAG__UNDEF)
+                tag = LXB_TAG_DIV;
 
             // The document that lexbor makes for the nodes is ours to destroy, however this ends.
             lxb_status_t status = lxb_html_parse_fragment_chunk_begin(parser, nullptr, tag, LXB_NS_HTML);
@@ -698,8 +690,13 @@ namespace weft
     bool ReadHtmlDocument(Rml::ElementDocument& document, Rml::Stream& stream)
     {
         std::string url = stream.GetSourceURL().GetURL();
+        if (stream.Length() > kMaxBytes)
+        {
+            Rml::Log::Message(Rml::Log::LT_ERROR, "%s is not read: the document is larger than 1 MiB", url.c_str());
+            return false;
+        }
         Rml::String content;
-        stream.Read(content, std::min(stream.Length(), kMaxBytes + 1));
+        stream.Read(content, stream.Length());
         std::string source = WithLineFeeds(content);
         Parsed parsed(source, nullptr);
         if (parsed.error != nullptr)

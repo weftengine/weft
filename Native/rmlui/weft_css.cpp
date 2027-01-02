@@ -273,10 +273,10 @@ namespace weft::css
             bool warned = false;
         };
 
-        Current g_place;
+        thread_local Current g_place;
         // What was logged already, for each file and writer: one sheet cannot silence another, and none keeps more than a few numbers here.
-        std::unordered_map<std::string, std::unordered_set<size_t>> g_warnings;
-        size_t g_declarations = 0; // imported by the sheet that is read
+        thread_local std::unordered_map<std::string, std::unordered_set<size_t>> g_warnings;
+        thread_local size_t g_declarations = 0; // imported by the sheet that is read
 
         // ---- Style sheet text ----
 
@@ -554,7 +554,7 @@ namespace weft::css
                         prelude.text += IsSpace(c) ? ' ' : c;
                 }
 
-                prelude.bad = prelude.bad || prelude.text.size() > kMaxDeclarationBytes;
+                prelude.bad = prelude.bad || prelude.text.size() > kMaxDeclarationBytes || depth > kMaxParentheses;
                 return prelude;
             }
 
@@ -1650,14 +1650,7 @@ namespace weft::css
             if (!Prepare(text, prepared, &calc))
                 return false;
             if (calc)
-            {
-                if (calc->is_number)
-                {
-                    calc.reset();
-                    return false;
-                }
                 return true;
-            }
             return Length(prepared, value);
         }
 

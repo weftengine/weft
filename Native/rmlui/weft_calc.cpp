@@ -1,4 +1,5 @@
 #include "weft_calc.h"
+#include "weft_css_tokens.h"
 
 #include <algorithm>
 #include <cmath>
@@ -65,77 +66,27 @@ namespace weft::calc
 
         double PhysicalFactorToPx(Rml::Unit unit)
         {
-            switch (unit)
-            {
-            case Rml::Unit::PX: return 1.0;
-            case Rml::Unit::INCH: return 96.0;
-            case Rml::Unit::CM: return 96.0 / 2.54;
-            case Rml::Unit::MM: return 96.0 / 25.4;
-            case Rml::Unit::PT: return 96.0 / 72.0;
-            case Rml::Unit::PC: return 16.0;
-            default: return 0.0;
-            }
+            if (unit == Rml::Unit::PX)
+                return 1.0;
+            return weft::css_tokens::PhysicalFactorToPx(unit);
         }
 
         const char* UnitName(Rml::Unit unit)
         {
-            switch (unit)
-            {
-            case Rml::Unit::PX: return "px";
-            case Rml::Unit::PERCENT: return "%";
-            case Rml::Unit::DP: return "dp";
-            case Rml::Unit::VW: return "vw";
-            case Rml::Unit::VH: return "vh";
-            case Rml::Unit::VMIN: return "vmin";
-            case Rml::Unit::VMAX: return "vmax";
-            case Rml::Unit::EM: return "em";
-            case Rml::Unit::REM: return "rem";
-            case Rml::Unit::INCH: return "in";
-            case Rml::Unit::CM: return "cm";
-            case Rml::Unit::MM: return "mm";
-            case Rml::Unit::PT: return "pt";
-            case Rml::Unit::PC: return "pc";
-            default: return "";
-            }
+            std::string_view name = weft::css_tokens::UnitName(unit);
+            return name.empty() ? "" : name.data();
         }
 
         bool LookupLengthUnit(const std::string& unit_str, Rml::Unit& out_unit, double& out_scale)
         {
             out_scale = 1.0;
-            if (unit_str == "px")
-                out_unit = Rml::Unit::PX;
-            else if (unit_str == "in")
-                out_unit = Rml::Unit::INCH;
-            else if (unit_str == "cm")
-                out_unit = Rml::Unit::CM;
-            else if (unit_str == "mm")
-                out_unit = Rml::Unit::MM;
-            else if (unit_str == "q")
+            if (unit_str == "q")
             {
                 out_unit = Rml::Unit::MM;
                 out_scale = 0.25;
+                return true;
             }
-            else if (unit_str == "pt")
-                out_unit = Rml::Unit::PT;
-            else if (unit_str == "pc")
-                out_unit = Rml::Unit::PC;
-            else if (unit_str == "dp")
-                out_unit = Rml::Unit::DP;
-            else if (unit_str == "em")
-                out_unit = Rml::Unit::EM;
-            else if (unit_str == "rem")
-                out_unit = Rml::Unit::REM;
-            else if (unit_str == "vw")
-                out_unit = Rml::Unit::VW;
-            else if (unit_str == "vh")
-                out_unit = Rml::Unit::VH;
-            else if (unit_str == "vmin")
-                out_unit = Rml::Unit::VMIN;
-            else if (unit_str == "vmax")
-                out_unit = Rml::Unit::VMAX;
-            else
-                return false;
-            return true;
+            return weft::css_tokens::LookupLengthUnit(unit_str, out_unit) && out_unit != Rml::Unit::PERCENT;
         }
 
         double ResolveLengthLeaf(const Node& node, const Context& ctx)
@@ -615,7 +566,6 @@ namespace weft::calc
         expr->nodes = std::move(parser.nodes);
         expr->unit_mask = parser.unit_mask;
         expr->has_percent = parser.has_percent;
-        expr->is_number = root.is_number;
         expr->source.assign(full_source.data(), full_source.size());
         *out_expr = std::move(expr);
         return Status::Ok;
@@ -640,7 +590,6 @@ namespace weft::calc
         resolved->nodes.reserve(expr.nodes.size());
         resolved->unit_mask = Rml::Unit::PERCENT | Rml::Unit::PX;
         resolved->has_percent = true;
-        resolved->is_number = expr.is_number;
         resolved->source = expr.source;
 
         for (const Node& src : expr.nodes)
