@@ -184,6 +184,7 @@ namespace
         std::string type;
         bool capture = false;
         RmlListener* rml = nullptr;
+        int dispatching = 0;
         std::vector<Callback> callbacks;
     };
 
@@ -2160,12 +2161,30 @@ namespace
             for (size_t i = 0; i < attributes.size(); i++)
             {
                 JSValue entry = JS_NewObject(context);
-                if (JS_IsException(entry)
-                    || JS_SetPropertyStr(context, entry, "name", String(context, attributes[i].first)) < 0
-                    || JS_SetPropertyStr(context, entry, "value", String(context, attributes[i].second)) < 0
-                    || JS_SetPropertyUint32(context, array, (uint32_t)i, entry) < 0)
+                if (JS_IsException(entry))
                 {
-                    JS_FreeValue(context, entry);
+                    JS_FreeValue(context, array);
+                    return JS_EXCEPTION;
+                }
+                JSValue k = String(context, attributes[i].first);
+                if (JS_IsException(k) || JS_SetPropertyStr(context, entry, "name", k) < 0)
+                {
+                    if (JS_IsException(k))
+                        JS_FreeValue(context, entry);
+                    JS_FreeValue(context, array);
+                    return JS_EXCEPTION;
+                }
+                JSValue v = String(context, attributes[i].second);
+                if (JS_IsException(v) || JS_SetPropertyStr(context, entry, "value", v) < 0)
+                {
+                    if (JS_IsException(v))
+                        JS_FreeValue(context, entry);
+                    JS_FreeValue(context, array);
+                    return JS_EXCEPTION;
+                }
+                if (JS_SetPropertyUint32(context, array, (uint32_t)i, entry) < 0)
+                {
+                    // JS_SetPropertyUint32 consumes `entry` even on failure.
                     JS_FreeValue(context, array);
                     return JS_EXCEPTION;
                 }
@@ -3416,7 +3435,23 @@ namespace
         return id;
     }
 
-    void RemoveCallback(Page& page, Listening& listening, size_t at)
+    void DetachEmptyListening(NodeData* node, Listening* target)
+    {
+        if (node == nullptr || target == nullptr || !target->callbacks.empty() || target->dispatching > 0)
+            return;
+        if (target->rml != nullptr && node->element)
+            node->element->RemoveEventListener(RmlNameOf(target->type), target->rml, target->capture);
+        for (size_t i = 0; i < node->listening.size(); i++)
+        {
+            if (node->listening[i].get() == target)
+            {
+                node->listening.erase(node->listening.begin() + (std::ptrdiff_t)i);
+                break;
+            }
+        }
+    }
+
+    void RemoveCallback(Page& page, NodeData* node, Listening& listening, size_t at)
     {
         JSValue function = listening.callbacks[at].function;
         listening.callbacks.erase(listening.callbacks.begin() + (std::ptrdiff_t)at);
@@ -3424,20 +3459,7 @@ namespace
         if (int syn = SyntheticIndex(listening.type); syn >= 0 && page.syntheticCounts[syn] > 0)
             page.syntheticCounts[syn]--;
         JS_FreeValue(page.context, function);
-        if (listening.callbacks.empty() && listening.rml != nullptr && listening.rml->node != nullptr)
-        {
-            NodeData* node = listening.rml->node;
-            if (node->element)
-                node->element->RemoveEventListener(RmlNameOf(listening.type), listening.rml, listening.capture);
-            for (size_t i = 0; i < node->listening.size(); i++)
-            {
-                if (node->listening[i].get() == &listening)
-                {
-                    node->listening.erase(node->listening.begin() + (std::ptrdiff_t)i);
-                    break;
-                }
-            }
-        }
+        DetachEmptyListening(node, &listening);
     }
 
     // ---- AbortController / AbortSignal ----
@@ -3449,6 +3471,13 @@ namespace
         auto* data = SignalOf(value);
         if (data == nullptr)
             return;
+        if (Page* page = static_cast<Page*>(JS_GetRuntimeOpaque(runtime)))
+        {
+            if (page->abortBindings >= data->bindings.size())
+                page->abortBindings -= data->bindings.size();
+            else
+                page->abortBindings = 0;
+        }
         for (AbortListener& listener : data->listeners)
             JS_FreeValueRT(runtime, listener.function);
         JS_FreeValueRT(runtime, data->reason);
@@ -3523,6 +3552,10 @@ namespace
         // Detach all DOM event listeners bound to this signal in a single pass per node/type/phase.
         std::vector<AbortBinding> bindings = std::move(signal->bindings);
         signal->bindings.clear();
+        if (page.abortBindings >= bindings.size())
+            page.abortBindings -= bindings.size();
+        else
+            page.abortBindings = 0;
         std::unordered_map<NodeData*, std::unordered_map<std::string_view, std::vector<uint64_t>>> byNode[2];
         for (const AbortBinding& binding : bindings)
         {
@@ -3584,6 +3617,7 @@ namespace
                     }
 
                     listening->callbacks.resize(write);
+                    DetachEmptyListening(node, listening.get());
                 }
             }
         }
@@ -3902,7 +3936,7 @@ namespace
                 if (listening->callbacks[i].handler || !Same(listening->callbacks[i].function, function))
                     continue;
                 if (!add)
-                    RemoveCallback(page, *listening, i);
+                    RemoveCallback(page, self.node, *listening, i);
                 JS_FreeValue(context, signalVal);
                 return JS_UNDEFINED;
             }
@@ -3920,17 +3954,20 @@ namespace
             return JS_ThrowRangeError(context, "the page has too many event listeners");
         }
 
-        uint64_t id = AddCallback(page, self.node, self.element, type, capture, function, once, false, false, passive);
-        if (!JS_IsUndefined(signalVal))
+        AbortSignalData* signal = !JS_IsUndefined(signalVal) ? SignalOf(signalVal) : nullptr;
+        if (signal != nullptr && page.abortBindings >= kMaxListeners)
         {
-            AbortSignalData* signal = SignalOf(signalVal);
-            if (signal != nullptr && page.abortBindings < kMaxListeners)
-            {
-                page.abortBindings++;
-                signal->bindings.push_back({ self.element->GetObserverPtr(), type, capture, id });
-            }
             JS_FreeValue(context, signalVal);
+            return JS_ThrowRangeError(context, "the page has too many AbortSignal listener bindings");
         }
+
+        uint64_t id = AddCallback(page, self.node, self.element, type, capture, function, once, false, false, passive);
+        if (signal != nullptr)
+        {
+            page.abortBindings++;
+            signal->bindings.push_back({ self.element->GetObserverPtr(), type, capture, id });
+        }
+        JS_FreeValue(context, signalVal);
 
         return JS_UNDEFINED;
     }
@@ -3981,7 +4018,7 @@ namespace
                     JS_FreeValue(context, old);
                 }
                 else
-                    RemoveCallback(page, *listening, i);
+                    RemoveCallback(page, self.node, *listening, i);
                 return JS_UNDEFINED;
             }
         }
@@ -4519,6 +4556,8 @@ namespace
     {
         if (callbacks == nullptr || callbacks->callbacks.empty())
             return;
+        NodeData* ownerNode = callbacks->rml != nullptr ? callbacks->rml->node : nullptr;
+        callbacks->dispatching++;
         JSContext* context = page.context;
         std::vector<RunItem> run;
         run.reserve(callbacks->callbacks.size());
@@ -4536,7 +4575,7 @@ namespace
             if (at == callbacks->callbacks.size())
                 continue;
             if (callbacks->callbacks[at].once)
-                RemoveCallback(page, *callbacks, at);
+                RemoveCallback(page, ownerNode, *callbacks, at);
             data->inPassive = item.passive;
             JSValueConst argument = eventObj;
             JSValue result;
@@ -4567,6 +4606,8 @@ namespace
         data->inPassive = prevPassive;
         for (const RunItem& item : run)
             JS_FreeValue(context, item.function);
+        callbacks->dispatching--;
+        DetachEmptyListening(ownerNode, callbacks);
     }
 
     // Dispatches a JS Event object through capture, target, and (if bubbles) bubble phases.
