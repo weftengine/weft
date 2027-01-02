@@ -515,7 +515,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         foreach ((ulong oldToken, Listener listener) in attached)
         {
             _listeners.Remove(oldToken);
-            if (!listener.IsDocumentRoot)
+            if (!listener.IsDocumentRoot && listener.Post is null)
             {
                 _tokenRedirects.Remove(listener.OriginalToken);
                 continue;
@@ -938,7 +938,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
             _listeners[token] = new Listener(handler, type)
             {
                 Document = document,
-                IsDocumentRoot = document is not null && ReferenceEquals(document.Element, element),
+                IsDocumentRoot = document is not null && document.Element.Identity == element.Identity,
                 Capture = capture,
                 OriginalToken = token,
             };
