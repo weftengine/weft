@@ -122,3 +122,14 @@ index a3e7f11..2821cec 100644
              if (name != JS_ATOM_NULL) {
                  for (i = 0; i < idx; i++) {
                      if (fd->args[i].var_name == name)
+@@ -52547,6 +52586,10 @@ static JSValue __JS_EvalInternal(JSContext *ctx, JSValueConst this_obj,
+             is_strict_mode = true;
+         }
+     }
++    if (ctx->rt->malloc_state.malloc_limit != 0 && input_len > (4 << 20)) {
++        JS_ThrowRangeError(ctx, "a script of more than 4 MiB is not compiled");
++        goto fail1;
++    }
+     fd = js_new_function_def(ctx, NULL, true, false, filename, line, 1);
+     if (!fd)
+         goto fail1;

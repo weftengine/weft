@@ -316,12 +316,14 @@ index 312d46c..653fd39 100644
                  if (js_strict_eq2(ctx, argv[0], arrp[n],
                                    JS_EQ_SAME_VALUE_ZERO)) {
                      goto done;
-@@ -58218,6 +58352,8 @@ static JSValue js_array_includes(JSContext *ctx, JSValueConst this_val,
+@@ -58218,6 +58352,10 @@ static JSValue js_array_includes(JSContext *ctx, JSValueConst this_val,
              val = JS_GetPropertyInt64(ctx, obj, n);
              if (JS_IsException(val))
                  goto exception;
-+            if (js_poll_work(ctx, js_string_or_bigint_work(argv[0])))
++            if (js_poll_work(ctx, js_string_or_bigint_work(argv[0]))) {
++                JS_FreeValue(ctx, val);
 +                goto exception;
++            }
              if (js_strict_eq2(ctx, argv[0], val, JS_EQ_SAME_VALUE_ZERO)) {
                  JS_FreeValue(ctx, val);
                  goto done;
@@ -334,12 +336,14 @@ index 312d46c..653fd39 100644
                  if (js_strict_eq2(ctx, argv[0], arrp[n], JS_EQ_STRICT)) {
                      goto done;
                  }
-@@ -58267,6 +58405,8 @@ static JSValue js_array_indexOf(JSContext *ctx, JSValueConst this_val,
+@@ -58267,6 +58405,10 @@ static JSValue js_array_indexOf(JSContext *ctx, JSValueConst this_val,
              if (present < 0)
                  goto exception;
              if (present) {
-+                if (js_poll_work(ctx, js_string_or_bigint_work(argv[0])))
++                if (js_poll_work(ctx, js_string_or_bigint_work(argv[0]))) {
++                    JS_FreeValue(ctx, val);
 +                    goto exception;
++                }
                  if (js_strict_eq2(ctx, argv[0], val, JS_EQ_STRICT)) {
                      JS_FreeValue(ctx, val);
                      goto done;
@@ -352,12 +356,14 @@ index 312d46c..653fd39 100644
                  if (js_strict_eq2(ctx, argv[0], arrp[n],
                                    JS_EQ_STRICT)) {
                      goto done;
-@@ -58319,6 +58461,8 @@ static JSValue js_array_lastIndexOf(JSContext *ctx, JSValueConst this_val,
+@@ -58319,6 +58461,10 @@ static JSValue js_array_lastIndexOf(JSContext *ctx, JSValueConst this_val,
              if (present < 0)
                  goto exception;
              if (present) {
-+                if (js_poll_work(ctx, js_string_or_bigint_work(argv[0])))
++                if (js_poll_work(ctx, js_string_or_bigint_work(argv[0]))) {
++                    JS_FreeValue(ctx, val);
 +                    goto exception;
++                }
                  if (js_strict_eq2(ctx, argv[0], val, JS_EQ_STRICT)) {
                      JS_FreeValue(ctx, val);
                      goto done;
