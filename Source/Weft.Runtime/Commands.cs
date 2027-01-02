@@ -544,7 +544,7 @@ internal static class Commands
         Directory.CreateDirectory(options.Path);
         string definitions = System.IO.Path.Combine(options.Path, "weft.d.luau");
         File.WriteAllText(definitions, DefinitionWriter.Write(HostDefinitions()), new UTF8Encoding(false));
-        File.WriteAllText(System.IO.Path.Combine(options.Path, "weft-ui.d.ts"), DefinitionWriter.WritePageJavaScript(), new UTF8Encoding(false));
+        File.WriteAllText(System.IO.Path.Combine(options.Path, "weft-ui.d.ts"), Weft.UI.UiSystem.WritePageJavaScript(), new UTF8Encoding(false));
 
         // luau-lsp resolves require("@engine/…") from copies of the engine's modules next to the definitions.
         string engine = System.IO.Path.Combine(options.Path, "engine");

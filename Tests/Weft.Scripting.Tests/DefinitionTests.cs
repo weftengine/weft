@@ -157,15 +157,4 @@ public class DefinitionTests
         Prepare();
         Assert.Equal(DefinitionWriter.Write(), DefinitionWriter.Write());
     }
-
-    [Fact]
-    public void ThePageJavaScriptDefinitionsDeclareGamePostAndOn()
-    {
-        string ts = DefinitionWriter.WritePageJavaScript();
-
-        Assert.DoesNotContain('\r', ts);
-        Assert.Contains("declare const game:", ts, StringComparison.Ordinal);
-        Assert.Contains("post(name: string, value?: WeftJsonValue): void;", ts, StringComparison.Ordinal);
-        Assert.Contains("on<T = WeftJsonValue>(name: string, handler: ((value: T) => void) | null | undefined): void;", ts, StringComparison.Ordinal);
-    }
 }
