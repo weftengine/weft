@@ -66,7 +66,7 @@ public sealed unsafe partial class LuauVm
         var arguments = new Value[count];
         for (int i = 0; i < count; i++)
         {
-            arguments[i] = vm.ReadCallValue(L, i + 2, 0, PostDepth);
+            arguments[i] = vm.ReadCallValue(L, i + 2, 0, PostDepth, context: "to a UI page", allowBuffer: false);
         }
 
         using (ScriptCaller.Enter(vm.CallerOf(L)))

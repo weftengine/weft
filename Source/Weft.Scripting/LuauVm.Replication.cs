@@ -79,31 +79,37 @@ public sealed unsafe partial class LuauVm
     /// A value of a remote call's arguments: nil, a boolean, a number, a string, a vector, a Quat, a buffer, an engine object (only as the connection that some calls take first), and tables that are either lists (keys 1 to n)
     /// or records (string keys) of those. A table with other keys, a function or a thread is an error that says which argument.
     /// </summary>
-    private Value ReadCallValue(State* L, int index, int depth, int maxDepth = CallDepth)
+    private Value ReadCallValue(State* L, int index, int depth, int maxDepth = CallDepth, string context = "in a remote call", bool allowBuffer = true)
     {
         switch ((LuaType)Lua.Type(L, index))
         {
             case LuaType.Tbuffer:
+                if (!allowBuffer)
+                {
+                    throw new ValueException($"a buffer cannot be sent {context}");
+                }
+
                 nuint length;
                 byte* data = (byte*)Lua.Tobuffer(L, index, &length);
+                CountCopied(depth, (int)Math.Min((nuint)int.MaxValue, length));
                 return Value.Buffer(new ReadOnlySpan<byte>(data, (int)length).ToArray());
             case LuaType.Tuserdata when !IsQuat(L, index):
                 return Value.Object(GetObject(L, index));
             case LuaType.Ttable:
-                return ReadCallTable(L, index, depth, maxDepth);
+                return ReadCallTable(L, index, depth, maxDepth, context, allowBuffer);
             case LuaType.Tfunction:
             case LuaType.Tthread:
-                throw new ValueException($"a {Stack.TypeName(L, index)} cannot be sent in a remote call");
+                throw new ValueException($"a {Stack.TypeName(L, index)} cannot be sent {context}");
             default:
                 return Stack.ReadValue(L, index);
         }
     }
 
-    private Value ReadCallTable(State* L, int index, int depth, int maxDepth)
+    private Value ReadCallTable(State* L, int index, int depth, int maxDepth, string context, bool allowBuffer)
     {
         if (depth >= maxDepth)
         {
-            throw new ValueException($"a table in a remote call is nested deeper than {maxDepth} levels (is it a cycle?)");
+            throw new ValueException($"a table {context} is nested deeper than {maxDepth} levels (is it a cycle?)");
         }
 
         int table = Lua.Absindex(L, index);
