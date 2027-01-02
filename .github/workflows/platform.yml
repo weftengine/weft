@@ -94,6 +94,8 @@ jobs:
           import glob, json, os
           for path in glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/*.ips')):
               report = json.loads(open(path).read().split('\n', 1)[1])
+              if 'faultingThread' not in report:
+                  continue
               images = report['usedImages']
               thread = report['threads'][report['faultingThread']]
               print('==', path, report.get('exception'), thread.get('queue'), thread.get('name'))
