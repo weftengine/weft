@@ -127,7 +127,7 @@ Every page runs in its own isolated JavaScript runtime, created only if the page
 | Active timers / event listeners | 4,096 timers, 50,000 listeners per page | Throws `RangeError` |
 | Variadic arguments | 4,096 per call | Throws `RangeError` |
 | Console messages | 100 calls per entry; 100 distinct messages remembered per page | Extra calls are dropped |
-| Waiting `game.on` queue | 1,024 messages or 4 MiB per page | Oldest/excess deliveries fail once full |
+| Waiting `game.on` queue | 1,024 messages or 4 MiB per page | New deliveries are dropped once full |
 
 ## What mods may do
 

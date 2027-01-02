@@ -28,8 +28,8 @@ HTML + CSS + .js ──▶ lexbor / RmlUi (Native/rmlui)
 
 ### Managed side (`Weft.UI`, `Weft.Scripting`, `Weft.Host`)
 
-- `Source/Weft.UI/UiSystem.JavaScript.cs` sets the native callbacks (`ar_set_javascript_limits`), serializes/deserializes `game.post` and `document:post` JSON payloads with `System.Text.Json` (NativeAOT-safe), and dispatches `game.post` to document-level `on_post` listeners (`Source/Weft.UI/UiElement.cs`).
-- `Source/Weft.Scripting/LuauVm.Pages.cs` registers the native variadic `document:post` binding for Luau scripts, reading Luau tables/values and encoding them as JSON for `UiSystem.PostToPage`.
+- `Source/Weft.UI/UiSystem.JavaScript.cs` exposes `Rml.SetJavascriptLimits` (`ar_set_javascript_limits`), serializes/deserializes `game.post` and `document:post` JSON payloads with `System.Text.Json` (NativeAOT-safe), and dispatches `game.post` to document-level `on_post` listeners (`Source/Weft.UI/UiElement.cs`).
+- `Source/Weft.Scripting/LuauVm.Pages.cs` registers the native variadic `document:post` and `UiClassList.add`/`remove` bindings for Luau scripts, reading Luau tables/values for `UiSystem.PostToPage` (which encodes them as JSON).
 - Hot reload (`Source/Weft.Scripting/HotReloader.cs`, `Source/Weft.UI/UiSystem.cs`, `Source/Weft.UI/UiPanels.cs`, wired in `Source/Weft.Host/ScriptSession.cs`) tracks the `.html`, `.css`, and `.js` files read while loading each document or in-world panel, and reloads matching pages in place when those files change on disk.
 - TypeScript definitions for `game` (`weft-ui.d.ts`) are emitted alongside `weft.d.luau` by `DefinitionWriter.WritePageJavaScript()` (`Source/Weft.Scripting/DefinitionWriter.cs`) when running `Weft.Runtime --luau-defs`.
 

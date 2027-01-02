@@ -93,7 +93,7 @@ find "$out/export" -type f | sort
 [ "$(head -c 4 "$data/data/game.wpak" | od -An -tx1 | tr -d ' \n')" != 5750414b ] || fail "the pack is not encrypted: it starts with WPAK"
 leftover=$(find "$out/export" \( -iname '*slang*' -o -name '*.pdb' -o -name '*.dbg' -o -name '*.lib' -o -name '*.exp' -o -name '*.dSYM' -o -name steam_appid.txt \) ! -path '*/Shaders/imported/*')
 [ -z "$leftover" ] || fail "files that a player has no use for: $leftover"
-for file in THIRD_PARTY_NOTICES.md weft/LICENSE weft/NOTICE openal-soft/COPYING freetype/docs/FTL.TXT dotnet/LICENSE.TXT; do
+for file in THIRD_PARTY_NOTICES.md weft/LICENSE weft/NOTICE openal-soft/COPYING freetype/docs/FTL.TXT dotnet/LICENSE.TXT quickjs/LICENSE lexbor/LICENSE lexbor/NOTICE; do
   [ -s "$data/licenses/$file" ] || fail "the game has no licenses/$file"
 done
 [ "$(git status --porcelain "$fixture")" = "$before" ] || fail "the export changed $fixture"
@@ -154,5 +154,6 @@ fi
 begin "The Luau definitions"
 "$runtime" --luau-defs "$out/defs"
 [ -s "$out/defs/weft.d.luau" ] || fail "no weft.d.luau"
+[ -s "$out/defs/weft-ui.d.ts" ] || fail "no weft-ui.d.ts"
 
 echo "The shipped runtime and the exported game are fine ($([ $render = 1 ] && echo drawn || echo "not drawn: no --render"))."
