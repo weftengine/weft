@@ -423,12 +423,19 @@ weft::WriterScope::WriterScope(uint32_t writer) : previous(SetWriter(writer)) {}
 
 weft::WriterScope::~WriterScope() { SetWriter(previous); }
 
+static uint32_t WriterOfAllImpl(const Rml::Element& element, size_t depth)
+{
+    uint32_t writer = weft::BothWriters(element.writers.code, element.writers.files);
+    if (depth >= weft::kMaxDomTreeDepth)
+        return writer;
+    for (int i = 0; i < element.GetNumChildren(true); i++)
+        writer = weft::BothWriters(writer, WriterOfAllImpl(*element.GetChild(i), depth + 1));
+    return writer;
+}
+
 uint32_t weft::WriterOfAll(const Rml::Element& element)
 {
-    uint32_t writer = BothWriters(element.writers.code, element.writers.files);
-    for (int i = 0; i < element.GetNumChildren(true); i++)
-        writer = BothWriters(writer, WriterOfAll(*element.GetChild(i)));
-    return writer;
+    return WriterOfAllImpl(element, 0);
 }
 
 namespace
@@ -1331,15 +1338,47 @@ namespace weft
     }
 }
 
+template <class T, class Fn>
+static T Guard(T fallback, Fn&& fn) noexcept
+{
+    try
+    {
+        return fn();
+    }
+    catch (...)
+    {
+        return fallback;
+    }
+}
+
+template <class Fn>
+static void GuardVoid(Fn&& fn) noexcept
+{
+    try
+    {
+        fn();
+    }
+    catch (...)
+    {
+    }
+}
+
+static std::chrono::steady_clock::time_point g_lastFontRelease;
+
 extern "C"
 {
     WEFT_RMLUI_API void ar_sink_write(void* sink, const void* data, size_t size)
     {
-        if (sink == nullptr || data == nullptr || size == 0)
-            return;
-        std::vector<uint8_t>* bytes = static_cast<Sink*>(sink)->bytes;
-        const uint8_t* source = static_cast<const uint8_t*>(data);
-        bytes->insert(bytes->end(), source, source + size);
+        GuardVoid([&]() {
+            constexpr size_t kMaxSinkBytes = 16u * 1024u * 1024u;
+            if (sink == nullptr || data == nullptr || size == 0)
+                return;
+            std::vector<uint8_t>* bytes = static_cast<Sink*>(sink)->bytes;
+            if (size > kMaxSinkBytes || bytes->size() > kMaxSinkBytes - size)
+                return;
+            const uint8_t* source = static_cast<const uint8_t*>(data);
+            bytes->insert(bytes->end(), source, source + size);
+        });
     }
 
     WEFT_RMLUI_API bool ar_initialize(const ArHost* host)
@@ -1377,6 +1416,7 @@ extern "C"
         g_lastSiblingIndex = -1;
         RunAfterScripts();
         g_baseSheet = nullptr;
+        g_lastFontRelease = {};
         Rml::Shutdown();
         g_listeners.clear();
         g_fonts.clear();
@@ -1440,8 +1480,6 @@ extern "C"
         if (context != nullptr)
             ContextOf(context)->SetDensityIndependentPixelRatio(pixelsPerDp);
     }
-
-    static std::chrono::steady_clock::time_point g_lastFontRelease;
 
     // Text sizes that were drawn once (a title that grows, a window that is resized) are kept, up to a limit (patches/0011): past it they are released, and what is on screen is drawn again.
     // Not more often than every few seconds: a page that shows more than the limit all the time lacks some letters instead of being drawn again every frame.

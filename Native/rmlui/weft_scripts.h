@@ -59,7 +59,7 @@ namespace weft
 
         void TouchCode() { code = BothWriters(code, CurrentWriter()); }
 
-        // The last one, so that two mods that style an element of the game do not take its images away.
+        // Combine non-game file writers so neither mod gains the other's file rights.
         void TouchFiles()
         {
             if (uint32_t writer = CurrentWriter())
