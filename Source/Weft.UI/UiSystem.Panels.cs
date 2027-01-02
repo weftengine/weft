@@ -16,8 +16,6 @@ public sealed unsafe partial class UiSystem
 {
     private const string EntityAttribute = "weft-entity";
 
-    private readonly Dictionary<string, uint> _panelIds = new(StringComparer.Ordinal);
-    private readonly List<string> _panelPaths = [];
     private ArContext* _loadingContext; // the context of the panel whose document is loading: where its scripts open data models
     private Entity _loadingEntity;
     private ulong _contextNumber;
@@ -25,32 +23,11 @@ public sealed unsafe partial class UiSystem
     /// <summary>The panels of the game's world, when a host made them.</summary>
     public UiPanels? Panels { get; internal set; }
 
-    /// <summary>
-    /// The id of the document at <paramref name="path"/> (<c>res://ui/screen.html</c>, or its <c>uid://…</c>) for <see cref="UiPanel.Document"/>: the same for every call with that path. 0 when there is no such file.
-    /// </summary>
     [Method]
-    public uint LoadPanel(string path)
-    {
-        string canonical = VfsPath.Normalize(_content.ResolveAssetPath(path));
-        EnsureCallerCanRead(canonical);
-        if (_panelIds.TryGetValue(canonical, out uint id))
-        {
-            return id;
-        }
-
-        if (!_files.FileExists(canonical))
-        {
-            throw new FileNotFoundException($"There is no document at {path}.");
-        }
-
-        _panelPaths.Add(canonical);
-        id = (uint)_panelPaths.Count;
-        _panelIds[canonical] = id;
-        return id;
-    }
+    public uint LoadPanel(string path) => _panelRegistry.LoadPanel(path);
 
     /// <summary>The path of the document with the id <paramref name="id"/> (<see cref="LoadPanel"/>), or null for an id there is none of: what a scene saves instead of the number.</summary>
-    public string? PanelPathOf(uint id) => id > 0 && id <= _panelPaths.Count ? _panelPaths[(int)id - 1] : null;
+    public string? PanelPathOf(uint id) => _panelRegistry.PanelPathOf(id);
 
     /// <summary>The document of the entity's <see cref="UiPanel"/>, loaded now if it was not yet; null when the entity has none or it does not load.</summary>
     [Method]

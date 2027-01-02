@@ -670,7 +670,7 @@ public sealed unsafe partial class UiElement : EngineObject, IVariadicCalls
     /// Gives a value (a number, string, boolean, nil, list or table of named fields, at most 1 MiB and 64 levels) to the handler that the document's JavaScript set with <c>game.on(name, …)</c>. False when there is
     /// none. In Luau: <c>document:post(name, value)</c>.
     /// </summary>
-    public bool Post(string name, Weft.Reflection.Value value) => _system.PostToPage(this, name, value);
+    public bool Post(string name, Weft.Reflection.Value value) => UiSystem.PostToPage(this, name, value);
 
     void IVariadicCalls.CallVariadic(string method, ReadOnlySpan<Weft.Reflection.Value> arguments)
     {

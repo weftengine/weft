@@ -149,7 +149,7 @@ public sealed unsafe partial class UiSystem
         return false;
     }
 
-    private void EnsureCallerCanRead(string path)
+    internal void EnsureCallerCanRead(string path)
     {
         if (!CanCallerRead(path))
         {

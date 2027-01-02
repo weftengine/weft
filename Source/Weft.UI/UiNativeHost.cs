@@ -578,7 +578,7 @@ internal static unsafe class UiNativeHost
     {
         try
         {
-            return UiSystem.s_active is { } ui ? ui._renderer?.PushLayer() ?? ui._nextLayer++ : 0;
+            return UiSystem.s_active is { } ui ? ui._renderer?.PushLayer() ?? ui._effects.NextLayer++ : 0;
         }
         catch (Exception e)
         {
@@ -659,7 +659,7 @@ internal static unsafe class UiNativeHost
             }
 
             var color = new Vector4(desc->Color[0], desc->Color[1], desc->Color[2], desc->Color[3]) / 255f;
-            return ui.AddFilter(new UiFilter(kind, desc->Sigma, new Vector2(desc->OffsetX, desc->OffsetY), color, matrix));
+            return ui._effects.AddFilter(new UiFilter(kind, desc->Sigma, new Vector2(desc->OffsetX, desc->OffsetY), color, matrix));
         }
         catch (Exception e)
         {
@@ -673,7 +673,7 @@ internal static unsafe class UiNativeHost
     {
         try
         {
-            UiSystem.s_active?._filters.Remove(filter);
+            UiSystem.s_active?._effects.Filters.Remove(filter);
         }
         catch
         {
@@ -697,8 +697,8 @@ internal static unsafe class UiNativeHost
                 stops[i] = (new Vector4(stop.R, stop.G, stop.B, stop.A) / 255f, stop.Position);
             }
 
-            ulong handle = ui._nextEffect++;
-            ui._shaders[handle] = new UiShader((ArShaderKind)desc->Kind, new Vector2(desc->P0x, desc->P0y), new Vector2(desc->P1x, desc->P1y),
+            ulong handle = ui._effects.NextEffect++;
+            ui._effects.Shaders[handle] = new UiShader((ArShaderKind)desc->Kind, new Vector2(desc->P0x, desc->P0y), new Vector2(desc->P1x, desc->P1y),
                 new Vector2(desc->CenterX, desc->CenterY), new Vector2(desc->RadiusX, desc->RadiusY), desc->Angle, desc->Repeating != 0, stops);
             return handle;
         }
@@ -727,7 +727,7 @@ internal static unsafe class UiNativeHost
     {
         try
         {
-            UiSystem.s_active?._shaders.Remove(shader);
+            UiSystem.s_active?._effects.Shaders.Remove(shader);
         }
         catch
         {

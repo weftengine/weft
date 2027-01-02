@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Weft.Content;
 using Weft.Content.FileSystem;
+using Weft.Content.Fonts;
 using Weft.Content.Import;
 using Weft.Core.Logging;
 using Weft.Interop;
@@ -61,6 +62,9 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     internal readonly VirtualFileSystem _files;
     internal readonly ContentLoader _content;
     private readonly Dictionary<ulong, Listener> _listeners = [];
+    internal readonly UiEffectRegistry _effects = new();
+    private readonly UiFontRegistry _fonts;
+    private readonly UiPanelRegistry _panelRegistry;
     private ArContext* _context;
     internal UiRenderer? _renderer;
     internal double _time;
@@ -130,6 +134,8 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
         _files = files;
         _content = content ?? new ContentLoader(files);
+        _fonts = new UiFontRegistry(this, _files, _content);
+        _panelRegistry = new UiPanelRegistry(this, _files, _content);
         _width = Math.Max(width, 1);
         _height = Math.Max(height, 1);
 
@@ -789,7 +795,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
             }
             else
             {
-                _faces[("inter", bold, italic)] = ($"the default font {name}", false);
+                _fonts.RecordDefault(bold, italic, name);
             }
         }
     }
@@ -1061,6 +1067,47 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     }
 
     internal static string ElementText(ulong element, Getter getter) => ElementTextOrNull(element, getter) ?? "";
+
+    internal ulong AddFilter(UiFilter filter) => _effects.AddFilter(filter);
+
+    internal UiFilter? FilterOf(ulong handle) => _effects.FilterOf(handle);
+
+    internal UiShader? ShaderOf(ulong handle) => _effects.ShaderOf(handle);
+
+    [Method]
+    public string LoadFontFamily(string reference) => _fonts.LoadFontFamily(reference);
+
+    public FontFamilyPlan LoadFontFamilyAt(string path) => _fonts.LoadFontFamilyAt(path);
+
+    public static void SetJavaScriptLimits(long memoryBytes = 0, int stackBytes = 0, TimeSpan time = default, TimeSpan frameTime = default) =>
+        Rml.SetJavascriptLimits((ulong)Math.Max(memoryBytes, 0), (uint)Math.Max(stackBytes, 0), Math.Max(time.TotalMilliseconds, 0), Math.Max(frameTime.TotalMilliseconds, 0));
+
+    internal static bool PostToPage(UiElement document, string name, Value value) => UiPageMessenger.PostToPage(document, name, value);
+
+    internal ulong ListenForPost(UiElement element, ulong document, string name, ScriptFunction handler)
+    {
+        if (document == 0)
+        {
+            return 0;
+        }
+
+        ulong token;
+        fixed (byte* t = Utf8.ToZeroTerminated(UiPageMessenger.PostEvent))
+        {
+            token = Rml.ElementAddListener(document, t, false);
+        }
+
+        if (token != 0)
+        {
+            _listeners[token] = new Listener(handler, UiPageMessenger.PostEvent, name) { Document = FindDocument(element), OriginalToken = token };
+        }
+
+        return token;
+    }
+
+    private static void DeliverPost(Listener listener, ArEvent* native) => UiPageMessenger.DeliverPost(listener.Post, listener.Handler, native);
+
+    public static string WritePageJavaScript() => UiPageMessenger.WritePageJavaScript();
 
     // ---- End ----
 
