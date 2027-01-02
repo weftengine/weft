@@ -133,7 +133,7 @@ Every page runs in its own isolated JavaScript runtime, created only if the page
 
 Mods follow the same package permissions as assets and Luau scripts:
 
-- A package that includes HTML/CSS UI pages must set `apiVersion = 2` (or `"2"`) in `mod.wmod`. See [Packages](../packages/packages.md).
+- A package that includes HTML/CSS/JS UI pages must set `apiVersion = 2` (or `"2"`) in `mod.wmod` (the package manifest declaration for UI support). See [Packages](../packages/packages.md).
 - Page JavaScript runs under the identity of the package that loaded the document (or inserted elements through `inner_html`).
 - `<script src="...">` can only read files that owner is allowed to read: `res://` and the owner's package and declared dependencies.
 - Each mod gets its own 8 ms per-frame execution budget across its pages. If a mod repeatedly overshoots that share (600 net slow frames: +1 per frame work has to wait, -1 per frame it fits), the engine turns off JavaScript on that mod's pages so it cannot stall the game.
