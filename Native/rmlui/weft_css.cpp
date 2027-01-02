@@ -1,4 +1,5 @@
 #include "weft_css.h"
+#include "weft_css_tokens.h"
 
 #include <algorithm>
 #include <cmath>
@@ -3628,7 +3629,11 @@ namespace weft::css
         case Unit::VMIN: return value.number * std::min(viewport.x, viewport.y) * 0.01f;
         case Unit::VMAX: return value.number * std::max(viewport.x, viewport.y) * 0.01f;
         case Unit::PX: return value.number;
-        default: return 0;
+        default:
+        {
+            const double factor = weft::css_tokens::PhysicalFactorToPx(value.unit);
+            return factor > 0.0 ? (float)(value.number * factor * dpRatio) : 0;
+        }
         }
     }
 
