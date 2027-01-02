@@ -167,8 +167,8 @@ namespace weft::calc
             case Op::Sub: return a - b;
             case Op::Mul: return a * b;
             case Op::Div: return b == 0.0 ? 0.0 : a / b;
-            case Op::Min: return std::min(a, b);
-            case Op::Max: return std::max(a, b);
+            case Op::Min: return (std::isnan(a) || std::isnan(b)) ? std::numeric_limits<double>::quiet_NaN() : std::min(a, b);
+            case Op::Max: return (std::isnan(a) || std::isnan(b)) ? std::numeric_limits<double>::quiet_NaN() : std::max(a, b);
             default: return 0.0;
             }
         }

@@ -3622,7 +3622,10 @@ namespace weft::grid
         auto grid_container_box = Rml::MakeUnique<GridContainer>(element, parent_container);
         ScopedFormatDepth depth_guard;
         if (!depth_guard.allowed)
+        {
+            grid_container_box->Close(Vector2f(0.f), Vector2f(0.f), Box(), 0.f);
             return grid_container_box;
+        }
         ScopedMeasureCache cache_guard;
 
         ElementScroll* element_scroll = element->GetElementScroll();
