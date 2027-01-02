@@ -14,13 +14,16 @@ namespace Weft.Scripting;
 /// </summary>
 public static unsafe class ScriptNatives
 {
+    internal delegate int ManagedNativeCallback(LuauVm vm, State* L);
+
     private static readonly Lock s_lock = new();
     private static readonly Dictionary<string, List<NativeMethod>> s_byClass = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, List<NativeFunction>> s_byLibrary = new(StringComparer.Ordinal);
+    private static readonly List<ManagedNativeCallback> s_managedBodies = [];
 
     /// <param name="Body">A <c>delegate*&lt;State*, int&gt;</c>.</param>
     /// <param name="Declaration">The member as the definitions declare it, such as <c>function set(self, entity: number): ()</c>.</param>
-    internal sealed record NativeMethod(string Class, string Name, nint Body, string Declaration);
+    internal sealed record NativeMethod(string Class, string Name, nint Body, string Declaration, int ManagedIndex = -1);
 
     /// <summary>Adds a native method to the class registered under <paramref name="className"/>. Does nothing when it is there already (a VM registers them each time).</summary>
     public static void Register(string className, string name, delegate*<State*, int> body, string declaration)
@@ -38,6 +41,34 @@ public static unsafe class ScriptNatives
             }
 
             list.Add(new NativeMethod(className, name, (nint)body, declaration));
+        }
+    }
+
+    internal static void RegisterManaged(string className, string name, ManagedNativeCallback body, string declaration)
+    {
+        lock (s_lock)
+        {
+            if (!s_byClass.TryGetValue(className, out List<NativeMethod>? list))
+            {
+                s_byClass[className] = list = [];
+            }
+
+            if (list.Exists(m => m.Name == name))
+            {
+                return;
+            }
+
+            int index = s_managedBodies.Count;
+            s_managedBodies.Add(body);
+            list.Add(new NativeMethod(className, name, 0, declaration, index));
+        }
+    }
+
+    internal static ManagedNativeCallback ManagedBody(int index)
+    {
+        lock (s_lock)
+        {
+            return s_managedBodies[index];
         }
     }
 

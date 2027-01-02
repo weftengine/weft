@@ -52,74 +52,16 @@ public sealed partial class ScriptSession : IDisposable
     private readonly IDisposable? _owned;
 
     /// <summary>Makes sure the libraries scripts see are registered: they register from their assemblies' module initializers, at startup under NativeAOT and on first use otherwise.</summary>
-    public static void RegisterLibraries()
-    {
-        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(ImGuiLibrary).Module.ModuleHandle);
-        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(Weft.Input.InputActionMap).Module.ModuleHandle);
-        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(PhysicsWorld).Module.ModuleHandle);
-        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(NavigationSystem).Module.ModuleHandle);
-        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(AudioSystem).Module.ModuleHandle);
-        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(SteamSystem).Module.ModuleHandle);
-        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(NetSystem).Module.ModuleHandle);
-        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(ModelLibrary).Module.ModuleHandle);
-        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(MaterialLibrary).Module.ModuleHandle);
-        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(AnimationSystem).Module.ModuleHandle);
-        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(UiSystem).Module.ModuleHandle);
-        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(GameLibrary).Module.ModuleHandle);
-        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(LocalizationLibrary).Module.ModuleHandle);
-        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(SaveSystem).Module.ModuleHandle);
-    }
+    public static void RegisterLibraries() => SessionBootstrap.RegisterLibraries();
 
     /// <summary>The globals a session gives its scripts, each with its class and what it is for: what the Luau definitions and the reference say of them.</summary>
-    public static IReadOnlyList<HostGlobal> Globals { get; } =
-    [
-        new HostGlobal("world", "World", "The world the script runs in."),
-        new HostGlobal("assets", "AssetLibrary", "The game's asset files by path or UID: `assets:resolve(reference)` gives the path, `assets:ref_of(path)` the reference that survives a rename, and `assets:load_data`, `assets:load_curve`, `assets:load_strings` and the others read the ones that scripts use as values."),
-        new HostGlobal("physics", "PhysicsWorld", "The physics of the world: give entities bodies with `physics:add_body`, ask what is where with `physics:raycast`. It is stepped before the world each frame."),
-        new HostGlobal("audio", "AudioSystem", "The game's sound: `audio:load_sound` and the sounds it plays need OpenAL Soft installed (`audio.is_active` says); an entity with the AudioListener component is the ear."),
-        new HostGlobal("steam", "SteamSystem", "The game's connection to Steam (the base game only; mods cannot use it): achievements, stats, leaderboards, rich presence, the overlay, cloud saves and Workshop mods. `steam.is_active` says whether Steam is running; when it is not every call does nothing."),
-        new HostGlobal("net", "NetSystem", "The game's network (the base game only; mods cannot use it): `net:listen(port)` and `net:connect(address)` make `NetConnection`s, `connection:send(text)` sends, and the signals `connection_requested`, `connected`, `message` and `disconnected` say what happened. `net.is_active` says whether the network library is installed; when it is not every call does nothing."),
-        new HostGlobal("replication", "ReplicationSystem", "The game's replication (the base game only; mods cannot use it): the server's world shown to its clients. `replication:host(port)` makes this program the server and `replication:join(address)` a client; an entity with the `Replicated` component on the server appears, with its components, in every client's world. `replication:on(name, fn)` and `replication:call_server`, `call_client` and `call_all` call functions of the other side, `replication:set_owner(entity, peer)` lets a client move an entity. `replication.is_server`, `replication.is_client`, `replication.connections` and the signals `joined`, `left`, `spawned` and `despawned` say what happened; `net:simulate(lag_ms, loss)` tries it on a bad network. When the network library is not installed every call does nothing."),
-        new HostGlobal("models", "ModelLibrary", "The models entities draw: `models:load(path)` returns the id to put in a `ModelRenderer` component (the same id for the same path, 0 means none). `models:set_material_slot(world, entity, slot, material)` replaces one material of an entity's model, the slot by name or by index (see `MaterialSlots`). A game with an entity that has the `MainCamera` component is drawn through it; `Light` entities light it."),
-        new HostGlobal("materials", "MaterialLibrary", "The `.wmat` materials entities can override on a `ModelRenderer`: `materials:load(path)` returns the id to put in `ModelRenderer.material` (0 uses the model's own materials). `MaterialSlots` overrides them one at a time."),
-        new HostGlobal("animation", "AnimationSystem", "Skeletal animation playback and cross-fading: `animation:play(entity, clip)` and `animation:cross_fade(entity, clip, duration)` drive `Animator` components on skinned models."),
-        new HostGlobal("effects", "EffectLibrary", "The `.wfx` particle effects: `effects:load(path)` returns the id to put in a `ParticleEmitter`, and `effects:play(effect, position)` plays one there and gives the entity that plays it."),
-        new HostGlobal("terrain", "TerrainLibrary", "The `.wter` terrains: `terrain:load(path)` returns the id to put in a `Terrain` component, and `terrain:height_at(x, z)`, `terrain:normal_at(x, z)` and `terrain:layer_at(x, z)` say what the ground is like there."),
-        new HostGlobal("navigation", "NavigationSystem", "The navigation meshes of the world: `navigation:find_path(from, to)`, `navigation:raycast` and `navigation:nearest_point` ask them, `navigation:set_destination(entity, position)` sends a `NavAgent` somewhere, and `navigation:bake(volume)` makes one again."),
-        new HostGlobal("loc", "LocalizationLibrary", "Runtime localization and string tables: `loc:tr(id)`, `loc:tr_plural(id, count)`, `loc:tr_format(id, key, value)`, and `loc.language`."),
-        new HostGlobal("saves", "SaveSystem", "Save-game slots (`.wsav`): `saves:set(key, val)`, `saves:get(key)`, `saves:save(slot, title)`, `saves:load(slot)`, and slot metadata queries."),
-        new HostGlobal("environments", "EnvironmentLibrary", "The environment maps of skies: `environments:load(path)` returns the id to put in the `map` field of a `SkyEnvironment` component with `source` 1 (the same id for the same path, 0 means none). A `SkyEnvironment` with `source` 0 is the atmosphere, coloured by the sun."),
-        new HostGlobal("textures", "TextureLibrary", "The textures components name directly (such as the `lut` colour lookup table on `PostProcess`): `textures:load(path)` returns the id to put in a texture field (the same id for the same path, 0 means none)."),
-        new HostGlobal("ui", "UiSystem", "The game's user interface: `ui:load_document(path)` loads an HTML page, `ui:create_document()` makes an empty one; documents can carry `<script>`s, `on*` attributes and data models (`ui:open_data_model`); elements are `UiElement`s you make, move and listen to. It is sized to the screen, fed the player's input, and drawn over the picture."),
-        new HostGlobal("input", "InputActionRouter", "The player's input as actions: define them on `input.map`, set `input.contexts` each frame, read `input:get_strength(action)` and connect `input.action_fired`."),
-        new HostGlobal("settings", "Settings", "The player's settings, kept in `user://settings.xml`: `settings:define(key, spec)` the ones your game or mod needs, `settings:get` and `settings:set` them, and connect `settings.changed`. The engine's own (`window.*`, `graphics.vsync`, `audio.volume`) are defined; a mod can change only `mod.<its id>.*`."),
-    ];
+    public static IReadOnlyList<HostGlobal> Globals => SessionBootstrap.Globals;
 
-    /// <summary>A scene holds a model's or an environment map's path and UID, not its number in this run's library; and a physics body only exists in the run that made it (scripts make them again).</summary>
-    private static void RegisterSceneSupport(World world, VirtualFileSystem files, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, TextureLibrary textures, EffectLibrary effects, TerrainLibrary terrain, NavigationSystem navigation, UiSystem ui, AssetDatabase assets)
-    {
-        world.Files = files;
-        world.Assets = assets;
-        world.RegisterAssetType("model", id => models.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? models.Load(path) : 0);
-        world.RegisterAssetType("animation", id => models.Animations.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? models.Animations.Load(path) : 0);
-        world.RegisterAssetType("animationgraph", id => models.AnimationGraphs.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? models.AnimationGraphs.Load(path) : 0);
-        world.RegisterAssetType("joint", id => models.Joints.NameOf(id) is { } name && AssetRef.TryParse("#" + name, out AssetRef named) ? named : null, reference => reference.HasPath && reference.Path[0] == '#' ? models.Joints.IdOf(reference.Path[1..]) : 0);
-        world.RegisterAssetType("material", id => materials.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? materials.Load(path) : 0);
-        world.RegisterAssetType("environment", id => environments.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? environments.Load(path) : 0);
-        world.RegisterAssetType("texture", id => textures.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? textures.Load(path) : 0);
-        world.RegisterAssetType("effect", id => effects.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? effects.Load(path) : 0);
-        world.RegisterAssetType("terrain", id => terrain.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? terrain.Load(path) : 0);
-        world.RegisterAssetType("navmesh", id => navigation.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? navigation.Load(path) : 0);
-        world.RegisterAssetType("uidocument", id => ui.PanelPathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? ui.LoadPanel(path) : 0);
-        world.IgnoreInScenes("Body");
-    }
+    private static void RegisterSceneSupport(World world, VirtualFileSystem files, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, TextureLibrary textures, EffectLibrary effects, TerrainLibrary terrain, NavigationSystem navigation, UiSystem ui, AssetDatabase assets) =>
+        SessionBootstrap.RegisterSceneSupport(world, files, models, materials, environments, textures, effects, terrain, navigation, ui, assets);
 
-    /// <summary>The interface's panels in the world: the physics of the world is in the way of the pointer. The interface owns them.</summary>
     private static void InstallPanels(World world, UiSystem ui, PhysicsWorld physics) =>
-        _ = new UiPanels(world, ui)
-        {
-            Blocked = (from, direction, distance, panel) => distance > 0f && physics.Raycast(from, direction, distance, ignore: panel).Hit,
-        };
+        SessionBootstrap.InstallPanels(world, ui, physics);
 
     private readonly List<World> _editingWorlds = [];
     private bool _disposed;
@@ -152,51 +94,14 @@ public sealed partial class ScriptSession : IDisposable
         return editing;
     }
 
-    /// <summary>Lets the physics world see the models and physics materials that <c>Collider</c> components name and the ragdolls of models, and the scene read and write the materials as files; connects <c>Ragdoll</c> components, characters and agents to the animation.</summary>
-    private static void InstallPhysicsAssets(World world, PhysicsWorld physics, NavigationSystem navigation, ModelLibrary models, AssetLibrary assets, AnimationSystem animation)
-    {
-        assets.RegisterPhysicsMaterialType(world);
-        physics.Assets = new SessionPhysicsAssets(world, models, assets);
-        animation.PoseModifier = new RagdollAnimation(physics, world); // a Ragdoll's bodies and the skin: each gives the other its pose
-        animation.RootMotionMover = new CharacterMotion(world, physics, navigation);
-        animation.FootGround = new PhysicsGround(world, physics);
-    }
+    private static void InstallPhysicsAssets(World world, PhysicsWorld physics, NavigationSystem navigation, ModelLibrary models, AssetLibrary assets, AnimationSystem animation) =>
+        SessionBootstrap.InstallPhysicsAssets(world, physics, navigation, models, assets, animation);
 
-    /// <summary>Makes the <c>assets</c> global (the engine owns it). The packages that load (in load order, after <c>res://</c>) are where a UID is looked for.</summary>
-    private static AssetLibrary InstallAssets(LuauVm vm, ContentLoader content, PackageSet? packages = null)
-    {
-        foreach (SolvedPackage package in packages?.LoadOrder ?? [])
-        {
-            content.Assets.Roots.Add($"mod://{package.Id}/");
-        }
+    private static AssetLibrary InstallAssets(LuauVm vm, ContentLoader content, PackageSet? packages = null) =>
+        SessionBootstrap.InstallAssets(vm, content, packages);
 
-        var assets = new AssetLibrary(content.Assets, () => vm.Defs?.Schemas);
-        assets.Adopt();
-        vm.SetGlobal("assets", assets);
-        return assets;
-    }
-
-    /// <summary>
-    /// Gives a script test the global <c>assets</c> over a folder, read-only: the folder is <c>res://</c>, and the schemas in its <c>schemas</c> folder declare the types of the data assets in it. For tests that run
-    /// without a game (<see cref="LuauTestRunner"/>), which have no packages to take them from.
-    /// </summary>
-    /// <param name="vm">The test's VM.</param>
-    /// <param name="folder">The folder of the fixture.</param>
-    public static void InstallTestAssets(LuauVm vm, string folder)
-    {
-        ArgumentNullException.ThrowIfNull(vm);
-        var files = new VirtualFileSystem();
-        files.Mount("res://", new DirectorySource(folder, writable: false));
-        var schemas = new Weft.Content.Xml.SchemaSet();
-        if (Directory.Exists(Path.Combine(folder, "schemas")))
-        {
-            schemas.LoadFolder(files, "res://schemas");
-        }
-
-        var assets = new AssetLibrary(new ContentLoader(files).Assets, () => schemas);
-        assets.Adopt();
-        vm.SetGlobal("assets", assets);
-    }
+    /// <summary>Gives a script test the global <c>assets</c> over a folder, read-only.</summary>
+    public static void InstallTestAssets(LuauVm vm, string folder) => SessionBootstrap.InstallTestAssets(vm, folder);
 
     /// <summary>Everything a session can import: models, images and shaders.</summary>
     public static IReadOnlyList<IAssetImporter> Importers { get; } = [.. AssetImporter.Defaults, new ShaderImporter()];
@@ -333,326 +238,53 @@ public sealed partial class ScriptSession : IDisposable
     /// Makes the settings scripts see as <c>settings</c> (the engine owns them: they live until the session ends): the engine's keys defined with the window <paramref name="defaults"/>, the input map's
     /// rebindings kept in them, and the audio volumes following them.
     /// </summary>
-    private static SettingsStore InstallSettings(LuauVm vm, SettingsStore settings, InputActionRouter input, AudioSystem audio, EngineSettingDefaults defaults)
-    {
-        settings.Adopt();
-        EngineSettings.Register(settings, defaults);
-        settings.Bindings = input.Map;
-        EngineSettings.ConnectAudio(settings, audio);
-        vm.SetGlobal("settings", settings);
-        return settings;
-    }
-
-    /// <summary>The game's user interface, the scripts' <c>ui</c> global. The loops size it to the screen, feed it input, step it with the world and draw it over the picture.</summary>
+    private static SettingsStore InstallSettings(LuauVm vm, SettingsStore settings, InputActionRouter input, AudioSystem audio, EngineSettingDefaults defaults) => SessionBootstrap.InstallSettings(vm, settings, input, audio, defaults);
     public UiSystem Ui { get; }
-
-    /// <summary>Makes the UI system scripts see as <c>ui</c> (the engine owns it: it lives until the session ends). RmlUi has one state per process, so there is one session at a time.</summary>
-    private static UiSystem InstallUi(LuauVm vm, VirtualFileSystem files, ContentLoader content)
-    {
-        var ui = new UiSystem(files, content);
-        ui.Adopt();
-        ui.ScriptEnvironments = vm; // <script> and onclick in documents run as the script that loaded them
-        vm.SetGlobal("ui", ui);
-        return ui;
-    }
-
-    /// <summary>The models entities draw, the scripts' <c>models</c> global. The loops attach a renderer to it when there is a GPU.</summary>
+    private static UiSystem InstallUi(LuauVm vm, VirtualFileSystem files, ContentLoader content) => SessionBootstrap.InstallUi(vm, files, content);
     public ModelLibrary Models { get; }
-
-    /// <summary>Asset paths and UIDs, the scripts' <c>assets</c> global.</summary>
     public AssetLibrary Assets { get; }
-
-    /// <summary>Makes the model library scripts see as <c>models</c> (the engine owns it: it lives until the session ends). Its ids exist before there is a GPU.</summary>
-    private static ModelLibrary InstallModels(LuauVm vm, VirtualFileSystem files, ContentLoader content)
-    {
-        var models = new ModelLibrary(files, content);
-        models.Adopt();
-        vm.SetGlobal("models", models);
-        return models;
-    }
-
-    /// <summary>The <c>.wmat</c> materials entities can override on <see cref="ModelRenderer"/>, the scripts' <c>materials</c> global.</summary>
+    private static ModelLibrary InstallModels(LuauVm vm, VirtualFileSystem files, ContentLoader content) => SessionBootstrap.InstallModels(vm, files, content);
     public MaterialLibrary Materials { get; }
-
-    /// <summary>Makes the material library scripts see as <c>materials</c> (the engine owns it: it lives until the session ends).</summary>
-    private static MaterialLibrary InstallMaterials(LuauVm vm, VirtualFileSystem files, ContentLoader content)
-    {
-        var materials = new MaterialLibrary(files, content);
-        materials.Adopt();
-        vm.SetGlobal("materials", materials);
-        return materials;
-    }
-
-    /// <summary>The save-game slot manager, the scripts' <c>saves</c> global.</summary>
+    private static MaterialLibrary InstallMaterials(LuauVm vm, VirtualFileSystem files, ContentLoader content) => SessionBootstrap.InstallMaterials(vm, files, content);
     public SaveSystem Saves { get; }
-
-    private static SaveSystem InstallSaves(LuauVm vm, VirtualFileSystem files, World world, IReadOnlyList<string>? activeMods = null)
-    {
-        var saves = new SaveSystem(files, world, activeMods);
-        saves.Adopt();
-        vm.SetGlobal("saves", saves);
-        return saves;
-    }
-
-    /// <summary>The runtime localization library, the scripts' <c>loc</c> global.</summary>
+    private static SaveSystem InstallSaves(LuauVm vm, VirtualFileSystem files, World world, IReadOnlyList<string>? activeMods = null) => SessionBootstrap.InstallSaves(vm, files, world, activeMods);
     public LocalizationLibrary Localization { get; }
-
-    private static LocalizationLibrary InstallLocalization(LuauVm vm, StringTables tables)
-    {
-        var loc = new LocalizationLibrary(tables);
-        loc.Adopt();
-        vm.SetGlobal("loc", loc);
-        return loc;
-    }
-
-    /// <summary>The skeletal animation system, the scripts' <c>animation</c> global.</summary>
+    private static LocalizationLibrary InstallLocalization(LuauVm vm, StringTables tables) => SessionBootstrap.InstallLocalization(vm, tables);
     public AnimationSystem Animation { get; }
-
-    /// <summary>Makes the animation system scripts see as <c>animation</c> (the engine owns it: it lives until the session ends).</summary>
-    private static AnimationSystem InstallAnimation(LuauVm vm, World world, ModelLibrary models)
-    {
-        var animation = new AnimationSystem(world, models);
-        animation.Adopt();
-        vm.SetGlobal("animation", animation);
-        return animation;
-    }
-
-    /// <summary>The particle effects entities and scripts play, the scripts' <c>effects</c> global.</summary>
+    private static AnimationSystem InstallAnimation(LuauVm vm, World world, ModelLibrary models) => SessionBootstrap.InstallAnimation(vm, world, models);
     public EffectLibrary Effects { get; }
-
-    /// <summary>The terrains entities have (<see cref="Weft.Rendering.Terrain"/> components) and scripts ask the ground of, the scripts' <c>terrain</c> global.</summary>
     public TerrainLibrary Terrain { get; }
-
     private readonly TerrainPhysics _terrainPhysics;
-
-    /// <summary>The effects that are playing in the world: <see cref="Progress"/> updates it, and a renderer that draws the world takes what it did.</summary>
     public ParticleSystem Particles { get; }
-
-    /// <summary>Makes the effect library scripts see as <c>effects</c> (the engine owns it: it lives until the session ends).</summary>
-    private static EffectLibrary InstallEffects(LuauVm vm, VirtualFileSystem files, ContentLoader content)
-    {
-        var effects = new EffectLibrary(files, content);
-        effects.Adopt();
-        vm.SetGlobal("effects", effects);
-        return effects;
-    }
-
-    /// <summary>Makes the terrain library scripts see as <c>terrain</c> (the engine owns it: it lives until the session ends).</summary>
-    private static TerrainLibrary InstallTerrain(LuauVm vm, World world, VirtualFileSystem files, ContentLoader content)
-    {
-        var terrain = new TerrainLibrary(files, content) { World = world };
-        terrain.Adopt();
-        vm.SetGlobal("terrain", terrain);
-        return terrain;
-    }
-
-    /// <summary>Makes the system that plays the world's effects; <paramref name="effects"/> (the scripts' <c>effects</c>) reaches it.</summary>
-    private static ParticleSystem InstallParticles(World world, EffectLibrary effects)
-    {
-        var particles = new ParticleSystem(world, effects);
-        particles.Adopt();
-        return particles;
-    }
-
-    /// <summary>The environment maps a sky shows, the scripts' <c>environments</c> global.</summary>
+    private static EffectLibrary InstallEffects(LuauVm vm, VirtualFileSystem files, ContentLoader content) => SessionBootstrap.InstallEffects(vm, files, content);
+    private static TerrainLibrary InstallTerrain(LuauVm vm, World world, VirtualFileSystem files, ContentLoader content) => SessionBootstrap.InstallTerrain(vm, world, files, content);
+    private static ParticleSystem InstallParticles(World world, EffectLibrary effects) => SessionBootstrap.InstallParticles(world, effects);
     public EnvironmentLibrary Environments { get; }
-
-    /// <summary>Makes the library scripts see as <c>environments</c> (the engine owns it: it lives until the session ends).</summary>
-    private static EnvironmentLibrary InstallEnvironments(LuauVm vm, VirtualFileSystem files, ContentLoader content)
-    {
-        var environments = new EnvironmentLibrary(files, content);
-        environments.Adopt();
-        vm.SetGlobal("environments", environments);
-        return environments;
-    }
-
-    /// <summary>The textures components name directly (such as <see cref="PostProcess.Lut"/>), the scripts' <c>textures</c> global.</summary>
+    private static EnvironmentLibrary InstallEnvironments(LuauVm vm, VirtualFileSystem files, ContentLoader content) => SessionBootstrap.InstallEnvironments(vm, files, content);
     public TextureLibrary Textures { get; }
-
-    /// <summary>Makes the library scripts see as <c>textures</c> (the engine owns it: it lives until the session ends).</summary>
-    private static TextureLibrary InstallTextures(LuauVm vm, VirtualFileSystem files, ContentLoader content)
-    {
-        var textures = new TextureLibrary(files, content);
-        textures.Adopt();
-        vm.SetGlobal("textures", textures);
-        return textures;
-    }
-
-    /// <summary>The game's Steam connection, the scripts' <c>steam</c> global; inactive when Steam is not running or this run does not use it.</summary>
+    private static TextureLibrary InstallTextures(LuauVm vm, VirtualFileSystem files, ContentLoader content) => SessionBootstrap.InstallTextures(vm, files, content);
     public SteamSystem Steam { get; }
-
-    /// <summary>
-    /// Makes the Steam system scripts see as <c>steam</c>. Only a game that really runs (<paramref name="options"/> enabled) connects to Steam; a script or a test gets an inactive one, whose
-    /// calls do nothing.
-    /// </summary>
-    private static SteamSystem InstallSteam(LuauVm vm, SteamOptions options)
-    {
-        var steam = new SteamSystem(options);
-        steam.Adopt();
-        vm.SetGlobal("steam", steam);
-        return steam;
-    }
-
-    /// <summary>The game's network, the scripts' <c>net</c> global; inactive when GameNetworkingSockets is not installed.</summary>
+    private static SteamSystem InstallSteam(LuauVm vm, SteamOptions options) => SessionBootstrap.InstallSteam(vm, options);
     public NetSystem Net { get; }
-
-    /// <summary>The game's replication, the scripts' <c>replication</c> global: the server's world shown to its clients. It takes what arrived into the world before the world steps and sends the server's snapshots after.</summary>
     public ReplicationSystem Replication { get; }
-
-    /// <summary>Makes the replication scripts see as <c>replication</c> (the engine owns it: it lives until the session ends). It opens nothing until a script hosts or joins.</summary>
-    private static ReplicationSystem InstallReplication(LuauVm vm, World world, NetSystem net, string gameVersion)
-    {
-        var replication = new ReplicationSystem(world, net, new ReplicationOptions { GameVersion = gameVersion });
-        replication.Adopt();
-        vm.SetGlobal("replication", replication);
-        return replication;
-    }
-
-    /// <summary>The step of a session's prediction: the behaviours that have <c>on_net_tick</c>.</summary>
-    private sealed class BehaviourSimulation(BehaviourHost behaviours) : INetSimulation
-    {
-        public bool Simulates(Entity entity) => behaviours.HasNetTick(entity);
-
-        public void Simulate(Entity entity, ScriptRecord input, float dt) => behaviours.NetTick(entity, input, dt);
-    }
-
-    /// <summary>
-    /// Makes the behaviours of a world the step of its replication (<c>on_net_tick</c>), and the dynamic physics bodies of a client's replicated entities kinematic, so that only the server simulates them. A session
-    /// does it; a program that makes these objects itself calls it.
-    /// </summary>
-    public static void ConnectPrediction(World world, ReplicationSystem replication, BehaviourHost behaviours)
-    {
-        ArgumentNullException.ThrowIfNull(world);
-        ArgumentNullException.ThrowIfNull(replication);
-        ArgumentNullException.ThrowIfNull(behaviours);
-        replication.Simulation = new BehaviourSimulation(behaviours);
-        _ = replication.Spawned.Connect(entity =>
-        {
-            if (replication.IsClient && world.TryGet(entity, out Rigidbody body) && body.Motion == RigidbodyMotion.Dynamic)
-            {
-                body.Motion = RigidbodyMotion.Kinematic;
-                world.Set(entity, in body);
-            }
-        });
-    }
-
-    // A run that was asked to host or join and whose scripts did neither.
-    private static void JoinOrHost(ReplicationSystem replication, GameStart start)
-    {
-        if (!start.RunScripts || replication.IsServer || replication.IsClient)
-        {
-            return;
-        }
-
-        if (start.JoinAddress is { } address)
-        {
-            if (!replication.Join(address))
-            {
-                Log.Error("Replication", $"Cannot join {address}.");
-            }
-        }
-        else if (start.HostPort is { } port && replication.Host(port) == 0)
-        {
-            Log.Error("Replication", $"Cannot host on port {port}.");
-        }
-    }
-
-    /// <summary>Makes the network system scripts see as <c>net</c> (the engine owns it: it lives until the session ends). It opens no socket until a script listens or connects.</summary>
-    private static NetSystem InstallNet(LuauVm vm)
-    {
-        var net = new NetSystem();
-        net.Adopt();
-        vm.SetGlobal("net", net);
-        return net;
-    }
-
-    /// <summary>The game's sound, the scripts' <c>audio</c> global; inactive when OpenAL Soft is not installed.</summary>
+    private static ReplicationSystem InstallReplication(LuauVm vm, World world, NetSystem net, string gameVersion) => SessionBootstrap.InstallReplication(vm, world, net, gameVersion);
+    public static void ConnectPrediction(World world, ReplicationSystem replication, BehaviourHost behaviours) => SessionBootstrap.ConnectPrediction(world, replication, behaviours);
+    private static void JoinOrHost(ReplicationSystem replication, GameStart start) => SessionBootstrap.JoinOrHost(replication, start);
+    private static NetSystem InstallNet(LuauVm vm) => SessionBootstrap.InstallNet(vm);
     public AudioSystem Audio { get; }
-
-    /// <summary>
-    /// Makes the audio system scripts see as <c>audio</c>. It plays on the sound device only when a game is really running (<paramref name="realAudio"/>): headless runs and tests mix into nowhere.
-    /// </summary>
-    private static AudioSystem InstallAudio(LuauVm vm, World world, PhysicsWorld physics, VirtualFileSystem? files, bool realAudio)
-    {
-        var audio = new AudioSystem(world, new AudioOptions { Output = realAudio ? AudioOutput.Default : AudioOutput.None }, files) { Physics = physics };
-        audio.Adopt();
-        vm.SetGlobal("audio", audio);
-        return audio;
-    }
-
+    private static AudioSystem InstallAudio(LuauVm vm, World world, PhysicsWorld physics, VirtualFileSystem? files, bool realAudio) => SessionBootstrap.InstallAudio(vm, world, physics, files, realAudio);
     public World World { get; }
-
-    /// <summary>
-    /// Runs the behaviours (the script modules attached to entities) of <see cref="World"/>; null for a session that only edits (<c>runScripts: false</c>): nothing runs while a scene is edited.
-    /// </summary>
     public BehaviourHost? Behaviours { get; }
-
-    /// <summary>Starts the behaviours of the world and connects them to the physics: <c>on_fixed_update</c> before each step, the contact and sensor callbacks as they are reported.</summary>
-    private static BehaviourHost StartBehaviours(LuauVm vm, World world, PhysicsWorld physics)
-    {
-        var host = new BehaviourHost(vm, world);
-        _ = physics.Stepping.Connect(host.FixedUpdate);
-        _ = physics.Collided.Connect((first, second, contact) => host.ContactBegan(first, second, contact.Point, contact.Normal, contact.Speed, contact.FirstSurface, contact.SecondSurface));
-        _ = physics.ContactEnded.Connect(host.ContactEnded);
-        _ = physics.SensorEntered.Connect(host.SensorEntered);
-        _ = physics.SensorExited.Connect(host.SensorExited);
-
-        // Bodies of Rigidbody and Collider components report their contacts only when a behaviour listens (a trigger always reports).
-        physics.EventInterest = host.WantsContactEvents;
-        host.ContactInterestChanged += physics.RefreshEvents;
-        return host;
-    }
-
-    /// <summary>
-    /// Makes the behaviour components of the world match their modules (the modules are loaded to read their properties): what an editor does after it opened a scene and when a module's file changed, so that the
-    /// Inspector shows the properties the module declares now. Nothing runs. Returns how many components were looked at.
-    /// </summary>
+    private static BehaviourHost StartBehaviours(LuauVm vm, World world, PhysicsWorld physics) => SessionBootstrap.StartBehaviours(vm, world, physics);
     public int RefreshBehaviours() => BehaviourModules.Refresh(World);
-
-    /// <summary>
-    /// The behaviour modules: loaded to show their properties, and by <see cref="Behaviours"/> to run them. A session that only edits reads them in a VM of its own that has no world, physics, audio, UI or saves
-    /// (<see cref="BehaviourModules.Bare"/>): the top-level code of a module must not act on what is being edited.
-    /// </summary>
     public BehaviourModules BehaviourModules => DeclarationVm?.Behaviours ?? _vm.Behaviours;
-
-    /// <summary>The VM that reads behaviour declarations in a session that only edits, or null (the game's own VM reads them when scripts run).</summary>
     internal LuauVm? DeclarationVm { get; }
-
-    /// <summary>The physics of <see cref="World"/>, the scripts' <c>physics</c> global.</summary>
     public PhysicsWorld Physics { get; }
-
-    /// <summary>Makes the physics world scripts see as <c>physics</c> (the engine owns it: it lives until the session ends).</summary>
-    private static PhysicsWorld InstallPhysics(LuauVm vm, World world)
-    {
-        var physics = new PhysicsWorld(world);
-        physics.Adopt();
-        vm.SetGlobal("physics", physics);
-        return physics;
-    }
-
-    /// <summary>The navigation meshes of <see cref="World"/>, the scripts' <c>navigation</c> global.</summary>
+    private static PhysicsWorld InstallPhysics(LuauVm vm, World world) => SessionBootstrap.InstallPhysics(vm, world);
     public NavigationSystem Navigation { get; }
-
-    /// <summary>Makes the navigation system scripts see as <c>navigation</c> (the engine owns it: it lives until the session ends). It bakes from <paramref name="physics"/> and reads <c>.wnav</c> files from <paramref name="files"/>.</summary>
-    private static NavigationSystem InstallNavigation(LuauVm vm, World world, PhysicsWorld physics, VirtualFileSystem files, ContentLoader content)
-    {
-        var navigation = new NavigationSystem(world, physics, files, content);
-        navigation.Adopt();
-        vm.SetGlobal("navigation", navigation);
-        return navigation;
-    }
-
-    /// <summary>The router behind the scripts' <c>input</c> global: <see cref="InputDevices"/> feeds it, the scripts define the actions on its map.</summary>
+    private static NavigationSystem InstallNavigation(LuauVm vm, World world, PhysicsWorld physics, VirtualFileSystem files, ContentLoader content) => SessionBootstrap.InstallNavigation(vm, world, physics, files, content);
     public InputActionRouter Input { get; }
-
-    /// <summary>Makes the router and map that scripts see as <c>input</c> (the engine owns them: they live until the session ends).</summary>
-    private static InputActionRouter InstallInput(LuauVm vm)
-    {
-        var router = new InputActionRouter { Map = new InputActionMap() };
-        router.Adopt();
-        vm.SetGlobal("input", router);
-        return router;
-    }
+    private static InputActionRouter InstallInput(LuauVm vm) => SessionBootstrap.InstallInput(vm);
 
     /// <summary>The game's files (<c>res://</c>, <c>mod://</c>, the engine's shaders as <c>shaders://</c>), or null for a single script.</summary>
     public VirtualFileSystem? Files { get; private init; }

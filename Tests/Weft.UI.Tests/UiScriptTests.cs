@@ -28,6 +28,10 @@ internal sealed class ScriptedRig : IDisposable
 
     public ScriptedRig(int width = 200, int height = 100, Func<ScriptOwner, string, bool, bool>? canAccessFile = null)
     {
+        LuauVm.RegisterVariadicValues("UiElement", "post", minArgs: 1, maxArgs: 2, maxDepth: 64, context: "to a UI page", allowBuffer: false,
+            declaration: "function post(self, name: string, value: any): ()");
+        LuauVm.RegisterVariadicStrings("UiClassList", "add", maxArgs: 64, declaration: "function add(self, ...: string): ()");
+        LuauVm.RegisterVariadicStrings("UiClassList", "remove", maxArgs: 64, declaration: "function remove(self, ...: string): ()");
         Rig = new UiRig(width, height);
         Vm = new LuauVm(new LuauVmOptions
         {

@@ -54,6 +54,8 @@ public sealed unsafe partial class LuauVm
 
         public nint Native { get; init; }
 
+        public int ManagedIndex { get; init; } = -1;
+
         /// <summary>Position in the VM's list of methods or signals, for the upvalue of a function value.</summary>
         public int Index { get; init; }
     }
@@ -413,7 +415,7 @@ public sealed unsafe partial class LuauVm
 
             foreach (ScriptNatives.NativeMethod native in ScriptNatives.Of(current.Name))
             {
-                Add(bridge, native.Name, new Member(MemberKind.Native, native.Name) { Native = native.Body });
+                Add(bridge, native.Name, new Member(MemberKind.Native, native.Name) { Native = native.Body, ManagedIndex = native.ManagedIndex });
             }
         }
 
@@ -525,6 +527,9 @@ public sealed unsafe partial class LuauVm
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int NativeMethodCall(State* L) => Guard(L, &NativeMethodCallBody);
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ManagedNativeCall(State* L) => Guard(L, &ManagedNativeCallBody);
+
     private static Member FindMember(LuauVm vm, State* L, EngineObject obj, string what)
     {
         int atom;
@@ -563,8 +568,16 @@ public sealed unsafe partial class LuauVm
                 vm.PushSignal(L, obj, member);
                 return 1;
             default:
-                Lua.Pushnumber(L, member.Native);
-                Lua.PushManagedFunction(L, &NativeMethodCall, vm.NativeName(member.Name), 1);
+                if (member.ManagedIndex >= 0)
+                {
+                    Lua.Pushnumber(L, member.ManagedIndex);
+                    Lua.PushManagedFunction(L, &ManagedNativeCall, vm.NativeName(member.Name), 1);
+                }
+                else
+                {
+                    Lua.Pushnumber(L, member.Native);
+                    Lua.PushManagedFunction(L, &NativeMethodCall, vm.NativeName(member.Name), 1);
+                }
                 return 1;
         }
     }
@@ -612,7 +625,9 @@ public sealed unsafe partial class LuauVm
             case MemberKind.Method:
                 return vm.InvokeMethod(L, obj, member.Method!, 2);
             case MemberKind.Native:
-                return ((delegate*<State*, int>)member.Native)(L);
+                return member.ManagedIndex >= 0
+                    ? ScriptNatives.ManagedBody(member.ManagedIndex)(vm, L)
+                    : ((delegate*<State*, int>)member.Native)(L);
             default:
                 throw new ValueException($"{obj.Class.Name}.{member.Name} is not a method");
         }
@@ -641,6 +656,71 @@ public sealed unsafe partial class LuauVm
     {
         var body = (delegate*<State*, int>)(nint)Lua.Tonumberx(L, Lua.Globalsindex - 2, null);
         return body(L);
+    }
+
+    private static int ManagedNativeCallBody(State* L)
+    {
+        int index = (int)Lua.Tonumberx(L, Lua.Globalsindex - 2, null);
+        return ScriptNatives.ManagedBody(index)(VmOf(L), L);
+    }
+
+    /// <summary>Registers a variadic string method on <paramref name="className"/> backed by <see cref="IVariadicCalls"/>.</summary>
+    public static void RegisterVariadicStrings(string className, string methodName, int maxArgs, string declaration)
+    {
+        ScriptNatives.RegisterManaged(className, methodName, (vm, L) =>
+        {
+            EngineObject target = vm.GetObject(L, 1);
+            int count = Lua.Gettop(L) - 1;
+            if (count > maxArgs)
+            {
+                throw new ValueException($"{className}:{methodName} takes at most {maxArgs} arguments");
+            }
+
+            if (target is not IVariadicCalls calls)
+            {
+                throw new ValueException($"expected {className}:{methodName}(...)");
+            }
+
+            var arguments = new Value[count];
+            for (int i = 0; i < count; i++)
+            {
+                arguments[i] = vm.ReadValue(L, i + 2, TypeRef.String);
+            }
+
+            using (ScriptCaller.Enter(vm.CallerOf(L)))
+            {
+                calls.CallVariadic(methodName, arguments);
+            }
+
+            return 0;
+        }, declaration);
+    }
+
+    /// <summary>Registers a variadic value method on <paramref name="className"/> backed by <see cref="IVariadicCalls"/>.</summary>
+    public static void RegisterVariadicValues(string className, string methodName, int minArgs, int maxArgs, int maxDepth, string context, bool allowBuffer, string declaration)
+    {
+        ScriptNatives.RegisterManaged(className, methodName, (vm, L) =>
+        {
+            EngineObject target = vm.GetObject(L, 1);
+            int count = Lua.Gettop(L) - 1;
+            if (target is not IVariadicCalls calls || count < minArgs || count > maxArgs)
+            {
+                throw new ValueException($"expected {className}:{methodName}(...)");
+            }
+
+            var arguments = new Value[count];
+            for (int i = 0; i < count; i++)
+            {
+                arguments[i] = vm.ReadCallValue(L, i + 2, 0, maxDepth, context: context, allowBuffer: allowBuffer);
+            }
+
+            using (ScriptCaller.Enter(vm.CallerOf(L)))
+            {
+                calls.CallVariadic(methodName, arguments);
+            }
+
+            return 0;
+        }, declaration);
     }
 
     // ---- Class globals and libraries ---------------------------------------------------------------------------------------------------------
