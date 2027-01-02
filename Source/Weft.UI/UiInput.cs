@@ -36,7 +36,6 @@ public sealed unsafe class UiInput : IDisposable
 
     private readonly UiSystem _ui;
     private readonly uint _windowId;
-    private readonly Sdl.Cursor*[] _cursors = new Sdl.Cursor*[(int)Sdl.SystemCursor.Count];
     private readonly Dictionary<uint, PadState> _pads = [];
     private readonly HashSet<Sdl.Scancode> _suspendedKeys = [];
     private readonly HashSet<byte> _suspendedButtons = [];
@@ -611,12 +610,5 @@ public sealed unsafe class UiInput : IDisposable
     public void Dispose()
     {
         PlatformHost.RawEvent -= OnEvent;
-        foreach (Sdl.Cursor* cursor in _cursors)
-        {
-            if (cursor != null)
-            {
-                Sdl.SDL.DestroyCursor(cursor);
-            }
-        }
     }
 }

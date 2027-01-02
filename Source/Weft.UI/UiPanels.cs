@@ -58,6 +58,8 @@ public sealed unsafe class UiPanels : IScenePanels, IDisposable
 
         public UiRenderer.Surface? Surface { get; set; }
 
+        public Action? RenderAction { get; set; }
+
         public bool Seen { get; set; }
     }
 
@@ -401,7 +403,8 @@ public sealed unsafe class UiPanels : IScenePanels, IDisposable
 
             panel.Surface ??= renderer.CreateSurface(panel.Width, panel.Height);
             ArContext* context = panel.Context;
-            ImageHandle picture = renderer.DrawSurface(graph, frame, panel.Surface, () => Rml.ContextRender(context));
+            panel.RenderAction ??= () => Rml.ContextRender(context);
+            ImageHandle picture = renderer.DrawSurface(graph, frame, panel.Surface, panel.RenderAction);
             into.Add(new ScenePanel(panel.Entity.Id, panel.Position, panel.Rotation, panel.Size, picture, MathF.Max(panel.Component.Luminance, 0f),
                 (ScenePanelFacing)Math.Min(panel.Component.Facing, (byte)2), panel.Component.OnTop, panel.Component.TwoSided));
         }

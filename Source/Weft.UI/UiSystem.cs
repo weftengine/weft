@@ -360,7 +360,9 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
             return;
         }
 
-        foreach ((long id, ScriptFunction handler) in _updates.ToArray())
+        _updateScratch.Clear();
+        _updateScratch.AddRange(_updates);
+        foreach ((long id, ScriptFunction handler) in _updateScratch)
         {
             try
             {
@@ -372,6 +374,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
                 RemoveUpdate(id);
             }
         }
+        _updateScratch.Clear();
     }
 
     /// <summary>Called by the renderer when the frame is built: RmlUi hands the host the geometry through the host functions.</summary>
