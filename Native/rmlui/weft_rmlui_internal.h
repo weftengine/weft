@@ -90,8 +90,8 @@ namespace weft::rmlui_detail
     Rml::Element* Get(ArElement handle);
     void FreeSlot(Slot& slot);
     void FreeAllSlots();
-    bool CanChangeChildren(Rml::Element* parent);
-    bool IsPartOfControl(Rml::Element* element);
+    using weft::CanChangeChildren;
+    using weft::IsPartOfControl;
     bool CanAdopt(Rml::Element* parent, const Slot& child);
     Rml::ElementDocument* DocumentOf(ArElement handle);
 }
