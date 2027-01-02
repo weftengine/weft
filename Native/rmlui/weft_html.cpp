@@ -249,9 +249,20 @@ namespace
         // The rules for what may be in what (a <td> in a <tr>) need to know the element the nodes go into.
         void Fragment(std::string_view html, const std::string& inside)
         {
-            lxb_tag_id_t tag = lxb_tag_id_by_name(nullptr, reinterpret_cast<const lxb_char_t*>(inside.data()), inside.size());
-            if (tag == LXB_TAG__UNDEF)
-                tag = LXB_TAG_DIV;
+            static const std::unordered_map<std::string_view, lxb_tag_id_t> kTags = [] {
+                std::unordered_map<std::string_view, lxb_tag_id_t> map;
+                map.reserve(LXB_TAG__LAST_ENTRY);
+                for (lxb_tag_id_t id = LXB_TAG__UNDEF + 1; id < LXB_TAG__LAST_ENTRY; id++)
+                {
+                    size_t length = 0;
+                    const lxb_char_t* name = lxb_tag_name_by_id(id, &length);
+                    if (name != nullptr && length > 0)
+                        map.emplace(View(name, length), id);
+                }
+                return map;
+            }();
+            auto it = kTags.find(inside);
+            lxb_tag_id_t tag = it != kTags.end() ? it->second : LXB_TAG_DIV;
 
             // The document that lexbor makes for the nodes is ours to destroy, however this ends.
             lxb_status_t status = lxb_html_parse_fragment_chunk_begin(parser, nullptr, tag, LXB_NS_HTML);
@@ -264,7 +275,7 @@ namespace
 
     // ---- Elements ----
 
-    int g_reading = 0;
+    thread_local int g_reading = 0;
 
     struct Reading
     {

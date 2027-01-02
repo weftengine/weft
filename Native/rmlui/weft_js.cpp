@@ -3587,13 +3587,20 @@ namespace
                     break;
                 }
 
-                for (auto& listening : node->listening)
+                for (size_t li = 0; li < node->listening.size(); )
                 {
+                    Listening* listening = node->listening[li].get();
                     if (listening->capture != (capture != 0))
+                    {
+                        li++;
                         continue;
+                    }
                     auto found = byType.find(listening->type);
                     if (found == byType.end())
+                    {
+                        li++;
                         continue;
+                    }
                     std::vector<uint64_t>& ids = found->second;
                     std::sort(ids.begin(), ids.end());
                     int syn = SyntheticIndex(listening->type);
@@ -3617,7 +3624,10 @@ namespace
                     }
 
                     listening->callbacks.resize(write);
-                    DetachEmptyListening(node, listening.get());
+                    size_t before = node->listening.size();
+                    DetachEmptyListening(node, listening);
+                    if (node->listening.size() == before)
+                        li++;
                 }
             }
         }
