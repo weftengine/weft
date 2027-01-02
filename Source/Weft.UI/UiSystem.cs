@@ -113,6 +113,8 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
         public LoadedDocument? Document { get; init; }
 
+        public bool IsDocumentRoot { get; init; }
+
         public bool Capture { get; init; }
 
         public ulong OriginalToken { get; init; }
@@ -512,13 +514,19 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
         foreach ((ulong oldToken, Listener listener) in attached)
         {
+            _listeners.Remove(oldToken);
+            if (!listener.IsDocumentRoot)
+            {
+                _tokenRedirects.Remove(listener.OriginalToken);
+                continue;
+            }
+
             ulong freshToken;
             fixed (byte* t = Utf8.ToZeroTerminated(listener.Type))
             {
                 freshToken = Rml.ElementAddListener(replacement, t, listener.Capture);
             }
 
-            _listeners.Remove(oldToken);
             if (freshToken != 0)
             {
                 _listeners[freshToken] = listener;
@@ -926,7 +934,14 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
         if (token != 0)
         {
-            _listeners[token] = new Listener(handler, type) { Document = FindDocument(element), Capture = capture, OriginalToken = token };
+            LoadedDocument? document = FindDocument(element);
+            _listeners[token] = new Listener(handler, type)
+            {
+                Document = document,
+                IsDocumentRoot = document is not null && ReferenceEquals(document.Element, element),
+                Capture = capture,
+                OriginalToken = token,
+            };
         }
 
         return token;
