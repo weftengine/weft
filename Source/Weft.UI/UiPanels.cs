@@ -253,30 +253,42 @@ public sealed unsafe class UiPanels : IScenePanels, IDisposable
             return;
         }
 
-        Unload(panel);
-        panel.Inert = !live;
-        panel.DocumentId = id;
-        panel.Reload = false;
-        panel.Failed = false;
         if (_ui.PanelPathOf(id) is not { } path)
         {
+            Unload(panel);
+            panel.Inert = !live;
+            panel.DocumentId = id;
+            panel.Reload = false;
             panel.Failed = id != 0;
             return;
         }
 
+        ulong nextDoc;
+        HashSet<string> dependencies;
         panel.Loading = true;
         try
         {
-            panel.Document = _ui.LoadPanelDocument(panel.Context, path, panel.Entity, runScripts: live, out HashSet<string> dependencies);
-            panel.Dependencies = dependencies;
+            nextDoc = _ui.LoadPanelDocument(panel.Context, path, panel.Entity, runScripts: live, out dependencies);
         }
         finally
         {
             panel.Loading = false;
         }
 
-        panel.Failed = panel.Document == 0;
-        panel.Element = panel.Document == 0 ? null : _ui.RegisterElement(new UiElement(_ui, panel.Document));
+        if (nextDoc == 0 && panel.Document != 0 && panel.DocumentId == id)
+        {
+            panel.Reload = false;
+            return;
+        }
+
+        Unload(panel);
+        panel.Inert = !live;
+        panel.DocumentId = id;
+        panel.Reload = false;
+        panel.Dependencies = dependencies;
+        panel.Document = nextDoc;
+        panel.Failed = nextDoc == 0;
+        panel.Element = nextDoc == 0 ? null : _ui.RegisterElement(new UiElement(_ui, nextDoc));
     }
 
     private void Unload(Panel panel)

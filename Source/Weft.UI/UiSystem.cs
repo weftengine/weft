@@ -562,11 +562,15 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
                 freshToken = Rml.ElementAddListener(replacement, t, listener.Capture);
             }
 
+            _listeners.Remove(oldToken);
             if (freshToken != 0)
             {
-                _listeners.Remove(oldToken);
                 _listeners[freshToken] = listener;
                 _tokenRedirects[listener.OriginalToken] = freshToken;
+            }
+            else
+            {
+                _tokenRedirects.Remove(listener.OriginalToken);
             }
         }
 

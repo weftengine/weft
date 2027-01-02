@@ -31,8 +31,8 @@ public sealed unsafe partial class UiSystem
     [Method]
     public uint LoadPanel(string path)
     {
-        EnsureCallerCanRead(path);
         string canonical = VfsPath.Normalize(_content.ResolveAssetPath(path));
+        EnsureCallerCanRead(canonical);
         if (_panelIds.TryGetValue(canonical, out uint id))
         {
             return id;
