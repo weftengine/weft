@@ -221,7 +221,7 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
 ## quickjs
 
 - Upstream: https://github.com/quickjs-ng/quickjs
-- Version: 0.19.0 (`v0.19.0`; release asset `quickjs-amalgam.zip`)
+- Version: 0.19.0 (`v0.19.0`; release asset `quickjs-amalgam.zip`; `quickjs-amalgam.c` sha256 `8cbdc99a56bf4443fa5ce62e28b1ab6c1b91f8747d78af288286cfc83c305531`, `quickjs.h` sha256 `4776d697ac12b4ce8e6568c7f7a234dd9028d003e0ec7e610af1dec2d501a82f`)
 - License: MIT (`quickjs/LICENSE`)
 - Vendored: `quickjs-amalgam.c` and `quickjs.h` of the release asset, unchanged. Not `quickjs-libc.h`: the library is compiled without `QJS_BUILD_LIBC`, so scripts get no files, processes or modules from disk. Our changes are patches to a copy of the source
   (`Native/rmlui/quickjs-patches/`).
