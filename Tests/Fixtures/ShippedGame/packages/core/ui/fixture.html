@@ -7,6 +7,11 @@
     .muted { color: #9aa3b5; }
   </style>
   <script type="text/luau" src="fixture.luau"></script>
+  <script>
+    game.on("ping", function (payload) {
+      game.post("pong", { ok: payload && payload.ok === true });
+    });
+  </script>
 </head>
 <body data-model="fixture">
   <div class="card" onclick="clicked(event)">

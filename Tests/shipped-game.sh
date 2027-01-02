@@ -131,7 +131,7 @@ begin "The exported game"
 mkdir -p "$out/user-exported/mods" "$out/elsewhere"
 cp -r "$fixture/dev_mods/patcher" "$out/user-exported/mods/"
 (cd "$out/elsewhere" && env -u WEFT_PACK_KEY "$exe" --headless --frames 60 --user "$out/user-exported" +connect_lobby 1)
-marks "$out/user-exported" moddata/patcher/ran.txt socket.txt swung.txt
+marks "$out/user-exported" moddata/patcher/ran.txt socket.txt swung.txt js.txt
 
 if [ $render = 1 ]; then
   begin "The exported game, drawn"
