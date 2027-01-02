@@ -3,6 +3,100 @@
 using namespace weft::rmlui_detail;
 using weft::IsContextRoot;
 
+namespace
+{
+    Rml::ElementPtr CloneElementTree(Rml::ElementDocument* doc, Rml::Element* src, bool deep, size_t depth, uint32_t caller, size_t& remaining)
+    {
+        if (doc == nullptr || src == nullptr || depth > weft::kMaxDomTreeDepth || remaining == 0)
+            return nullptr;
+        remaining--;
+        uint32_t outCode = weft::BothWriters(src->writers.code, caller);
+        uint32_t outFiles = weft::BothWriters(src->writers.files, caller);
+        if (auto* text = rmlui_dynamic_cast<Rml::ElementText*>(src))
+        {
+            weft::WriterScope scope(weft::BothWriters(outCode, outFiles));
+            Rml::ElementPtr made = doc->CreateTextNode("");
+            if (auto* t = rmlui_dynamic_cast<Rml::ElementText*>(made.get()))
+                t->SetText(text->GetText());
+            if (made)
+            {
+                made->writers.code = outCode;
+                made->writers.files = outFiles;
+            }
+            return made;
+        }
+        if (rmlui_dynamic_cast<Rml::ElementDocument*>(src) != nullptr)
+            return nullptr;
+
+        Rml::ElementPtr made;
+        {
+            weft::WriterScope scope(weft::BothWriters(outCode, outFiles));
+            made = doc->CreateElement(src->GetTagName());
+            if (!made)
+                return nullptr;
+            Rml::Element* dst = made.get();
+            dst->writers.code = outCode;
+            dst->writers.files = outFiles;
+            for (const auto& [name, value] : src->GetAttributes())
+            {
+                if (name == "style")
+                    continue;
+                Rml::String str = value.Get<Rml::String>();
+                if (name == "id")
+                    dst->SetId(str);
+                else if (name == "class")
+                    dst->SetClassNames(str);
+                else
+                    dst->SetAttribute(name, str);
+            }
+            for (const auto& [id, prop] : src->GetLocalStyleProperties())
+                dst->SetProperty(id, prop);
+            if (rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(src) == nullptr)
+                if (auto* srcControl = rmlui_dynamic_cast<Rml::ElementFormControl*>(src))
+                    if (auto* dstControl = rmlui_dynamic_cast<Rml::ElementFormControl*>(dst))
+                        dstControl->SetValue(srcControl->GetValue());
+        }
+
+        if (!deep)
+            return made;
+        Rml::Element* srcContainer = weft::Container(src);
+        Rml::Element* dstContainer = weft::Container(made.get());
+        for (int i = 0; i < srcContainer->GetNumChildren(); i++)
+        {
+            Rml::Element* child = srcContainer->GetChild(i);
+            if (IsPartOfControl(child))
+                continue;
+            Rml::ElementPtr childCopy = CloneElementTree(doc, child, true, depth + 1, caller, remaining);
+            if (!childCopy)
+                return nullptr;
+            dstContainer->AppendChild(std::move(childCopy));
+        }
+
+        if (auto* srcSelect = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(src))
+            if (auto* dstSelect = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(made.get()))
+            {
+                weft::WriterScope scope(weft::BothWriters(outCode, outFiles));
+                dstSelect->SetValue(srcSelect->GetValue());
+            }
+        return made;
+    }
+
+    std::string NormalizeStyleName(const char* name)
+    {
+        std::string raw(name);
+        if (raw.compare(0, 2, "--") == 0)
+            return raw;
+        bool hasDash = false;
+        bool hasLower = false;
+        for (char c : raw)
+        {
+            hasDash |= (c == '-');
+            hasLower |= (c >= 'a' && c <= 'z');
+        }
+        return hasDash || !hasLower ? weft::Lower(std::move(raw)) : weft::CssName(raw);
+    }
+}
+
 extern "C"
 {
     // ---- Elements ----
@@ -138,82 +232,6 @@ extern "C"
         if (parentElement != nullptr && oldElement != nullptr && oldElement->GetParentNode() == weft::Container(parentElement))
             return ar_element_remove_child(parent, oldChild);
         return true;
-    }
-
-    static Rml::ElementPtr CloneElementTree(Rml::ElementDocument* doc, Rml::Element* src, bool deep, size_t depth, uint32_t caller, size_t& remaining)
-    {
-        if (doc == nullptr || src == nullptr || depth > weft::kMaxDomTreeDepth || remaining == 0)
-            return nullptr;
-        remaining--;
-        uint32_t outCode = weft::BothWriters(src->writers.code, caller);
-        uint32_t outFiles = weft::BothWriters(src->writers.files, caller);
-        if (auto* text = rmlui_dynamic_cast<Rml::ElementText*>(src))
-        {
-            weft::WriterScope scope(weft::BothWriters(outCode, outFiles));
-            Rml::ElementPtr made = doc->CreateTextNode("");
-            if (auto* t = rmlui_dynamic_cast<Rml::ElementText*>(made.get()))
-                t->SetText(text->GetText());
-            if (made)
-            {
-                made->writers.code = outCode;
-                made->writers.files = outFiles;
-            }
-            return made;
-        }
-        if (rmlui_dynamic_cast<Rml::ElementDocument*>(src) != nullptr)
-            return nullptr;
-
-        Rml::ElementPtr made;
-        {
-            weft::WriterScope scope(weft::BothWriters(outCode, outFiles));
-            made = doc->CreateElement(src->GetTagName());
-            if (!made)
-                return nullptr;
-            Rml::Element* dst = made.get();
-            dst->writers.code = outCode;
-            dst->writers.files = outFiles;
-            for (const auto& [name, value] : src->GetAttributes())
-            {
-                if (name == "style")
-                    continue;
-                Rml::String str = value.Get<Rml::String>();
-                if (name == "id")
-                    dst->SetId(str);
-                else if (name == "class")
-                    dst->SetClassNames(str);
-                else
-                    dst->SetAttribute(name, str);
-            }
-            for (const auto& [id, prop] : src->GetLocalStyleProperties())
-                dst->SetProperty(id, prop);
-            if (rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(src) == nullptr)
-                if (auto* srcControl = rmlui_dynamic_cast<Rml::ElementFormControl*>(src))
-                    if (auto* dstControl = rmlui_dynamic_cast<Rml::ElementFormControl*>(dst))
-                        dstControl->SetValue(srcControl->GetValue());
-        }
-
-        if (!deep)
-            return made;
-        Rml::Element* srcContainer = weft::Container(src);
-        Rml::Element* dstContainer = weft::Container(made.get());
-        for (int i = 0; i < srcContainer->GetNumChildren(); i++)
-        {
-            Rml::Element* child = srcContainer->GetChild(i);
-            if (IsPartOfControl(child))
-                continue;
-            Rml::ElementPtr childCopy = CloneElementTree(doc, child, true, depth + 1, caller, remaining);
-            if (!childCopy)
-                return nullptr;
-            dstContainer->AppendChild(std::move(childCopy));
-        }
-
-        if (auto* srcSelect = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(src))
-            if (auto* dstSelect = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(made.get()))
-            {
-                weft::WriterScope scope(weft::BothWriters(outCode, outFiles));
-                dstSelect->SetValue(srcSelect->GetValue());
-            }
-        return made;
     }
 
     WEFT_RMLUI_API ArElement ar_element_clone(ArElement element, bool deep)
@@ -562,21 +580,6 @@ extern "C"
         else
             weft::SetAttributeOf(e, "value", value);
         return true;
-    }
-
-    static std::string NormalizeStyleName(const char* name)
-    {
-        std::string raw(name);
-        if (raw.compare(0, 2, "--") == 0)
-            return raw;
-        bool hasDash = false;
-        bool hasLower = false;
-        for (char c : raw)
-        {
-            hasDash |= (c == '-');
-            hasLower |= (c >= 'a' && c <= 'z');
-        }
-        return hasDash || !hasLower ? weft::Lower(std::move(raw)) : weft::CssName(raw);
     }
 
     WEFT_RMLUI_API bool ar_element_set_property(ArElement element, const char* name, const char* value)

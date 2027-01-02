@@ -17,6 +17,41 @@ namespace detail
         JS_DefinePropertyValueStr(context, object, name, made, JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
     }
 
+    JSCFunctionListEntry CFuncEntry(const char* name, uint8_t length, JSCFunction* function)
+    {
+        JSCFunctionListEntry entry{};
+        entry.name = name;
+        entry.prop_flags = JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE;
+        entry.def_type = JS_DEF_CFUNC;
+        entry.u.func.length = length;
+        entry.u.func.cproto = JS_CFUNC_generic;
+        entry.u.func.cfunc.generic = function;
+        return entry;
+    }
+
+    JSCFunctionListEntry CFuncMagicEntry(const char* name, uint8_t length, JSCFunctionMagic* function, int16_t magic)
+    {
+        JSCFunctionListEntry entry{};
+        entry.name = name;
+        entry.prop_flags = JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE;
+        entry.def_type = JS_DEF_CFUNC;
+        entry.magic = magic;
+        entry.u.func.length = length;
+        entry.u.func.cproto = JS_CFUNC_generic_magic;
+        entry.u.func.cfunc.generic_magic = function;
+        return entry;
+    }
+
+    JSCFunctionListEntry PropInt32Entry(const char* name, int32_t value, uint8_t flags = JS_PROP_ENUMERABLE)
+    {
+        JSCFunctionListEntry entry{};
+        entry.name = name;
+        entry.prop_flags = flags;
+        entry.def_type = JS_DEF_PROP_INT32;
+        entry.u.i32 = value;
+        return entry;
+    }
+
     using Getter = JSValue(JSContext*, JSValueConst, int);
     using Setter = JSValue(JSContext*, JSValueConst, JSValueConst, int);
 
@@ -81,19 +116,19 @@ namespace detail
         DefineProperty(context, node, "isConnected", GetNode, nullptr, kIsConnected);
         DefineProperty(context, node, "ownerDocument", GetNode, nullptr, kOwnerDocument);
         static const JSCFunctionListEntry kNodeMethods[] = {
-            JS_CFUNC_DEF("appendChild", 1, AppendChild),
-            JS_CFUNC_DEF("insertBefore", 2, InsertBefore),
-            JS_CFUNC_DEF("removeChild", 1, RemoveChild),
-            JS_CFUNC_DEF("replaceChild", 2, ReplaceChild),
-            JS_CFUNC_DEF("remove", 0, Remove),
-            JS_CFUNC_MAGIC_DEF("before", 0, EditAtSelf, kBefore),
-            JS_CFUNC_MAGIC_DEF("after", 0, EditAtSelf, kAfter),
-            JS_CFUNC_MAGIC_DEF("replaceWith", 0, EditAtSelf, kReplaceWith),
-            JS_CFUNC_DEF("cloneNode", 1, CloneNode),
-            JS_CFUNC_DEF("contains", 1, Contains),
-            JS_CFUNC_DEF("addEventListener", 2, AddEventListener),
-            JS_CFUNC_DEF("removeEventListener", 2, RemoveEventListener),
-            JS_CFUNC_DEF("dispatchEvent", 1, DispatchEvent),
+            CFuncEntry("appendChild", 1, AppendChild),
+            CFuncEntry("insertBefore", 2, InsertBefore),
+            CFuncEntry("removeChild", 1, RemoveChild),
+            CFuncEntry("replaceChild", 2, ReplaceChild),
+            CFuncEntry("remove", 0, Remove),
+            CFuncMagicEntry("before", 0, EditAtSelf, kBefore),
+            CFuncMagicEntry("after", 0, EditAtSelf, kAfter),
+            CFuncMagicEntry("replaceWith", 0, EditAtSelf, kReplaceWith),
+            CFuncEntry("cloneNode", 1, CloneNode),
+            CFuncEntry("contains", 1, Contains),
+            CFuncEntry("addEventListener", 2, AddEventListener),
+            CFuncEntry("removeEventListener", 2, RemoveEventListener),
+            CFuncEntry("dispatchEvent", 1, DispatchEvent),
         };
         JS_SetPropertyFunctionList(context, node, kNodeMethods, sizeof(kNodeMethods) / sizeof(kNodeMethods[0]));
 
@@ -103,11 +138,11 @@ namespace detail
         DefineProperty(context, fragment, "lastElementChild", GetRelative, nullptr, kLastElement);
         DefineProperty(context, fragment, "childElementCount", GetChildElementCount, nullptr, 0);
         static const JSCFunctionListEntry kFragmentMethods[] = {
-            JS_CFUNC_DEF("append", 0, AppendNodes),
-            JS_CFUNC_DEF("prepend", 0, PrependNodes),
-            JS_CFUNC_DEF("replaceChildren", 0, ReplaceChildren),
-            JS_CFUNC_MAGIC_DEF("querySelector", 1, ElementQuery, 0),
-            JS_CFUNC_MAGIC_DEF("querySelectorAll", 1, ElementQuery, 1),
+            CFuncEntry("append", 0, AppendNodes),
+            CFuncEntry("prepend", 0, PrependNodes),
+            CFuncEntry("replaceChildren", 0, ReplaceChildren),
+            CFuncMagicEntry("querySelector", 1, ElementQuery, 0),
+            CFuncMagicEntry("querySelectorAll", 1, ElementQuery, 1),
         };
         JS_SetPropertyFunctionList(context, fragment, kFragmentMethods, sizeof(kFragmentMethods) / sizeof(kFragmentMethods[0]));
         page.fragmentProto = fragment;
@@ -133,21 +168,21 @@ namespace detail
         for (int i = 0; i < kEventCount; i++)
             DefineProperty(context, element, (std::string("on") + kEventNames[i].dom).c_str(), GetHandler, SetHandler, i);
         static const JSCFunctionListEntry kElementMethods[] = {
-            JS_CFUNC_DEF("getAttribute", 1, GetAttribute),
-            JS_CFUNC_DEF("setAttribute", 2, SetAttribute),
-            JS_CFUNC_DEF("hasAttribute", 1, HasAttribute),
-            JS_CFUNC_DEF("removeAttribute", 1, RemoveAttribute),
-            JS_CFUNC_DEF("focus", 0, Focus),
-            JS_CFUNC_DEF("blur", 0, Blur),
-            JS_CFUNC_DEF("click", 0, Click),
-            JS_CFUNC_DEF("getBoundingClientRect", 0, GetRect),
-            JS_CFUNC_DEF("append", 0, AppendNodes),
-            JS_CFUNC_DEF("prepend", 0, PrependNodes),
-            JS_CFUNC_DEF("replaceChildren", 0, ReplaceChildren),
-            JS_CFUNC_DEF("matches", 1, MatchesSelector),
-            JS_CFUNC_DEF("closest", 1, ClosestSelector),
-            JS_CFUNC_MAGIC_DEF("querySelector", 1, ElementQuery, 0),
-            JS_CFUNC_MAGIC_DEF("querySelectorAll", 1, ElementQuery, 1),
+            CFuncEntry("getAttribute", 1, GetAttribute),
+            CFuncEntry("setAttribute", 2, SetAttribute),
+            CFuncEntry("hasAttribute", 1, HasAttribute),
+            CFuncEntry("removeAttribute", 1, RemoveAttribute),
+            CFuncEntry("focus", 0, Focus),
+            CFuncEntry("blur", 0, Blur),
+            CFuncEntry("click", 0, Click),
+            CFuncEntry("getBoundingClientRect", 0, GetRect),
+            CFuncEntry("append", 0, AppendNodes),
+            CFuncEntry("prepend", 0, PrependNodes),
+            CFuncEntry("replaceChildren", 0, ReplaceChildren),
+            CFuncEntry("matches", 1, MatchesSelector),
+            CFuncEntry("closest", 1, ClosestSelector),
+            CFuncMagicEntry("querySelector", 1, ElementQuery, 0),
+            CFuncMagicEntry("querySelectorAll", 1, ElementQuery, 1),
         };
         JS_SetPropertyFunctionList(context, element, kElementMethods, sizeof(kElementMethods) / sizeof(kElementMethods[0]));
         JSValue global = JS_GetGlobalObject(context);
@@ -159,11 +194,11 @@ namespace detail
 
         defineInterface("Node", node);
         static const JSCFunctionListEntry kNodeTypes[] = {
-            JS_PROP_INT32_DEF("ELEMENT_NODE", 1, JS_PROP_ENUMERABLE),
-            JS_PROP_INT32_DEF("TEXT_NODE", 3, JS_PROP_ENUMERABLE),
-            JS_PROP_INT32_DEF("COMMENT_NODE", 8, JS_PROP_ENUMERABLE),
-            JS_PROP_INT32_DEF("DOCUMENT_NODE", 9, JS_PROP_ENUMERABLE),
-            JS_PROP_INT32_DEF("DOCUMENT_FRAGMENT_NODE", 11, JS_PROP_ENUMERABLE),
+            PropInt32Entry("ELEMENT_NODE", 1),
+            PropInt32Entry("TEXT_NODE", 3),
+            PropInt32Entry("COMMENT_NODE", 8),
+            PropInt32Entry("DOCUMENT_NODE", 9),
+            PropInt32Entry("DOCUMENT_FRAGMENT_NODE", 11),
         };
         JSValue nodeCtor = JS_GetPropertyStr(context, global, "Node");
         JS_SetPropertyFunctionList(context, node, kNodeTypes, sizeof(kNodeTypes) / sizeof(kNodeTypes[0]));
@@ -224,10 +259,10 @@ namespace detail
 
         JSValue event = JS_NewObject(context);
         static const JSCFunctionListEntry kEventMethods[] = {
-            JS_CFUNC_MAGIC_DEF("preventDefault", 0, CallEvent, kPreventDefault),
-            JS_CFUNC_MAGIC_DEF("stopPropagation", 0, CallEvent, kStopPropagation),
-            JS_CFUNC_MAGIC_DEF("stopImmediatePropagation", 0, CallEvent, kStopImmediate),
-            JS_CFUNC_MAGIC_DEF("initEvent", 1, CallEvent, kInitEvent),
+            CFuncMagicEntry("preventDefault", 0, CallEvent, kPreventDefault),
+            CFuncMagicEntry("stopPropagation", 0, CallEvent, kStopPropagation),
+            CFuncMagicEntry("stopImmediatePropagation", 0, CallEvent, kStopImmediate),
+            CFuncMagicEntry("initEvent", 1, CallEvent, kInitEvent),
         };
         JS_SetPropertyFunctionList(context, event, kEventMethods, sizeof(kEventMethods) / sizeof(kEventMethods[0]));
         DefineProperty(context, event, "defaultPrevented", GetEventFlag, nullptr, 0);
@@ -236,10 +271,10 @@ namespace detail
         DefineProperty(context, event, "composed", GetEventFlag, nullptr, 3);
         DefineProperty(context, event, "isTrusted", GetEventFlag, nullptr, 4);
         static const JSCFunctionListEntry kEventPhases[] = {
-            JS_PROP_INT32_DEF("NONE", 0, JS_PROP_ENUMERABLE),
-            JS_PROP_INT32_DEF("CAPTURING_PHASE", 1, JS_PROP_ENUMERABLE),
-            JS_PROP_INT32_DEF("AT_TARGET", 2, JS_PROP_ENUMERABLE),
-            JS_PROP_INT32_DEF("BUBBLING_PHASE", 3, JS_PROP_ENUMERABLE),
+            PropInt32Entry("NONE", 0),
+            PropInt32Entry("CAPTURING_PHASE", 1),
+            PropInt32Entry("AT_TARGET", 2),
+            PropInt32Entry("BUBBLING_PHASE", 3),
         };
         JS_SetPropertyFunctionList(context, event, kEventPhases, sizeof(kEventPhases) / sizeof(kEventPhases[0]));
         JSValue eventCtor = JS_NewCFunction2(context, EventConstructor, "Event", 1, JS_CFUNC_constructor, 0);
@@ -253,28 +288,28 @@ namespace detail
 
         JSValue style = JS_NewObject(context);
         static const JSCFunctionListEntry kStyleMethods[] = {
-            JS_CFUNC_MAGIC_DEF("setProperty", 2, CallStyle, kSetProperty),
-            JS_CFUNC_MAGIC_DEF("removeProperty", 1, CallStyle, kRemoveProperty),
-            JS_CFUNC_MAGIC_DEF("getPropertyValue", 1, CallStyle, kGetPropertyValue),
+            CFuncMagicEntry("setProperty", 2, CallStyle, kSetProperty),
+            CFuncMagicEntry("removeProperty", 1, CallStyle, kRemoveProperty),
+            CFuncMagicEntry("getPropertyValue", 1, CallStyle, kGetPropertyValue),
         };
         JS_SetPropertyFunctionList(context, style, kStyleMethods, sizeof(kStyleMethods) / sizeof(kStyleMethods[0]));
         JS_SetClassProto(context, g_styleClass, style);
 
         JSValue computedStyle = JS_NewObject(context);
         static const JSCFunctionListEntry kComputedStyleMethods[] = {
-            JS_CFUNC_MAGIC_DEF("setProperty", 2, CallComputedStyle, kSetProperty),
-            JS_CFUNC_MAGIC_DEF("removeProperty", 1, CallComputedStyle, kRemoveProperty),
-            JS_CFUNC_MAGIC_DEF("getPropertyValue", 1, CallComputedStyle, kGetPropertyValue),
+            CFuncMagicEntry("setProperty", 2, CallComputedStyle, kSetProperty),
+            CFuncMagicEntry("removeProperty", 1, CallComputedStyle, kRemoveProperty),
+            CFuncMagicEntry("getPropertyValue", 1, CallComputedStyle, kGetPropertyValue),
         };
         JS_SetPropertyFunctionList(context, computedStyle, kComputedStyleMethods, sizeof(kComputedStyleMethods) / sizeof(kComputedStyleMethods[0]));
         JS_SetClassProto(context, g_computedStyleClass, computedStyle);
 
         JSValue classList = JS_NewObject(context);
         static const JSCFunctionListEntry kClassListMethods[] = {
-            JS_CFUNC_MAGIC_DEF("add", 1, CallClassList, kAdd),
-            JS_CFUNC_MAGIC_DEF("remove", 1, CallClassList, kRemoveClass),
-            JS_CFUNC_MAGIC_DEF("toggle", 1, CallClassList, kToggle),
-            JS_CFUNC_MAGIC_DEF("contains", 1, CallClassList, kHas),
+            CFuncMagicEntry("add", 1, CallClassList, kAdd),
+            CFuncMagicEntry("remove", 1, CallClassList, kRemoveClass),
+            CFuncMagicEntry("toggle", 1, CallClassList, kToggle),
+            CFuncMagicEntry("contains", 1, CallClassList, kHas),
         };
         JS_SetPropertyFunctionList(context, classList, kClassListMethods, sizeof(kClassListMethods) / sizeof(kClassListMethods[0]));
         JS_SetClassProto(context, g_classListClass, classList);
@@ -287,9 +322,9 @@ namespace detail
         DefineProperty(context, abortSignal, "reason", AbortSignalGet, nullptr, 1);
         DefineProperty(context, abortSignal, "onabort", AbortSignalGet, AbortSignalSetOnAbort, 2);
         static const JSCFunctionListEntry kAbortSignalMethods[] = {
-            JS_CFUNC_DEF("throwIfAborted", 0, AbortSignalThrowIfAborted),
-            JS_CFUNC_MAGIC_DEF("addEventListener", 2, AbortSignalListen, 1),
-            JS_CFUNC_MAGIC_DEF("removeEventListener", 2, AbortSignalListen, 0),
+            CFuncEntry("throwIfAborted", 0, AbortSignalThrowIfAborted),
+            CFuncMagicEntry("addEventListener", 2, AbortSignalListen, 1),
+            CFuncMagicEntry("removeEventListener", 2, AbortSignalListen, 0),
         };
         JS_SetPropertyFunctionList(context, abortSignal, kAbortSignalMethods, sizeof(kAbortSignalMethods) / sizeof(kAbortSignalMethods[0]));
         JSValue abortSignalCtor = JS_NewCFunction2(context, AbortSignalConstructor, "AbortSignal", 0, JS_CFUNC_constructor, 0);
@@ -307,19 +342,19 @@ namespace detail
         JSValue documentProto = JS_NewObjectProto(context, node);
         JSValue document = JS_NewObjectProto(context, documentProto);
         static const JSCFunctionListEntry kDocumentMethods[] = {
-            JS_CFUNC_MAGIC_DEF("getElementById", 1, CallDocument, kById),
-            JS_CFUNC_MAGIC_DEF("querySelector", 1, CallDocument, kQuery),
-            JS_CFUNC_MAGIC_DEF("querySelectorAll", 1, CallDocument, kQueryAll),
-            JS_CFUNC_MAGIC_DEF("createElement", 1, CallDocument, kCreateElement),
-            JS_CFUNC_MAGIC_DEF("createElementNS", 1, CallDocument, kCreateElementNs),
-            JS_CFUNC_MAGIC_DEF("createTextNode", 1, CallDocument, kCreateText),
-            JS_CFUNC_MAGIC_DEF("createComment", 1, CallDocument, kCreateComment),
-            JS_CFUNC_MAGIC_DEF("createDocumentFragment", 1, CallDocument, kCreateFragment),
-            JS_CFUNC_MAGIC_DEF("createEvent", 1, CallDocument, kCreateEvent),
-            JS_CFUNC_MAGIC_DEF("contains", 1, CallDocument, kContains),
-            JS_CFUNC_MAGIC_DEF("addEventListener", 1, CallDocument, kListen),
-            JS_CFUNC_MAGIC_DEF("removeEventListener", 1, CallDocument, kUnlisten),
-            JS_CFUNC_MAGIC_DEF("dispatchEvent", 1, CallDocument, kDispatch),
+            CFuncMagicEntry("getElementById", 1, CallDocument, kById),
+            CFuncMagicEntry("querySelector", 1, CallDocument, kQuery),
+            CFuncMagicEntry("querySelectorAll", 1, CallDocument, kQueryAll),
+            CFuncMagicEntry("createElement", 1, CallDocument, kCreateElement),
+            CFuncMagicEntry("createElementNS", 1, CallDocument, kCreateElementNs),
+            CFuncMagicEntry("createTextNode", 1, CallDocument, kCreateText),
+            CFuncMagicEntry("createComment", 1, CallDocument, kCreateComment),
+            CFuncMagicEntry("createDocumentFragment", 1, CallDocument, kCreateFragment),
+            CFuncMagicEntry("createEvent", 1, CallDocument, kCreateEvent),
+            CFuncMagicEntry("contains", 1, CallDocument, kContains),
+            CFuncMagicEntry("addEventListener", 1, CallDocument, kListen),
+            CFuncMagicEntry("removeEventListener", 1, CallDocument, kUnlisten),
+            CFuncMagicEntry("dispatchEvent", 1, CallDocument, kDispatch),
         };
         JS_SetPropertyFunctionList(context, document, kDocumentMethods, sizeof(kDocumentMethods) / sizeof(kDocumentMethods[0]));
         DefineProperty(context, document, "body", GetDocument, nullptr, kBody);
@@ -354,16 +389,16 @@ namespace detail
         JS_DefinePropertyValueStr(context, global, "AbortController", abortControllerCtor, JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
         JS_DefinePropertyValueStr(context, global, "AbortSignal", abortSignalCtor, JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
         static const JSCFunctionListEntry kGlobalMethods[] = {
-            JS_CFUNC_DEF("getComputedStyle", 1, GetComputedStyle),
-            JS_CFUNC_MAGIC_DEF("addEventListener", 2, CallDocument, kListen),
-            JS_CFUNC_MAGIC_DEF("removeEventListener", 2, CallDocument, kUnlisten),
-            JS_CFUNC_MAGIC_DEF("dispatchEvent", 1, CallDocument, kDispatch),
-            JS_CFUNC_MAGIC_DEF("setTimeout", 2, SetTimer, kTimeout),
-            JS_CFUNC_MAGIC_DEF("setInterval", 2, SetTimer, kInterval),
-            JS_CFUNC_MAGIC_DEF("requestAnimationFrame", 1, SetTimer, kFrame),
-            JS_CFUNC_DEF("clearTimeout", 1, ClearTimer),
-            JS_CFUNC_DEF("clearInterval", 1, ClearTimer),
-            JS_CFUNC_DEF("cancelAnimationFrame", 1, ClearTimer),
+            CFuncEntry("getComputedStyle", 1, GetComputedStyle),
+            CFuncMagicEntry("addEventListener", 2, CallDocument, kListen),
+            CFuncMagicEntry("removeEventListener", 2, CallDocument, kUnlisten),
+            CFuncMagicEntry("dispatchEvent", 1, CallDocument, kDispatch),
+            CFuncMagicEntry("setTimeout", 2, SetTimer, kTimeout),
+            CFuncMagicEntry("setInterval", 2, SetTimer, kInterval),
+            CFuncMagicEntry("requestAnimationFrame", 1, SetTimer, kFrame),
+            CFuncEntry("clearTimeout", 1, ClearTimer),
+            CFuncEntry("clearInterval", 1, ClearTimer),
+            CFuncEntry("cancelAnimationFrame", 1, ClearTimer),
         };
         JS_SetPropertyFunctionList(context, global, kGlobalMethods, sizeof(kGlobalMethods) / sizeof(kGlobalMethods[0]));
         for (int i = 0; i < kEventCount; i++)
@@ -371,19 +406,19 @@ namespace detail
 
         JSValue console = JS_NewObject(context);
         static const JSCFunctionListEntry kConsoleMethods[] = {
-            JS_CFUNC_MAGIC_DEF("log", 1, Console, (int)Rml::Log::LT_INFO),
-            JS_CFUNC_MAGIC_DEF("info", 1, Console, (int)Rml::Log::LT_INFO),
-            JS_CFUNC_MAGIC_DEF("debug", 1, Console, (int)Rml::Log::LT_DEBUG),
-            JS_CFUNC_MAGIC_DEF("warn", 1, Console, (int)Rml::Log::LT_WARNING),
-            JS_CFUNC_MAGIC_DEF("error", 1, Console, (int)Rml::Log::LT_ERROR),
+            CFuncMagicEntry("log", 1, Console, (int16_t)Rml::Log::LT_INFO),
+            CFuncMagicEntry("info", 1, Console, (int16_t)Rml::Log::LT_INFO),
+            CFuncMagicEntry("debug", 1, Console, (int16_t)Rml::Log::LT_DEBUG),
+            CFuncMagicEntry("warn", 1, Console, (int16_t)Rml::Log::LT_WARNING),
+            CFuncMagicEntry("error", 1, Console, (int16_t)Rml::Log::LT_ERROR),
         };
         JS_SetPropertyFunctionList(context, console, kConsoleMethods, sizeof(kConsoleMethods) / sizeof(kConsoleMethods[0]));
         JS_DefinePropertyValueStr(context, global, "console", console, JS_PROP_C_W_E);
 
         JSValue game = JS_NewObject(context);
         static const JSCFunctionListEntry kGameMethods[] = {
-            JS_CFUNC_DEF("post", 2, PostToHost),
-            JS_CFUNC_DEF("on", 2, OnPost),
+            CFuncEntry("post", 2, PostToHost),
+            CFuncEntry("on", 2, OnPost),
         };
         JS_SetPropertyFunctionList(context, game, kGameMethods, sizeof(kGameMethods) / sizeof(kGameMethods[0]));
         JS_DefinePropertyValueStr(context, global, "game", game, JS_PROP_C_W_E);

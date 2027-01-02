@@ -27,6 +27,44 @@ index a3e7f11..2821cec 100644
  
      free_token(s, &s->token);
  
+@@ -38536,12 +38541,16 @@ static int push_scope(JSParseState *s) {
+             if (fd->scopes == fd->def_scope_array) {
+                 new_buf = js_realloc(s->ctx, NULL, new_size * sizeof(*fd->scopes));
+-                if (!new_buf)
++                if (!new_buf) {
++                    dbuf_set_error(&fd->byte_code);
+                     return -1;
++                }
+                 memcpy(new_buf, fd->scopes, fd->scope_count * sizeof(*fd->scopes));
+             } else {
+                 new_buf = js_realloc(s->ctx, fd->scopes, new_size * sizeof(*fd->scopes));
+-                if (!new_buf)
++                if (!new_buf) {
++                    dbuf_set_error(&fd->byte_code);
+                     return -1;
++                }
+             }
+             fd->scopes = new_buf;
+             fd->scope_size = new_size;
+@@ -38569,6 +38578,8 @@ static void pop_scope(JSParseState *s) {
+         /* disable scoped variables */
+         JSFunctionDef *fd = s->cur_func;
+         int scope = fd->scope_level;
++        if (scope < 0)
++            return;
+         emit_op(s, OP_leave_scope);
+         emit_u16(s, scope);
+         fd->scope_level = fd->scopes[scope].parent;
+@@ -42916,7 +42927,8 @@ static __exception int js_parse_block(JSParseState *s)
+         int has_using_be = 0;
+         int scope_level;
+ 
+-        push_scope(s);
++        if (push_scope(s) < 0)
++            return -1;
+         scope_level = fd->scope_level;
+         for(;;) {
+             if (js_parse_statement_or_decl(s, DECL_MASK_ALL))
 @@ -47317,6 +47322,8 @@ static void free_bytecode_atoms(JSRuntime *rt,
              oi = &opcode_info[op];
  
