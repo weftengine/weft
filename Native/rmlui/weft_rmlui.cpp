@@ -328,28 +328,36 @@ size_t weft::DepthOf(Rml::Element* element)
     return depth;
 }
 
-size_t weft::HeightOf(Rml::Element* element)
+static size_t HeightOfImpl(Rml::Element* element, size_t depth)
 {
+    if (element == nullptr || depth >= weft::kMaxDomTreeDepth)
+        return 1;
     size_t height = 0;
     for (int i = 0; i < element->GetNumChildren(true); i++)
-        height = std::max(height, HeightOf(element->GetChild(i)));
+        height = std::max(height, HeightOfImpl(element->GetChild(i), depth + 1));
     return height + 1;
 }
 
-Rml::Element* weft::FindById(Rml::Element* element, const std::string& id)
+size_t weft::HeightOf(Rml::Element* element) { return HeightOfImpl(element, 0); }
+
+static Rml::Element* FindByIdImpl(Rml::Element* element, const std::string& id, size_t depth)
 {
+    if (element == nullptr || depth > weft::kMaxDomTreeDepth)
+        return nullptr;
     if (element->GetId() == id)
         return element;
-    Rml::Element* container = Container(element);
+    Rml::Element* container = weft::Container(element);
     for (int i = 0; i < container->GetNumChildren(); i++)
-        if (Rml::Element* found = FindById(container->GetChild(i), id))
+        if (Rml::Element* found = FindByIdImpl(container->GetChild(i), id, depth + 1))
             return found;
     return nullptr;
 }
 
-void weft::AppendText(Rml::Element* element, std::string& into, size_t maxBytes)
+Rml::Element* weft::FindById(Rml::Element* element, const std::string& id) { return FindByIdImpl(element, id, 0); }
+
+static void AppendTextImpl(Rml::Element* element, std::string& into, size_t maxBytes, size_t depth)
 {
-    if (into.size() >= maxBytes)
+    if (element == nullptr || into.size() >= maxBytes || depth > weft::kMaxDomTreeDepth)
         return;
     if (auto* text = rmlui_dynamic_cast<Rml::ElementText*>(element))
     {
@@ -359,8 +367,10 @@ void weft::AppendText(Rml::Element* element, std::string& into, size_t maxBytes)
         return;
     }
     for (int i = 0; i < element->GetNumChildren() && into.size() < maxBytes; i++)
-        AppendText(element->GetChild(i), into, maxBytes);
+        AppendTextImpl(element->GetChild(i), into, maxBytes, depth + 1);
 }
+
+void weft::AppendText(Rml::Element* element, std::string& into, size_t maxBytes) { AppendTextImpl(element, into, maxBytes, 0); }
 
 std::string weft::CssName(const std::string& name)
 {
@@ -1419,19 +1429,28 @@ extern "C"
             RunAfterScripts();
     }
 
-    WEFT_RMLUI_API void ar_context_set_size(ArContext* context, int32_t width, int32_t height) { ContextOf(context)->SetDimensions(Rml::Vector2i(width, height)); }
+    WEFT_RMLUI_API void ar_context_set_size(ArContext* context, int32_t width, int32_t height)
+    {
+        if (context != nullptr)
+            ContextOf(context)->SetDimensions(Rml::Vector2i(width, height));
+    }
 
-    WEFT_RMLUI_API void ar_context_set_density(ArContext* context, float pixelsPerDp) { ContextOf(context)->SetDensityIndependentPixelRatio(pixelsPerDp); }
+    WEFT_RMLUI_API void ar_context_set_density(ArContext* context, float pixelsPerDp)
+    {
+        if (context != nullptr)
+            ContextOf(context)->SetDensityIndependentPixelRatio(pixelsPerDp);
+    }
+
+    static std::chrono::steady_clock::time_point g_lastFontRelease;
 
     // Text sizes that were drawn once (a title that grows, a window that is resized) are kept, up to a limit (patches/0011): past it they are released, and what is on screen is drawn again.
     // Not more often than every few seconds: a page that shows more than the limit all the time lacks some letters instead of being drawn again every frame.
     static void ReleaseFontsWhenFull()
     {
-        static std::chrono::steady_clock::time_point last;
         const auto now = std::chrono::steady_clock::now();
-        if (!Rml::FontProvider::IsFull() || now - last < std::chrono::seconds(5))
+        if (!Rml::FontProvider::IsFull() || now - g_lastFontRelease < std::chrono::seconds(5))
             return;
-        last = now;
+        g_lastFontRelease = now;
         Rml::ReleaseFontResources();
     }
 
@@ -1673,6 +1692,10 @@ extern "C"
     {
         Rml::Element* parentElement = Get(parent);
         Slot* childSlot = SlotOf(child);
+        if (parentElement == nullptr || weft::IsText(parentElement) || childSlot == nullptr)
+            return false;
+        if (weft::DepthOf(parentElement) + weft::HeightOf(childSlot->owned.get()) > weft::kMaxDomTreeDepth || !CanAdopt(parentElement, *childSlot))
+            return false;
         if (parentElement == nullptr || childSlot == nullptr || !CanAdopt(parentElement, *childSlot))
             return false;
         Rml::Element* anchor = before != 0 ? Get(before) : nullptr;
