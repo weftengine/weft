@@ -3078,6 +3078,23 @@ namespace weft::grid
             int explicit_rows = 0;
             int explicit_col_start = 0;
             int explicit_row_start = 0;
+            bool container_parsed = false;
+
+            void ParseContainerProperties()
+            {
+                if (container_parsed)
+                    return;
+                container_parsed = true;
+                ParseTemplateAreas(GetStringProp(element_grid, g_ids.template_areas), areas, false);
+                ParseTrackList(GetStringProp(element_grid, g_ids.template_columns), col_list, false);
+                ParseTrackList(GetStringProp(element_grid, g_ids.template_rows), row_list, false);
+                if (!ParseAutoTrackList(GetStringProp(element_grid, g_ids.auto_columns), auto_col_specs))
+                    auto_col_specs.clear();
+                if (!ParseAutoTrackList(GetStringProp(element_grid, g_ids.auto_rows), auto_row_specs))
+                    auto_row_specs.clear();
+                if (!ParseAutoFlow(GetStringProp(element_grid, g_ids.auto_flow), flow))
+                    flow = {};
+            }
 
             void FormatGrid(Vector2f& out_content_size, Vector2f& out_visible_overflow, Vector2f& out_scrollable_content, float& out_baseline)
             {
@@ -3090,16 +3107,8 @@ namespace weft::grid
                 const ContentAlign justify_content = ReadContentAlign(element_grid, PropertyId::JustifyContent);
                 const ContentAlign align_content = ReadContentAlign(element_grid, PropertyId::AlignContent);
 
-                // Read grid container template definitions.
-                ParseTemplateAreas(GetStringProp(element_grid, g_ids.template_areas), areas, false);
-                ParseTrackList(GetStringProp(element_grid, g_ids.template_columns), col_list, false);
-                ParseTrackList(GetStringProp(element_grid, g_ids.template_rows), row_list, false);
-                if (!ParseAutoTrackList(GetStringProp(element_grid, g_ids.auto_columns), auto_col_specs))
-                    auto_col_specs.clear();
-                if (!ParseAutoTrackList(GetStringProp(element_grid, g_ids.auto_rows), auto_row_specs))
-                    auto_row_specs.clear();
-                if (!ParseAutoFlow(GetStringProp(element_grid, g_ids.auto_flow), flow))
-                    flow = {};
+                // Parse grid container template definitions once across scrollbar iterations.
+                ParseContainerProperties();
 
                 // Expand explicit track definitions.
                 std::vector<TrackSize> exp_col_specs = ExpandTrackList(element_grid, col_list, max_content_mode ? -1.f : available_content_size.x, col_gap);
@@ -3323,6 +3332,8 @@ namespace weft::grid
                         inner_w = std::clamp(AdjustForBoxSizing(cc.width().value, it.h_pb, cc.box_sizing()), min_w, eff_max_w);
                     else if (cc.width().type == Style::LengthPercentageAuto::Percentage)
                         inner_w = std::clamp(AdjustForBoxSizing(cc.width().value * 0.01f * it.area_w, it.h_pb, cc.box_sizing()), min_w, eff_max_w);
+                    else if (cc.width().type == Style::LengthPercentageAuto::Calc)
+                        inner_w = std::clamp(AdjustForBoxSizing(Rml::ResolveValueOr(cc.width(), it.area_w, 0.f), it.h_pb, cc.box_sizing()), min_w, eff_max_w);
                     else if (stretch_x)
                         inner_w = std::clamp(std::max(0.f, it.area_w - h_edges), min_w, eff_max_w);
                     else
@@ -3349,6 +3360,8 @@ namespace weft::grid
                         inner_h = std::clamp(AdjustForBoxSizing(cc.height().value, it.v_pb, cc.box_sizing()), min_h, eff_max_h);
                     else if (cc.height().type == Style::LengthPercentageAuto::Percentage && definite_area_h)
                         inner_h = std::clamp(AdjustForBoxSizing(cc.height().value * 0.01f * it.area_h, it.v_pb, cc.box_sizing()), min_h, eff_max_h);
+                    else if (cc.height().type == Style::LengthPercentageAuto::Calc && definite_area_h)
+                        inner_h = std::clamp(AdjustForBoxSizing(Rml::ResolveValueOr(cc.height(), it.area_h, 0.f), it.v_pb, cc.box_sizing()), min_h, eff_max_h);
                     else if (stretch_y)
                         inner_h = std::clamp(std::max(0.f, it.area_h - v_edges), min_h, eff_max_h);
                     else
@@ -3359,17 +3372,6 @@ namespace weft::grid
 
                     it.used_w = inner_w;
                     it.used_h = inner_h;
-
-                    // Update item box edges resolved against its grid area width.
-                    const float cb_w = std::max(0.f, it.area_w);
-                    it.box.SetEdge(BoxArea::Padding, BoxEdge::Left, std::max(0.f, Rml::ResolveValue(cc.padding_left(), cb_w)));
-                    it.box.SetEdge(BoxArea::Padding, BoxEdge::Right, std::max(0.f, Rml::ResolveValue(cc.padding_right(), cb_w)));
-                    it.box.SetEdge(BoxArea::Padding, BoxEdge::Top, std::max(0.f, Rml::ResolveValue(cc.padding_top(), cb_w)));
-                    it.box.SetEdge(BoxArea::Padding, BoxEdge::Bottom, std::max(0.f, Rml::ResolveValue(cc.padding_bottom(), cb_w)));
-                    it.box.SetEdge(BoxArea::Margin, BoxEdge::Left, it.margin_l);
-                    it.box.SetEdge(BoxArea::Margin, BoxEdge::Right, it.margin_r);
-                    it.box.SetEdge(BoxArea::Margin, BoxEdge::Top, it.margin_t);
-                    it.box.SetEdge(BoxArea::Margin, BoxEdge::Bottom, it.margin_b);
                     it.box.SetContent(Vector2f(inner_w, inner_h));
 
                     const float border_w = inner_w + it.h_pb;
@@ -3660,6 +3662,7 @@ namespace weft::grid
         const Vector2f box_content_size = box.GetSize();
         const bool auto_height = (box_content_size.y < 0.f);
         ctx->content_offset = box.GetPosition();
+        ctx->ParseContainerProperties();
 
         for (int iter = 0; iter < 3; ++iter)
         {
