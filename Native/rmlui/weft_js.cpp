@@ -320,6 +320,7 @@ struct Page
     bool enterLeaveSeeded = false;
 
     size_t listeners = 0;
+    size_t abortBindings = 0;
     uint64_t nextCallback = 1;
     size_t units = 0;        // an estimate of the nodes there are (see Charge)
     size_t detached = 0;     // since the last collection
@@ -387,7 +388,7 @@ namespace
     {
         if (page.depth > 0 && Now() > page.deadline)
             page.timedOut = true;
-        return page.timedOut;
+        return page.timedOut || page.destroyed || !page.alive || page.off;
     }
 
     JSValue ThrowInterrupted(JSContext* context)
@@ -848,13 +849,19 @@ namespace
 
     void GroupFinalizer(JSRuntime* runtime, JSValueConst value)
     {
-        auto* group = static_cast<Group*>(JS_GetOpaque(value, g_groupClass));
-        if (group == nullptr)
-            return;
-        std::unordered_map<NodeData*, JSValue> members = std::move(group->members);
-        delete group;
-        for (auto& [node, self] : members)
-            JS_FreeValueRT(runtime, self);
+        try
+        {
+            auto* group = static_cast<Group*>(JS_GetOpaque(value, g_groupClass));
+            if (group == nullptr)
+                return;
+            std::unordered_map<NodeData*, JSValue> members = std::move(group->members);
+            delete group;
+            for (auto& [node, self] : members)
+                JS_FreeValueRT(runtime, self);
+        }
+        catch (...)
+        {
+        }
     }
 
     void GroupMark(JSRuntime* runtime, JSValueConst value, JS_MarkFunc* mark)
@@ -2148,12 +2155,20 @@ namespace
             for (const auto& [name, value] : element->GetAttributes())
                 attributes.emplace_back(name, value.Get<Rml::String>());
             JSValue array = JS_NewArray(context);
-            for (size_t i = 0; i < attributes.size() && !JS_IsException(array); i++)
+            if (JS_IsException(array))
+                return array;
+            for (size_t i = 0; i < attributes.size(); i++)
             {
                 JSValue entry = JS_NewObject(context);
-                JS_SetPropertyStr(context, entry, "name", String(context, attributes[i].first));
-                JS_SetPropertyStr(context, entry, "value", String(context, attributes[i].second));
-                JS_SetPropertyUint32(context, array, (uint32_t)i, entry);
+                if (JS_IsException(entry)
+                    || JS_SetPropertyStr(context, entry, "name", String(context, attributes[i].first)) < 0
+                    || JS_SetPropertyStr(context, entry, "value", String(context, attributes[i].second)) < 0
+                    || JS_SetPropertyUint32(context, array, (uint32_t)i, entry) < 0)
+                {
+                    JS_FreeValue(context, entry);
+                    JS_FreeValue(context, array);
+                    return JS_EXCEPTION;
+                }
             }
 
             return array;
@@ -3409,6 +3424,20 @@ namespace
         if (int syn = SyntheticIndex(listening.type); syn >= 0 && page.syntheticCounts[syn] > 0)
             page.syntheticCounts[syn]--;
         JS_FreeValue(page.context, function);
+        if (listening.callbacks.empty() && listening.rml != nullptr && listening.rml->node != nullptr)
+        {
+            NodeData* node = listening.rml->node;
+            if (node->element)
+                node->element->RemoveEventListener(RmlNameOf(listening.type), listening.rml, listening.capture);
+            for (size_t i = 0; i < node->listening.size(); i++)
+            {
+                if (node->listening[i].get() == &listening)
+                {
+                    node->listening.erase(node->listening.begin() + (std::ptrdiff_t)i);
+                    break;
+                }
+            }
+        }
     }
 
     // ---- AbortController / AbortSignal ----
@@ -3895,8 +3924,11 @@ namespace
         if (!JS_IsUndefined(signalVal))
         {
             AbortSignalData* signal = SignalOf(signalVal);
-            if (signal != nullptr && signal->bindings.size() < kMaxListeners)
+            if (signal != nullptr && page.abortBindings < kMaxListeners)
+            {
+                page.abortBindings++;
                 signal->bindings.push_back({ self.element->GetObserverPtr(), type, capture, id });
+            }
             JS_FreeValue(context, signalVal);
         }
 
@@ -4375,7 +4407,9 @@ namespace
 
             EnterScript();
             writer.emplace(page.writer);
-            size_t used = (size_t)std::abs(g_stackTop - &here);
+            const uintptr_t top = reinterpret_cast<uintptr_t>(g_stackTop);
+            const uintptr_t cur = reinterpret_cast<uintptr_t>(&here);
+            size_t used = top > cur ? top - cur : cur - top;
             JS_SetMaxStackSize(page.runtime, used < g_stackLimit ? g_stackLimit - used : 1);
             JS_UpdateStackTop(page.runtime);
         }
@@ -4723,6 +4757,8 @@ namespace
         if (page.off || page.destroyed || !page.alive || !IsContextAlive(page.document->GetContext()))
             return;
         if (event.GetType() == "change" && (IsChangeSuppressed(page, event) || !IsUserChange(page, event)))
+            return;
+        if (listening == nullptr || listening->callbacks.empty())
             return;
         Entry entry(page);
         if (!entry || node == nullptr || listening == nullptr || listening->callbacks.empty())
@@ -5614,6 +5650,8 @@ namespace
         // The host's handlers have their own limits: their time is not the page's.
         double before = Now();
         page.document->DispatchEvent("weftpost", parameters);
+        if (page.destroyed || !page.alive)
+            return ThrowInterrupted(context);
         double spent = Now() - before;
         page.deadline += spent;
         g_hostTime += spent;
