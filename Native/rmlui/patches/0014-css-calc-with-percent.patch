@@ -3,6 +3,8 @@ rmlui: calc(), min(), max() and clamp() that mix percentages with lengths
 RmlUi works out every math function when it reads the value, so a percentage and a length cannot be mixed. These changes keep such a value as an expression (weft_calc.cpp) through
 computing, animation and transforms, and work it out where the percentage is known: at layout.
 
+diff --git a/Include/RmlUi/Core/ComputedValues.h b/Include/RmlUi/Core/ComputedValues.h
+index 45a4826..0343e1a 100644
 --- a/Include/RmlUi/Core/ComputedValues.h
 +++ b/Include/RmlUi/Core/ComputedValues.h
 @@ -50,7 +50,7 @@ namespace Style {
@@ -14,29 +16,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  		LengthPercentageAuto::Type top_type : 2, right_type : 2, bottom_type : 2, left_type : 2;
  
  		NumberAuto::Type z_index_type : 1;
-@@ -73,6 +73,21 @@ namespace Style {
- 		float bottom_value = 0;
- 		float left_value = 0;
- 
-+		const void* width_calc = nullptr;
-+		const void* height_calc = nullptr;
-+		const void* margin_top_calc = nullptr;
-+		const void* margin_right_calc = nullptr;
-+		const void* margin_bottom_calc = nullptr;
-+		const void* margin_left_calc = nullptr;
-+		const void* padding_top_calc = nullptr;
-+		const void* padding_right_calc = nullptr;
-+		const void* padding_bottom_calc = nullptr;
-+		const void* padding_left_calc = nullptr;
-+		const void* top_calc = nullptr;
-+		const void* right_calc = nullptr;
-+		const void* bottom_calc = nullptr;
-+		const void* left_calc = nullptr;
-+
- 		float z_index_value = 0;
- 
- 		uint16_t border_top_width = 0, border_right_width = 0, border_bottom_width = 0, border_left_width = 0;
-@@ -140,15 +155,15 @@ namespace Style {
+@@ -140,15 +140,15 @@ namespace Style {
  			has_mask_image(false), has_filter(false), has_backdrop_filter(false), has_box_shadow(false), text_overflow(TextOverflow::Clip)
  		{}
  
@@ -57,26 +37,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  
  		VerticalAlign::Type vertical_align_type : 4;
  		Drag drag : 3;
-@@ -179,6 +194,18 @@ namespace Style {
- 		float flex_basis = 0;
- 		float row_gap = 0, column_gap = 0;
- 
-+		const void* min_width_calc = nullptr;
-+		const void* max_width_calc = nullptr;
-+		const void* min_height_calc = nullptr;
-+		const void* max_height_calc = nullptr;
-+		const void* perspective_origin_x_calc = nullptr;
-+		const void* perspective_origin_y_calc = nullptr;
-+		const void* transform_origin_x_calc = nullptr;
-+		const void* transform_origin_y_calc = nullptr;
-+		const void* flex_basis_calc = nullptr;
-+		const void* row_gap_calc = nullptr;
-+		const void* column_gap_calc = nullptr;
-+
- 		int16_t border_top_left_radius = 0, border_top_right_radius = 0, border_bottom_right_radius = 0, border_bottom_left_radius = 0;
- 		Colourb image_color = Colourb(255, 255, 255);
- 		float scrollbar_margin = 0.f;
-@@ -191,20 +218,20 @@ namespace Style {
+@@ -191,20 +191,20 @@ namespace Style {
  		// clang-format off
  
  		// -- Common --
@@ -94,24 +55,24 @@ computing, animation and transforms, and work it out where the percentage is kno
 -		LengthPercentageAuto right()               const { return LengthPercentageAuto(common.right_type, common.right_value); }
 -		LengthPercentageAuto bottom()              const { return LengthPercentageAuto(common.bottom_type, common.bottom_value); }
 -		LengthPercentageAuto left()                const { return LengthPercentageAuto(common.left_type, common.left_value); }
-+		LengthPercentageAuto width()               const { return LengthPercentageAuto(common.width_type, common.width_value, common.width_calc); }
-+		LengthPercentageAuto height()              const { return LengthPercentageAuto(common.height_type, common.height_value, common.height_calc); }
-+		LengthPercentageAuto margin_top()          const { return LengthPercentageAuto(common.margin_top_type, common.margin_top_value, common.margin_top_calc); }
-+		LengthPercentageAuto margin_right()        const { return LengthPercentageAuto(common.margin_right_type, common.margin_right_value, common.margin_right_calc); }
-+		LengthPercentageAuto margin_bottom()       const { return LengthPercentageAuto(common.margin_bottom_type, common.margin_bottom_value, common.margin_bottom_calc); }
-+		LengthPercentageAuto margin_left()         const { return LengthPercentageAuto(common.margin_left_type, common.margin_left_value, common.margin_left_calc); }
-+		LengthPercentage     padding_top()         const { return LengthPercentage(common.padding_top_type, common.padding_top_value, common.padding_top_calc); }
-+		LengthPercentage     padding_right()       const { return LengthPercentage(common.padding_right_type, common.padding_right_value, common.padding_right_calc); }
-+		LengthPercentage     padding_bottom()      const { return LengthPercentage(common.padding_bottom_type, common.padding_bottom_value, common.padding_bottom_calc); }
-+		LengthPercentage     padding_left()        const { return LengthPercentage(common.padding_left_type, common.padding_left_value, common.padding_left_calc); }
-+		LengthPercentageAuto top()                 const { return LengthPercentageAuto(common.top_type, common.top_value, common.top_calc); }
-+		LengthPercentageAuto right()               const { return LengthPercentageAuto(common.right_type, common.right_value, common.right_calc); }
-+		LengthPercentageAuto bottom()              const { return LengthPercentageAuto(common.bottom_type, common.bottom_value, common.bottom_calc); }
-+		LengthPercentageAuto left()                const { return LengthPercentageAuto(common.left_type, common.left_value, common.left_calc); }
++		LengthPercentageAuto width()               const { return GetLpa(common.width_type, common.width_value); }
++		LengthPercentageAuto height()              const { return GetLpa(common.height_type, common.height_value); }
++		LengthPercentageAuto margin_top()          const { return GetLpa(common.margin_top_type, common.margin_top_value); }
++		LengthPercentageAuto margin_right()        const { return GetLpa(common.margin_right_type, common.margin_right_value); }
++		LengthPercentageAuto margin_bottom()       const { return GetLpa(common.margin_bottom_type, common.margin_bottom_value); }
++		LengthPercentageAuto margin_left()         const { return GetLpa(common.margin_left_type, common.margin_left_value); }
++		LengthPercentage     padding_top()         const { return GetLp(common.padding_top_type, common.padding_top_value); }
++		LengthPercentage     padding_right()       const { return GetLp(common.padding_right_type, common.padding_right_value); }
++		LengthPercentage     padding_bottom()      const { return GetLp(common.padding_bottom_type, common.padding_bottom_value); }
++		LengthPercentage     padding_left()        const { return GetLp(common.padding_left_type, common.padding_left_value); }
++		LengthPercentageAuto top()                 const { return GetLpa(common.top_type, common.top_value); }
++		LengthPercentageAuto right()               const { return GetLpa(common.right_type, common.right_value); }
++		LengthPercentageAuto bottom()              const { return GetLpa(common.bottom_type, common.bottom_value); }
++		LengthPercentageAuto left()                const { return GetLpa(common.left_type, common.left_value); }
  		NumberAuto           z_index()             const { return NumberAuto(common.z_index_type, common.z_index_value); }
  		float                border_top_width()    const { return (float)common.border_top_width; }
  		float                border_right_width()  const { return (float)common.border_right_width; }
-@@ -249,19 +276,19 @@ namespace Style {
+@@ -249,19 +249,19 @@ namespace Style {
  		Direction      direction()        const { return inherited.direction; }
  
  		// -- Rare --
@@ -119,47 +80,47 @@ computing, animation and transforms, and work it out where the percentage is kno
 -		MaxWidth          max_width()                  const { return LengthPercentage(rare.max_width_type, rare.max_width); }
 -		MinHeight         min_height()                 const { return LengthPercentage(rare.min_height_type, rare.min_height); }
 -		MaxHeight         max_height()                 const { return LengthPercentage(rare.max_height_type, rare.max_height); }
-+		MinWidth          min_width()                  const { return LengthPercentage(rare.min_width_type, rare.min_width, rare.min_width_calc); }
-+		MaxWidth          max_width()                  const { return LengthPercentage(rare.max_width_type, rare.max_width, rare.max_width_calc); }
-+		MinHeight         min_height()                 const { return LengthPercentage(rare.min_height_type, rare.min_height, rare.min_height_calc); }
-+		MaxHeight         max_height()                 const { return LengthPercentage(rare.max_height_type, rare.max_height, rare.max_height_calc); }
++		MinWidth          min_width()                  const { return GetLp(rare.min_width_type, rare.min_width); }
++		MaxWidth          max_width()                  const { return GetLp(rare.max_width_type, rare.max_width); }
++		MinHeight         min_height()                 const { return GetLp(rare.min_height_type, rare.min_height); }
++		MaxHeight         max_height()                 const { return GetLp(rare.max_height_type, rare.max_height); }
  		VerticalAlign     vertical_align()             const { return VerticalAlign(rare.vertical_align_type, rare.vertical_align_length); }
  		const             AnimationList* animation()   const;
  		const             TransitionList* transition() const;
  		float             perspective()                const { return rare.perspective; }
 -		PerspectiveOrigin perspective_origin_x()       const { return LengthPercentage(rare.perspective_origin_x_type, rare.perspective_origin_x); }
 -		PerspectiveOrigin perspective_origin_y()       const { return LengthPercentage(rare.perspective_origin_y_type, rare.perspective_origin_y); }
-+		PerspectiveOrigin perspective_origin_x()       const { return LengthPercentage(rare.perspective_origin_x_type, rare.perspective_origin_x, rare.perspective_origin_x_calc); }
-+		PerspectiveOrigin perspective_origin_y()       const { return LengthPercentage(rare.perspective_origin_y_type, rare.perspective_origin_y, rare.perspective_origin_y_calc); }
++		PerspectiveOrigin perspective_origin_x()       const { return GetLp(rare.perspective_origin_x_type, rare.perspective_origin_x); }
++		PerspectiveOrigin perspective_origin_y()       const { return GetLp(rare.perspective_origin_y_type, rare.perspective_origin_y); }
  		TransformPtr      transform()                  const { return GetLocalProperty(PropertyId::Transform, TransformPtr()); }
 -		TransformOrigin   transform_origin_x()         const { return LengthPercentage(rare.transform_origin_x_type, rare.transform_origin_x); }
 -		TransformOrigin   transform_origin_y()         const { return LengthPercentage(rare.transform_origin_y_type, rare.transform_origin_y); }
-+		TransformOrigin   transform_origin_x()         const { return LengthPercentage(rare.transform_origin_x_type, rare.transform_origin_x, rare.transform_origin_x_calc); }
-+		TransformOrigin   transform_origin_y()         const { return LengthPercentage(rare.transform_origin_y_type, rare.transform_origin_y, rare.transform_origin_y_calc); }
++		TransformOrigin   transform_origin_x()         const { return GetLp(rare.transform_origin_x_type, rare.transform_origin_x); }
++		TransformOrigin   transform_origin_y()         const { return GetLp(rare.transform_origin_y_type, rare.transform_origin_y); }
  		float             transform_origin_z()         const { return rare.transform_origin_z; }
  		bool              has_local_transform()        const { return rare.has_local_transform; }
  		bool              has_local_perspective()      const { return rare.has_local_perspective; }
-@@ -273,7 +300,7 @@ namespace Style {
+@@ -273,7 +273,7 @@ namespace Style {
  		JustifyContent    justify_content()            const { return GetLocalPropertyKeyword(PropertyId::JustifyContent, JustifyContent::FlexStart); }
  		float             flex_grow()                  const { return GetLocalProperty(PropertyId::FlexGrow, 0.f); }
  		float             flex_shrink()                const { return GetLocalProperty(PropertyId::FlexShrink, 1.f); }
 -		FlexBasis         flex_basis()                 const { return LengthPercentageAuto(rare.flex_basis_type, rare.flex_basis); }
-+		FlexBasis         flex_basis()                 const { return LengthPercentageAuto(rare.flex_basis_type, rare.flex_basis, rare.flex_basis_calc); }
++		FlexBasis         flex_basis()                 const { return GetLpa(rare.flex_basis_type, rare.flex_basis); }
  		float             border_top_left_radius()     const { return (float)rare.border_top_left_radius; }
  		float             border_top_right_radius()    const { return (float)rare.border_top_right_radius; }
  		float             border_bottom_right_radius() const { return (float)rare.border_bottom_right_radius; }
-@@ -286,8 +313,8 @@ namespace Style {
+@@ -286,8 +286,8 @@ namespace Style {
  		Drag              drag()                       const { return rare.drag; }
  		TabIndex          tab_index()                  const { return rare.tab_index; }
  		Colourb           image_color()                const { return rare.image_color; }
 -		LengthPercentage  row_gap()                    const { return LengthPercentage(rare.row_gap_type, rare.row_gap); }
 -		LengthPercentage  column_gap()                 const { return LengthPercentage(rare.column_gap_type, rare.column_gap); }
-+		LengthPercentage  row_gap()                    const { return LengthPercentage(rare.row_gap_type, rare.row_gap, rare.row_gap_calc); }
-+		LengthPercentage  column_gap()                 const { return LengthPercentage(rare.column_gap_type, rare.column_gap, rare.column_gap_calc); }
++		LengthPercentage  row_gap()                    const { return GetLp(rare.row_gap_type, rare.row_gap); }
++		LengthPercentage  column_gap()                 const { return GetLp(rare.column_gap_type, rare.column_gap); }
  		OverscrollBehavior overscroll_behavior()       const { return rare.overscroll_behavior; }
  		float             scrollbar_margin()           const { return rare.scrollbar_margin; }
  		bool              has_mask_image()             const { return rare.has_mask_image; }
-@@ -297,20 +324,20 @@ namespace Style {
+@@ -297,20 +297,20 @@ namespace Style {
  
  		// -- Assignment --
  		// Common
@@ -177,24 +138,24 @@ computing, animation and transforms, and work it out where the percentage is kno
 -		void right              (LengthPercentageAuto value) { common.right_type          = value.type; common.right_value          = value.value; }
 -		void bottom             (LengthPercentageAuto value) { common.bottom_type         = value.type; common.bottom_value         = value.value; }
 -		void left               (LengthPercentageAuto value) { common.left_type           = value.type; common.left_value           = value.value; }
-+		void width              (LengthPercentageAuto value) { common.width_type          = value.type; common.width_value          = value.value; common.width_calc          = value.calc; }
-+		void height             (LengthPercentageAuto value) { common.height_type         = value.type; common.height_value         = value.value; common.height_calc         = value.calc; }
-+		void margin_top         (LengthPercentageAuto value) { common.margin_top_type     = value.type; common.margin_top_value     = value.value; common.margin_top_calc     = value.calc; }
-+		void margin_right       (LengthPercentageAuto value) { common.margin_right_type   = value.type; common.margin_right_value   = value.value; common.margin_right_calc   = value.calc; }
-+		void margin_bottom      (LengthPercentageAuto value) { common.margin_bottom_type  = value.type; common.margin_bottom_value  = value.value; common.margin_bottom_calc  = value.calc; }
-+		void margin_left        (LengthPercentageAuto value) { common.margin_left_type    = value.type; common.margin_left_value    = value.value; common.margin_left_calc    = value.calc; }
-+		void padding_top        (LengthPercentage value)     { common.padding_top_type    = value.type; common.padding_top_value    = value.value; common.padding_top_calc    = value.calc; }
-+		void padding_right      (LengthPercentage value)     { common.padding_right_type  = value.type; common.padding_right_value  = value.value; common.padding_right_calc  = value.calc; }
-+		void padding_bottom     (LengthPercentage value)     { common.padding_bottom_type = value.type; common.padding_bottom_value = value.value; common.padding_bottom_calc = value.calc; }
-+		void padding_left       (LengthPercentage value)     { common.padding_left_type   = value.type; common.padding_left_value   = value.value; common.padding_left_calc   = value.calc; }
-+		void top                (LengthPercentageAuto value) { common.top_type            = value.type; common.top_value            = value.value; common.top_calc            = value.calc; }
-+		void right              (LengthPercentageAuto value) { common.right_type          = value.type; common.right_value          = value.value; common.right_calc          = value.calc; }
-+		void bottom             (LengthPercentageAuto value) { common.bottom_type         = value.type; common.bottom_value         = value.value; common.bottom_calc         = value.calc; }
-+		void left               (LengthPercentageAuto value) { common.left_type           = value.type; common.left_value           = value.value; common.left_calc           = value.calc; }
++		void width              (LengthPercentageAuto value) { common.width_type          = value.type; common.width_value          = PackLpa(value); }
++		void height             (LengthPercentageAuto value) { common.height_type         = value.type; common.height_value         = PackLpa(value); }
++		void margin_top         (LengthPercentageAuto value) { common.margin_top_type     = value.type; common.margin_top_value     = PackLpa(value); }
++		void margin_right       (LengthPercentageAuto value) { common.margin_right_type   = value.type; common.margin_right_value   = PackLpa(value); }
++		void margin_bottom      (LengthPercentageAuto value) { common.margin_bottom_type  = value.type; common.margin_bottom_value  = PackLpa(value); }
++		void margin_left        (LengthPercentageAuto value) { common.margin_left_type    = value.type; common.margin_left_value    = PackLpa(value); }
++		void padding_top        (LengthPercentage value)     { common.padding_top_type    = value.type; common.padding_top_value    = PackLp(value); }
++		void padding_right      (LengthPercentage value)     { common.padding_right_type  = value.type; common.padding_right_value  = PackLp(value); }
++		void padding_bottom     (LengthPercentage value)     { common.padding_bottom_type = value.type; common.padding_bottom_value = PackLp(value); }
++		void padding_left       (LengthPercentage value)     { common.padding_left_type   = value.type; common.padding_left_value   = PackLp(value); }
++		void top                (LengthPercentageAuto value) { common.top_type            = value.type; common.top_value            = PackLpa(value); }
++		void right              (LengthPercentageAuto value) { common.right_type          = value.type; common.right_value          = PackLpa(value); }
++		void bottom             (LengthPercentageAuto value) { common.bottom_type         = value.type; common.bottom_value         = PackLpa(value); }
++		void left               (LengthPercentageAuto value) { common.left_type           = value.type; common.left_value           = PackLpa(value); }
  		void z_index            (NumberAuto value)           { common.z_index_type        = value.type; common.z_index_value        = value.value; }
  		void border_top_width   (int16_t value)              { common.border_top_width    = value; }
  		void border_right_width (int16_t value)              { common.border_right_width  = value; }
-@@ -351,18 +378,18 @@ namespace Style {
+@@ -351,18 +351,18 @@ namespace Style {
  		void language          (const String& value)  { inherited.language           = value; }
  		void direction         (Direction value)      { inherited.direction          = value; }
  		// Rare
@@ -202,10 +163,10 @@ computing, animation and transforms, and work it out where the percentage is kno
 -		void max_width                 (MaxWidth value)          { rare.max_width_type             = value.type; rare.max_width                  = value.value; }
 -		void min_height                (MinHeight value)         { rare.min_height_type            = value.type; rare.min_height                 = value.value; }
 -		void max_height                (MaxHeight value)         { rare.max_height_type            = value.type; rare.max_height                 = value.value; }
-+		void min_width                 (MinWidth value)          { rare.min_width_type             = value.type; rare.min_width                  = value.value; rare.min_width_calc             = value.calc; }
-+		void max_width                 (MaxWidth value)          { rare.max_width_type             = value.type; rare.max_width                  = value.value; rare.max_width_calc             = value.calc; }
-+		void min_height                (MinHeight value)         { rare.min_height_type            = value.type; rare.min_height                 = value.value; rare.min_height_calc            = value.calc; }
-+		void max_height                (MaxHeight value)         { rare.max_height_type            = value.type; rare.max_height                 = value.value; rare.max_height_calc            = value.calc; }
++		void min_width                 (MinWidth value)          { rare.min_width_type             = value.type; rare.min_width                  = PackLp(value); }
++		void max_width                 (MaxWidth value)          { rare.max_width_type             = value.type; rare.max_width                  = PackLp(value); }
++		void min_height                (MinHeight value)         { rare.min_height_type            = value.type; rare.min_height                 = PackLp(value); }
++		void max_height                (MaxHeight value)         { rare.max_height_type            = value.type; rare.max_height                 = PackLp(value); }
  		void vertical_align            (VerticalAlign value)     { rare.vertical_align_type        = value.type; rare.vertical_align_length      = value.value; }
 -		void perspective_origin_x      (PerspectiveOrigin value) { rare.perspective_origin_x_type  = value.type; rare.perspective_origin_x       = value.value; }
 -		void perspective_origin_y      (PerspectiveOrigin value) { rare.perspective_origin_y_type  = value.type; rare.perspective_origin_y       = value.value; }
@@ -214,43 +175,73 @@ computing, animation and transforms, and work it out where the percentage is kno
 -		void row_gap                   (LengthPercentage value)  { rare.row_gap_type               = value.type; rare.row_gap                    = value.value; }
 -		void column_gap                (LengthPercentage value)  { rare.column_gap_type            = value.type; rare.column_gap                 = value.value; }
 -		void flex_basis                (FlexBasis value)         { rare.flex_basis_type            = value.type; rare.flex_basis                 = value.value; }
-+		void perspective_origin_x      (PerspectiveOrigin value) { rare.perspective_origin_x_type  = value.type; rare.perspective_origin_x       = value.value; rare.perspective_origin_x_calc  = value.calc; }
-+		void perspective_origin_y      (PerspectiveOrigin value) { rare.perspective_origin_y_type  = value.type; rare.perspective_origin_y       = value.value; rare.perspective_origin_y_calc  = value.calc; }
-+		void transform_origin_x        (TransformOrigin value)   { rare.transform_origin_x_type    = value.type; rare.transform_origin_x         = value.value; rare.transform_origin_x_calc    = value.calc; }
-+		void transform_origin_y        (TransformOrigin value)   { rare.transform_origin_y_type    = value.type; rare.transform_origin_y         = value.value; rare.transform_origin_y_calc    = value.calc; }
-+		void row_gap                   (LengthPercentage value)  { rare.row_gap_type               = value.type; rare.row_gap                    = value.value; rare.row_gap_calc               = value.calc; }
-+		void column_gap                (LengthPercentage value)  { rare.column_gap_type            = value.type; rare.column_gap                 = value.value; rare.column_gap_calc            = value.calc; }
-+		void flex_basis                (FlexBasis value)         { rare.flex_basis_type            = value.type; rare.flex_basis                 = value.value; rare.flex_basis_calc            = value.calc; }
++		void perspective_origin_x      (PerspectiveOrigin value) { rare.perspective_origin_x_type  = value.type; rare.perspective_origin_x       = PackLp(value); }
++		void perspective_origin_y      (PerspectiveOrigin value) { rare.perspective_origin_y_type  = value.type; rare.perspective_origin_y       = PackLp(value); }
++		void transform_origin_x        (TransformOrigin value)   { rare.transform_origin_x_type    = value.type; rare.transform_origin_x         = PackLp(value); }
++		void transform_origin_y        (TransformOrigin value)   { rare.transform_origin_y_type    = value.type; rare.transform_origin_y         = PackLp(value); }
++		void row_gap                   (LengthPercentage value)  { rare.row_gap_type               = value.type; rare.row_gap                    = PackLp(value); }
++		void column_gap                (LengthPercentage value)  { rare.column_gap_type            = value.type; rare.column_gap                 = PackLp(value); }
++		void flex_basis                (FlexBasis value)         { rare.flex_basis_type            = value.type; rare.flex_basis                 = PackLpa(value); }
  		void transform_origin_z        (float value)             { rare.transform_origin_z         = value; }
  		void perspective               (float value)             { rare.perspective                = value; }
  		void has_local_perspective     (bool value)              { rare.has_local_perspective      = value; }
-@@ -390,8 +417,18 @@ namespace Style {
+@@ -390,10 +390,46 @@ namespace Style {
  		{
  			common = other.common;
  			rare = other.rare;
-+			calc_exprs = other.calc_exprs;
++			if (other.calc_exprs && !other.calc_exprs->empty())
++				calc_exprs = MakeUnique<Vector<SharedPtr<const void>>>(*other.calc_exprs);
++			else
++				calc_exprs.reset();
  		}
  		void CopyInherited(const ComputedValues& parent) { inherited = parent.inherited; }
-+		void ClearCalcExprs() { calc_exprs.clear(); }
++		void ClearCalcExprs() { calc_exprs.reset(); }
 +		const void* KeepCalcExpr(SharedPtr<const void> expr)
 +		{
 +			if (!expr)
 +				return nullptr;
++			if (!calc_exprs)
++				calc_exprs = MakeUnique<Vector<SharedPtr<const void>>>();
 +			const void* ptr = expr.get();
-+			calc_exprs.push_back(std::move(expr));
++			calc_exprs->push_back(std::move(expr));
 +			return ptr;
 +		}
  
  	private:
++		const void* CalcExprAt(float slot) const
++		{
++			if (!calc_exprs || slot < 0.f)
++				return nullptr;
++			const size_t idx = static_cast<size_t>(slot);
++			return idx < calc_exprs->size() ? (*calc_exprs)[idx].get() : nullptr;
++		}
++		float CalcSlot(const void* ptr) const
++		{
++			if (!calc_exprs || !ptr)
++				return -1.f;
++			for (size_t i = calc_exprs->size(); i > 0; --i)
++				if ((*calc_exprs)[i - 1].get() == ptr)
++					return static_cast<float>(i - 1);
++			return -1.f;
++		}
++		LengthPercentageAuto GetLpa(LengthPercentageAuto::Type t, float v) const { return LengthPercentageAuto(t, v, t == LengthPercentageAuto::Calc ? CalcExprAt(v) : nullptr); }
++		LengthPercentage GetLp(LengthPercentage::Type t, float v) const { return LengthPercentage(t, v, t == LengthPercentage::Calc ? CalcExprAt(v) : nullptr); }
++		float PackLpa(LengthPercentageAuto v) const { return v.type == LengthPercentageAuto::Calc ? CalcSlot(v.calc) : v.value; }
++		float PackLp(LengthPercentage v) const { return v.type == LengthPercentage::Calc ? CalcSlot(v.calc) : v.value; }
++
  		template <typename T>
-@@ -416,6 +453,7 @@ namespace Style {
+ 		inline T GetLocalPropertyKeyword(PropertyId id, T default_value) const
+ 		{
+@@ -416,6 +452,7 @@ namespace Style {
  		CommonValues common;
  		InheritedValues inherited;
  		RareValues rare;
-+		Vector<SharedPtr<const void>> calc_exprs;
++		UniquePtr<Vector<SharedPtr<const void>>> calc_exprs;
  	};
  
  } // namespace Style
+diff --git a/Include/RmlUi/Core/NumericValue.h b/Include/RmlUi/Core/NumericValue.h
+index c48abb8..c79f9ad 100644
 --- a/Include/RmlUi/Core/NumericValue.h
 +++ b/Include/RmlUi/Core/NumericValue.h
 @@ -8,14 +8,15 @@ namespace Rml {
@@ -272,6 +263,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  }
  inline bool operator!=(const NumericValue& a, const NumericValue& b)
  {
+diff --git a/Include/RmlUi/Core/StyleTypes.h b/Include/RmlUi/Core/StyleTypes.h
+index 1e4ef80..fc094d3 100644
 --- a/Include/RmlUi/Core/StyleTypes.h
 +++ b/Include/RmlUi/Core/StyleTypes.h
 @@ -6,16 +6,18 @@ namespace Rml {
@@ -297,6 +290,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  	};
  
  	struct NumberAuto {
+diff --git a/Include/RmlUi/Core/Transform.h b/Include/RmlUi/Core/Transform.h
+index 68672d4..f43fbef 100644
 --- a/Include/RmlUi/Core/Transform.h
 +++ b/Include/RmlUi/Core/Transform.h
 @@ -46,8 +46,21 @@ public:
@@ -321,6 +316,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  };
  
  } // namespace Rml
+diff --git a/Include/RmlUi/Core/TypeConverter.h b/Include/RmlUi/Core/TypeConverter.h
+index ba6aee6..c1910bb 100644
 --- a/Include/RmlUi/Core/TypeConverter.h
 +++ b/Include/RmlUi/Core/TypeConverter.h
 @@ -147,6 +147,17 @@ public:
@@ -341,6 +338,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  } // namespace Rml
  
  #include "TypeConverter.inl"
+diff --git a/Include/RmlUi/Core/Types.h b/Include/RmlUi/Core/Types.h
+index 6c720e6..abdd554 100644
 --- a/Include/RmlUi/Core/Types.h
 +++ b/Include/RmlUi/Core/Types.h
 @@ -7,6 +7,10 @@
@@ -362,6 +361,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  
  // Data binding types
  class DataView;
+diff --git a/Include/RmlUi/Core/Variant.h b/Include/RmlUi/Core/Variant.h
+index 0654879..f4b972d 100644
 --- a/Include/RmlUi/Core/Variant.h
 +++ b/Include/RmlUi/Core/Variant.h
 @@ -44,6 +44,7 @@ public:
@@ -381,6 +382,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  
  	template <typename T, typename = std::enable_if_t<std::is_enum_v<T>>>
  	void Set(const T value);
+diff --git a/Include/RmlUi/Core/Variant.inl b/Include/RmlUi/Core/Variant.inl
+index 6262db4..803abe0 100644
 --- a/Include/RmlUi/Core/Variant.inl
 +++ b/Include/RmlUi/Core/Variant.inl
 @@ -61,6 +61,7 @@ bool Variant::GetInto(T& value) const
@@ -391,6 +394,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  		case NONE: break;
  		}
  	}
+diff --git a/Source/Core/ComputeProperty.cpp b/Source/Core/ComputeProperty.cpp
+index 05b9e5d..8be1e3b 100644
 --- a/Source/Core/ComputeProperty.cpp
 +++ b/Source/Core/ComputeProperty.cpp
 @@ -3,6 +3,7 @@
@@ -557,6 +562,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  	if (Any(property->unit & Unit::KEYWORD))
  		return LengthPercentage(LengthPercentage::Length, FLT_MAX);
  	else if (Any(property->unit & Unit::PERCENT))
+diff --git a/Source/Core/ComputeProperty.h b/Source/Core/ComputeProperty.h
+index e061a79..023d77f 100644
 --- a/Source/Core/ComputeProperty.h
 +++ b/Source/Core/ComputeProperty.h
 @@ -24,15 +24,17 @@ Style::LineHeight ComputeLineHeight(const Property* property, float font_size, f
@@ -583,6 +590,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  
  uint16_t ComputeBorderWidth(float computed_length);
  
+diff --git a/Source/Core/ComputedValues.cpp b/Source/Core/ComputedValues.cpp
+index 3a4892b..b901a72 100644
 --- a/Source/Core/ComputedValues.cpp
 +++ b/Source/Core/ComputedValues.cpp
 @@ -2,6 +2,7 @@
@@ -611,9 +620,11 @@ computing, animation and transforms, and work it out where the percentage is kno
  	return default_value;
  }
  
+diff --git a/Source/Core/Element.cpp b/Source/Core/Element.cpp
+index b614a03..5237748 100644
 --- a/Source/Core/Element.cpp
 +++ b/Source/Core/Element.cpp
-@@ -3015,15 +3015,8 @@ void Element::UpdateTransformState()
+@@ -3023,15 +3023,8 @@ void Element::UpdateTransformState()
  			have_perspective = true;
  
  			// Compute the vanishing point from the perspective origin
@@ -631,7 +642,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  		}
  
  		if (have_perspective)
-@@ -3075,15 +3068,8 @@ void Element::UpdateTransformState()
+@@ -3083,15 +3076,8 @@ void Element::UpdateTransformState()
  				// Compute the transform origin
  				Vector3f transform_origin(pos.x + size.x * 0.5f, pos.y + size.y * 0.5f, 0);
  
@@ -649,6 +660,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  
  				transform_origin.z = computed.transform_origin_z();
  
+diff --git a/Source/Core/ElementAnimation.cpp b/Source/Core/ElementAnimation.cpp
+index 8e1cdb2..5cca072 100644
 --- a/Source/Core/ElementAnimation.cpp
 +++ b/Source/Core/ElementAnimation.cpp
 @@ -202,6 +202,9 @@ static Property InterpolateProperties(const Property& p0, const Property& p1, fl
@@ -673,6 +686,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  			property.value = MakeShared<Transform>();
  
  		bool must_decompose = false;
+diff --git a/Source/Core/ElementStyle.cpp b/Source/Core/ElementStyle.cpp
+index 308a050..5c84d07 100644
 --- a/Source/Core/ElementStyle.cpp
 +++ b/Source/Core/ElementStyle.cpp
 @@ -20,6 +20,7 @@
@@ -683,7 +698,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  #include "weft_css.h"
  #include "weft_scripts.h"
  #include <algorithm>
-@@ -394,6 +395,39 @@ const Property* ElementStyle::ResolveVariables(const PropertySources& sources, c
+@@ -390,6 +391,39 @@ const Property* ElementStyle::ResolveVariables(const PropertySources& sources, c
  			property_storage.value = Variant(property_storage.Get<float>() * parent->GetComputedValues().font_size());
  			property_storage.unit = Unit::PX;
  		}
@@ -723,7 +738,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  		current_colour = weft::css::IsCurrentColour(property_storage);
  		if (!current_colour)
  			return &property_storage;
-@@ -995,6 +1029,27 @@ float ElementStyle::ResolveRelativeLength(NumericValue value, RelativeTarget rel
+@@ -993,6 +1027,27 @@ float ElementStyle::ResolveRelativeLength(NumericValue value, RelativeTarget rel
  	return base_value * scale_value;
  }
  
@@ -751,7 +766,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  void ElementStyle::DirtyInheritedProperties()
  {
  	dirty_properties |= StyleSheetSpecification::GetRegisteredInheritedProperties();
-@@ -1008,7 +1063,17 @@ void ElementStyle::DirtyPropertiesWithUnits(Units units)
+@@ -1006,7 +1061,17 @@ void ElementStyle::DirtyPropertiesWithUnits(Units units)
  		auto name_property_pair = *it;
  		PropertyId id = name_property_pair.first;
  		const Property& property = name_property_pair.second;
@@ -770,7 +785,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  			DirtyProperty(id);
  	}
  }
-@@ -1114,6 +1179,7 @@ PropertyIdSet ElementStyle::ComputeValues(Style::ComputedValues& values, const S
+@@ -1112,6 +1177,7 @@ PropertyIdSet ElementStyle::ComputeValues(Style::ComputedValues& values, const S
  		// cases it seems simply assigning all non-inherited values is faster than iterating the dirty properties.
  		values.CopyNonInherited(DefaultComputedValues());
  	}
@@ -778,7 +793,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  
  	if (parent_values)
  		values.CopyInherited(*parent_values);
-@@ -1136,13 +1202,35 @@ PropertyIdSet ElementStyle::ComputeValues(Style::ComputedValues& values, const S
+@@ -1135,13 +1201,35 @@ PropertyIdSet ElementStyle::ComputeValues(Style::ComputedValues& values, const S
  		}
  		if (property && !inherit)
  		{
@@ -820,7 +835,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  		}
  		else if (inherit && parent_values)
  			values.font_size(parent_values->font_size());
-@@ -1225,7 +1313,11 @@ PropertyIdSet ElementStyle::ComputeValues(Style::ComputedValues& values, const S
+@@ -1226,7 +1314,11 @@ PropertyIdSet ElementStyle::ComputeValues(Style::ComputedValues& values, const S
  		if (inherit && StyleSheetSpecification::GetProperty(id)->IsInherited())
  			continue;
  
@@ -833,7 +848,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  			dirty_properties.Insert(id);
  
  		ComputeValue(values, dp_ratio, vp_dimensions, font_size, document_font_size, dirty_font_face_handle, id, property);
-@@ -1310,29 +1402,29 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
+@@ -1311,29 +1403,29 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
  	switch (id)
  	{
  	case PropertyId::MarginTop:
@@ -871,7 +886,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  		break;
  
  	case PropertyId::BorderTopWidth:
-@@ -1384,16 +1476,16 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
+@@ -1385,16 +1477,16 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
  		break;
  
  	case PropertyId::Top:
@@ -892,7 +907,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  		break;
  
  	case PropertyId::Float:
-@@ -1411,23 +1503,23 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
+@@ -1412,23 +1504,23 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
  		break;
  
  	case PropertyId::Width:
@@ -922,7 +937,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  		break;
  
  	case PropertyId::LineHeight:
-@@ -1508,10 +1600,10 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
+@@ -1509,10 +1601,10 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
  		break;
  
  	case PropertyId::RowGap:
@@ -935,7 +950,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  		break;
  
  	case PropertyId::Drag:
-@@ -1538,20 +1630,20 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
+@@ -1539,20 +1631,20 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
  		values.has_local_perspective(values.perspective() > 0.f);
  		break;
  	case PropertyId::PerspectiveOriginX:
@@ -960,7 +975,7 @@ computing, animation and transforms, and work it out where the percentage is kno
  		break;
  	case PropertyId::TransformOriginZ:
  		values.transform_origin_z(ComputeLength(p->GetNumericValue(), font_size, document_font_size, dp_ratio, vp_dimensions));
-@@ -1577,7 +1669,7 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
+@@ -1578,7 +1670,7 @@ void ElementStyle::ComputeValue(Style::ComputedValues& values, float dp_ratio, V
  		break;
  
  	case PropertyId::FlexBasis:
@@ -969,6 +984,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  		break;
  
  	case PropertyId::RmlUi_Language:
+diff --git a/Source/Core/ElementStyle.h b/Source/Core/ElementStyle.h
+index 4199c21..ef931ce 100644
 --- a/Source/Core/ElementStyle.h
 +++ b/Source/Core/ElementStyle.h
 @@ -118,6 +118,8 @@ public:
@@ -980,6 +997,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  
  	/// Mark inherited properties dirty.
  	/// Inherited properties will automatically be set when parent inherited properties are changed. However,
+diff --git a/Source/Core/Layout/FlexFormattingContext.cpp b/Source/Core/Layout/FlexFormattingContext.cpp
+index ce4ea3e..932e64a 100644
 --- a/Source/Core/Layout/FlexFormattingContext.cpp
 +++ b/Source/Core/Layout/FlexFormattingContext.cpp
 @@ -185,8 +185,8 @@ static void GetItemSizing(FlexItem::Size& destination, const ComputedAxisSize& c
@@ -1002,6 +1021,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  			if (computed.box_sizing() == Style::BoxSizing::BorderBox)
  				item.inner_flex_base_size -= sum_padding_border;
  		}
+diff --git a/Source/Core/Layout/LayoutDetails.cpp b/Source/Core/Layout/LayoutDetails.cpp
+index e9731b2..e03ea23 100644
 --- a/Source/Core/Layout/LayoutDetails.cpp
 +++ b/Source/Core/Layout/LayoutDetails.cpp
 @@ -58,16 +58,19 @@ void LayoutDetails::BuildBox(Box& box, Vector2f containing_block, Element* eleme
@@ -1052,6 +1073,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  
  	if (computed.box_sizing() == Style::BoxSizing::BorderBox)
  	{
+diff --git a/Source/Core/Layout/TableFormattingContext.cpp b/Source/Core/Layout/TableFormattingContext.cpp
+index 521dde5..1c159f6 100644
 --- a/Source/Core/Layout/TableFormattingContext.cpp
 +++ b/Source/Core/Layout/TableFormattingContext.cpp
 @@ -52,8 +52,8 @@ UniquePtr<LayoutBox> TableFormattingContext::Format(ContainerBox* parent_contain
@@ -1074,6 +1097,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  				percentage_size_used = true;
  
  			sizing.ApplyTrackElement(i, 1, computed);
+diff --git a/Source/Core/Layout/TableFormattingDetails.cpp b/Source/Core/Layout/TableFormattingDetails.cpp
+index 2b0d3a9..716d69d 100644
 --- a/Source/Core/Layout/TableFormattingDetails.cpp
 +++ b/Source/Core/Layout/TableFormattingDetails.cpp
 @@ -406,8 +406,8 @@ void TracksSizing::InitializeSize(TrackMetric& metric, float& margin_a, float& m
@@ -1096,6 +1121,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  
  		if (target_box == Style::BoxSizing::ContentBox && computed.box_sizing == Style::BoxSizing::BorderBox)
  			width = Math::Max(0.f, width - padding_border_sum);
+diff --git a/Source/Core/Property.cpp b/Source/Core/Property.cpp
+index c49e239..65c6c88 100644
 --- a/Source/Core/Property.cpp
 +++ b/Source/Core/Property.cpp
 @@ -11,6 +11,9 @@ Property::Property() : unit(Unit::UNKNOWN), specificity(-1)
@@ -1108,6 +1135,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  	if (!definition)
  		return value.Get<String>() + Rml::ToString(unit);
  
+diff --git a/Source/Core/PropertyDefinition.cpp b/Source/Core/PropertyDefinition.cpp
+index 031e5da..a94940a 100644
 --- a/Source/Core/PropertyDefinition.cpp
 +++ b/Source/Core/PropertyDefinition.cpp
 @@ -75,18 +75,48 @@ PropertyDefinition& PropertyDefinition::AddParser(const String& parser_name, con
@@ -1189,6 +1218,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  	value = property.value.Get<String>();
  	// An empty decorator image means no image; serialize it as a valid CSS value so style attributes round-trip.
  	if (value.empty() && property.parser_index >= 0 && property.parser_index < (int)parsers.size() &&
+diff --git a/Source/Core/PropertyParserTransform.cpp b/Source/Core/PropertyParserTransform.cpp
+index fd7553c..f8ebc48 100644
 --- a/Source/Core/PropertyParserTransform.cpp
 +++ b/Source/Core/PropertyParserTransform.cpp
 @@ -2,6 +2,8 @@
@@ -1428,16 +1459,16 @@ computing, animation and transforms, and work it out where the percentage is kno
 +			--arg_end;
 +		if (arg_end == arg_start)
 +			return false;
- 
--		bytes_read = 0;
--		if (sscanf(str, " %[^,)] %n", arg, &bytes_read), bytes_read && parsers[i]->ParseValue(prop, String(arg), ParameterMap()))
++
 +		const String raw_arg(arg_start, static_cast<size_t>(arg_end - arg_start));
 +		String prepared;
 +		weft::calc::ExprPtr calc_expr;
 +		const bool allows_length_percent = (parsers[i] == &length_pct);
 +		if (!weft::css::Prepare(raw_arg, prepared, allows_length_percent ? &calc_expr : nullptr))
 +			return false;
-+
+ 
+-		bytes_read = 0;
+-		if (sscanf(str, " %[^,)] %n", arg, &bytes_read), bytes_read && parsers[i]->ParseValue(prop, String(arg), ParameterMap()))
 +		if (calc_expr)
  		{
 -			args[i].number = prop.value.Get<float>();
@@ -1503,6 +1534,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  }
  
  } // namespace Rml
+diff --git a/Source/Core/PropertyParserTransform.h b/Source/Core/PropertyParserTransform.h
+index 0d4279f..9b92d00 100644
 --- a/Source/Core/PropertyParserTransform.h
 +++ b/Source/Core/PropertyParserTransform.h
 @@ -29,7 +29,8 @@ private:
@@ -1515,6 +1548,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  
  	PropertyParserNumber number, length, length_pct, angle;
  };
+diff --git a/Source/Core/PropertySpecification.cpp b/Source/Core/PropertySpecification.cpp
+index 940c017..edc0903 100644
 --- a/Source/Core/PropertySpecification.cpp
 +++ b/Source/Core/PropertySpecification.cpp
 @@ -464,8 +464,16 @@ bool PropertySpecification::ParseShorthandDeclaration(PropertyDictionary& dictio
@@ -1535,6 +1570,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  			{
  				// This definition failed to parse; if we're falling through, try the next property. If there is no
  				// next property, then abort!
+diff --git a/Source/Core/TransformUtilities.cpp b/Source/Core/TransformUtilities.cpp
+index 9ce16c5..38fbbef 100644
 --- a/Source/Core/TransformUtilities.cpp
 +++ b/Source/Core/TransformUtilities.cpp
 @@ -1,6 +1,8 @@
@@ -1593,6 +1630,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  	return ToString(value.number) + ToString(value.unit);
  }
  
+diff --git a/Source/Core/TypeConverter.cpp b/Source/Core/TypeConverter.cpp
+index a24a275..ab37d19 100644
 --- a/Source/Core/TypeConverter.cpp
 +++ b/Source/Core/TypeConverter.cpp
 @@ -12,6 +12,7 @@
@@ -1622,6 +1661,8 @@ computing, animation and transforms, and work it out where the percentage is kno
  bool TypeConverter<Colourb, String>::Convert(const Colourb& src, String& dest)
  {
  	if (src.alpha == 255)
+diff --git a/Source/Core/Variant.cpp b/Source/Core/Variant.cpp
+index d583aee..c79a91d 100644
 --- a/Source/Core/Variant.cpp
 +++ b/Source/Core/Variant.cpp
 @@ -1,5 +1,6 @@

@@ -2,6 +2,8 @@ rmlui: a space between boxes, and items in their order
 
 A blank between two pieces of content is a space, which layout ignores after a block and between the items of a flex container. Flex items are placed by `order`.
 
+diff --git a/Source/Core/ElementText.cpp b/Source/Core/ElementText.cpp
+index 7ccdda9..afc6ccc 100644
 --- a/Source/Core/ElementText.cpp
 +++ b/Source/Core/ElementText.cpp
 @@ -315,6 +315,9 @@ bool ElementText::GenerateLine(String& line, int& line_length, float& line_width
@@ -14,6 +16,8 @@ A blank between two pieces of content is a space, which layout ignores after a b
  			token_width = font_engine_interface->GetStringWidth(font_face_handle, token, text_shaping_context, previous_codepoint);
  		}
  
+diff --git a/Source/Core/Layout/BlockContainer.h b/Source/Core/Layout/BlockContainer.h
+index 5fa38c3..1b094a1 100644
 --- a/Source/Core/Layout/BlockContainer.h
 +++ b/Source/Core/Layout/BlockContainer.h
 @@ -27,6 +27,9 @@ struct InlineBoxHandle {
@@ -26,6 +30,8 @@ A blank between two pieces of content is a space, which layout ignores after a b
  	/// Creates a new block box for rendering a block element.
  	/// @param[in] parent The parent of this block box. This will be nullptr for the root element.
  	/// @param[in] element The element this block box is laying out.
+diff --git a/Source/Core/Layout/BlockFormattingContext.cpp b/Source/Core/Layout/BlockFormattingContext.cpp
+index c694e77..bbbb677 100644
 --- a/Source/Core/Layout/BlockFormattingContext.cpp
 +++ b/Source/Core/Layout/BlockFormattingContext.cpp
 @@ -1,4 +1,5 @@
@@ -51,6 +57,8 @@ A blank between two pieces of content is a space, which layout ignores after a b
  	// Check for absolutely positioned elements: they are removed from the flow and added to the box representing their
  	// containing block, to be layed out and positioned once that box has been closed and sized.
  	const Style::Position position_property = computed.position();
+diff --git a/Source/Core/Layout/FlexFormattingContext.cpp b/Source/Core/Layout/FlexFormattingContext.cpp
+index 932e64a..4a86cef 100644
 --- a/Source/Core/Layout/FlexFormattingContext.cpp
 +++ b/Source/Core/Layout/FlexFormattingContext.cpp
 @@ -1,4 +1,5 @@
@@ -72,16 +80,23 @@ A blank between two pieces of content is a space, which layout ignores after a b
  		else if (computed.position() == Style::Position::Absolute || computed.position() == Style::Position::Fixed)
  		{
  			ContainerBox* absolute_containing_block = LayoutDetails::GetContainingBlock(flex_container_box, computed.position()).container;
-@@ -355,6 +362,13 @@ void FlexFormattingContext::Format(Vector2f& flex_resulting_content_size, Vector
+@@ -355,6 +362,20 @@ void FlexFormattingContext::Format(Vector2f& flex_resulting_content_size, Vector
  		items.push_back(std::move(item));
  	}
  
 +	// `order` places items; those of the same order stay as written.
-+	const auto order_of = [](const FlexItem& item) {
-+		const Property* order = item.element->GetProperty("order");
-+		return order ? order->Get<float>() : 0.f;
-+	};
-+	std::stable_sort(items.begin(), items.end(), [&](const FlexItem& a, const FlexItem& b) { return order_of(a) < order_of(b); });
++	Vector<std::pair<float, size_t>> ordered(items.size());
++	for (size_t i = 0; i < items.size(); i++)
++	{
++		const Property* order = items[i].element->GetProperty("order");
++		ordered[i] = {order ? order->Get<float>() : 0.f, i};
++	}
++	std::stable_sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
++	Vector<FlexItem> sorted;
++	sorted.reserve(items.size());
++	for (const auto& entry : ordered)
++		sorted.push_back(std::move(items[entry.second]));
++	items = std::move(sorted);
 +
  	if (items.empty())
  	{
