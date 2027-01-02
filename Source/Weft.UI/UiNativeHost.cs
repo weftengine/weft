@@ -284,10 +284,7 @@ internal static unsafe class UiNativeHost
             }
 
             ui._clipboard = Utf8.FromPointer(text) ?? "";
-            if (PlatformHostReady())
-            {
-                Sdl.SDL.SetClipboardText(text);
-            }
+            Platform.PlatformUiSupport.SetClipboardText(ui._clipboard);
         }
         catch (Exception e)
         {
@@ -305,16 +302,7 @@ internal static unsafe class UiNativeHost
                 return;
             }
 
-            string text = ui._clipboard;
-            if (PlatformHostReady())
-            {
-                byte* native = Sdl.SDL.GetClipboardText();
-                if (native != null)
-                {
-                    text = Utf8.FromPointer(native) ?? "";
-                    Sdl.SDL.Free(native);
-                }
-            }
+            string text = Platform.PlatformUiSupport.GetClipboardText() ?? ui._clipboard;
 
             byte[] bytes = Encoding.UTF8.GetBytes(text);
             fixed (byte* p = bytes)
