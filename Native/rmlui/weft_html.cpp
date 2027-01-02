@@ -88,8 +88,12 @@ namespace
     public:
         size_t Bytes(const lexbor_mraw_t* memory)
         {
+            if (memory == nullptr || memory->mem == nullptr)
+                return 0;
             if (last == nullptr)
                 last = memory->mem->chunk_first;
+            if (last == nullptr)
+                return before;
             for (; last->next != nullptr; last = last->next)
                 before += last->size;
             return before + last->size;
@@ -109,6 +113,7 @@ namespace
         Arena nodes, text;
         size_t pageAttributes = 0; // of all <html> and <body> tags: each adds its own to the one element there is
         const lxb_char_t* counted = nullptr; // the page is read up to here, which is on `line`
+        const lxb_char_t* inputEnd = nullptr;
         int line = 1;
         std::unordered_map<const lxb_dom_node_t*, int> lines; // where the content of each <style> and <script> begins
     };
@@ -119,7 +124,7 @@ namespace
             return;
         const lexbor_array_t* open = watch.tree->open_elements;
         auto* node = open->length > 0 ? static_cast<const lxb_dom_node_t*>(open->list[open->length - 1]) : nullptr;
-        if (node == nullptr || node->local_name != token.tag_id || token.end < watch.counted)
+        if (node == nullptr || node->local_name != token.tag_id || token.end < watch.counted || (watch.inputEnd != nullptr && token.end > watch.inputEnd))
             return;
         watch.line += (int)std::count(watch.counted, token.end, (lxb_char_t)'\n');
         watch.counted = token.end;
@@ -130,36 +135,45 @@ namespace
     lxb_html_token_t* Watched(lxb_html_tokenizer_t* tokenizer, lxb_html_token_t* token, void* context)
     {
         auto* watch = static_cast<Watch*>(context);
-        size_t own = 0;
-        size_t& attributes = token->tag_id == LXB_TAG_HTML || token->tag_id == LXB_TAG_BODY ? watch->pageAttributes : own;
-        for (lxb_html_token_attr_t* attribute = token->attr_first; attribute != nullptr && watch->why == nullptr; attribute = attribute->next)
-            if (++attributes > kMaxAttributes)
-                watch->why = "a tag has too many attributes";
-
-        lxb_html_token_t* result = nullptr;
-        if (watch->why == nullptr)
+        try
         {
-            // The tree changes the token.
-            const lxb_html_token_t read = *token;
-            result = watch->next(tokenizer, token, watch->nextContext);
-            lxb_dom_document_t* document = &watch->tree->document->dom_document;
-            if (watch->tree->open_elements->length > kMaxOpenElements)
-                watch->why = "its elements nest too deep";
-            else if (watch->tree->active_formatting->length > kMaxOpenFormatting)
-                watch->why = "it leaves too many formatting tags open";
-            else if (watch->nodes.Bytes(document->mraw) + watch->text.Bytes(document->text) > kMaxTreeBytes)
-                watch->why = "its tags make far more elements than it has";
-            else
-                RememberLine(*watch, read);
+            size_t own = 0;
+            size_t& attributes = token->tag_id == LXB_TAG_HTML || token->tag_id == LXB_TAG_BODY ? watch->pageAttributes : own;
+            for (lxb_html_token_attr_t* attribute = token->attr_first; attribute != nullptr && watch->why == nullptr; attribute = attribute->next)
+                if (++attributes > kMaxAttributes)
+                    watch->why = "a tag has too many attributes";
+
+            lxb_html_token_t* result = nullptr;
+            if (watch->why == nullptr)
+            {
+                // The tree changes the token.
+                const lxb_html_token_t read = *token;
+                result = watch->next(tokenizer, token, watch->nextContext);
+                lxb_dom_document_t* document = &watch->tree->document->dom_document;
+                if (watch->tree->open_elements->length > kMaxOpenElements)
+                    watch->why = "its elements nest too deep";
+                else if (watch->tree->active_formatting->length > kMaxOpenFormatting)
+                    watch->why = "it leaves too many formatting tags open";
+                else if (watch->nodes.Bytes(document->mraw) + watch->text.Bytes(document->text) > kMaxTreeBytes)
+                    watch->why = "its tags make far more elements than it has";
+                else
+                    RememberLine(*watch, read);
+            }
+
+            if (watch->why != nullptr)
+            {
+                tokenizer->status = LXB_STATUS_ERROR;
+                return nullptr;
+            }
+
+            return result;
         }
-
-        if (watch->why != nullptr)
+        catch (...)
         {
-            tokenizer->status = LXB_STATUS_ERROR;
+            watch->why = "out of memory";
+            tokenizer->status = LXB_STATUS_ERROR_MEMORY_ALLOCATION;
             return nullptr;
         }
-
-        return result;
     }
 
     // A parser used once, and the tree it made: of a page, or of what goes inside an element.
@@ -189,6 +203,7 @@ namespace
             watch.nextContext = parser->tkz->callback_token_ctx;
             watch.tree = parser->tree;
             watch.counted = Bytes(html);
+            watch.inputEnd = watch.counted + html.size();
             lxb_html_tokenizer_callback_token_done_set(parser->tkz, Watched, &watch);
 
             if (inside == nullptr)
@@ -298,13 +313,13 @@ namespace
         }
 
         // What is in `node` goes into `parent`.
-        void Fill(lxb_dom_node_t* node, Rml::Element& parent)
+        void Fill(lxb_dom_node_t* node, Rml::Element& parent, int depth = 1)
         {
             Reading reading;
             if (auto* area = rmlui_dynamic_cast<Rml::ElementFormControlTextArea*>(&parent))
                 area->SetValue(Translated(TextOf(node)));
             else
-                Children(node, parent, 1);
+                Children(node, parent, depth);
         }
 
     private:
@@ -388,9 +403,19 @@ namespace
             std::string html;
             lxb_html_serialize_deep_cb(
                 node,
-                [](const lxb_char_t* data, size_t length, void* into) {
-                    static_cast<std::string*>(into)->append(reinterpret_cast<const char*>(data), length);
-                    return (lxb_status_t)LXB_STATUS_OK;
+                [](const lxb_char_t* data, size_t length, void* into) -> lxb_status_t {
+                    try
+                    {
+                        auto* out = static_cast<std::string*>(into);
+                        if (out->size() + length > kMaxBytes)
+                            return LXB_STATUS_STOP;
+                        out->append(reinterpret_cast<const char*>(data), length);
+                        return LXB_STATUS_OK;
+                    }
+                    catch (...)
+                    {
+                        return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+                    }
                 },
                 &html);
             return html;
@@ -722,7 +747,10 @@ namespace weft
             return;
         }
 
+        int startDepth = 1;
+        for (Rml::Element* cur = parent.GetParentNode(); cur != nullptr; cur = cur->GetParentNode())
+            startDepth++;
         Rml::ElementDocument* document = parent.GetOwnerDocument(); // none for an element that is in no tree
-        Builder(document != nullptr ? document->GetSourceURL() : Rml::String("[element]"), true).Fill(parsed.root, parent);
+        Builder(document != nullptr ? document->GetSourceURL() : Rml::String("[element]"), true).Fill(parsed.root, parent, startDepth);
     }
 }
