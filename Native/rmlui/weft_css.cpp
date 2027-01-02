@@ -942,7 +942,7 @@ namespace weft::css
                 return false;
             if (unit == "%")
                 value = value * whole / 100;
-            return true;
+            return std::isfinite(value);
         }
 
         bool Angle(const std::string& text, double& degrees)
@@ -963,6 +963,8 @@ namespace weft::css
             else if (unit == "turn")
                 degrees *= 360;
             else if (!unit.empty() && unit != "deg")
+                return false;
+            if (!std::isfinite(degrees))
                 return false;
             degrees = std::fmod(degrees, 360);
             if (degrees < 0)
@@ -2430,7 +2432,15 @@ namespace weft::css
                 if (!counts.empty())
                 {
                     const std::string& text = Cycled(counts, i);
-                    animation.num_iterations = Lowered(text) == "infinite" ? -1 : (int)std::lround(std::clamp(std::atof(text.c_str()), 0.0, 1e9));
+                    if (Lowered(text) == "infinite")
+                        animation.num_iterations = -1;
+                    else
+                    {
+                        double n = 0;
+                        std::string unit;
+                        if (ParseNumber(text, n, unit) && unit.empty() && std::isfinite(n))
+                            animation.num_iterations = (int)std::lround(std::clamp(n, 0.0, 1e9));
+                    }
                 }
                 if (!directions.empty())
                     animation.alternate = Lowered(Cycled(directions, i)) == "alternate";
@@ -2660,8 +2670,10 @@ namespace weft::css
 
         // The specificity of one selector in RmlUi's units. As a browser counts it, or (`written`) as RmlUi counts what it reads: it keeps one id of
         // a compound selector, and takes "::a" for a pseudo-class. :not() is the same in both, since RmlUi asks here (StyleSheetFactory).
-        long long Weigh(const std::string& selector, bool written)
+        long long Weigh(const std::string& selector, bool written, int depth = 0)
         {
+            if (depth > kMaxParentheses)
+                return 0;
             long long weight = 0;
             for (const Compound& compound : Compounds(selector))
             {
@@ -2687,7 +2699,7 @@ namespace weft::css
                         const size_t open = piece.find('(');
                         long long most = 0;
                         for (const std::string& argument : Split(piece.substr(open + 1, piece.size() - open - 2), ','))
-                            most = std::max(most, Weigh(argument, false));
+                            most = std::max(most, Weigh(argument, false, depth + 1));
                         weight += most;
                         continue;
                     }
@@ -2869,7 +2881,7 @@ namespace weft::css
         }
 
         if (text.size() > kMaxWarningBytes)
-            text = (file.empty() ? std::string() : file + ": ") + "more of the warnings are not logged";
+            text.resize(kMaxWarningBytes);
         Rml::Log::Message(Rml::Log::LT_WARNING, "%s", text.c_str());
     }
 
@@ -2952,6 +2964,8 @@ namespace weft::css
 
     int Specificity(const std::string& selectors)
     {
+        if (selectors.size() > kMaxSelectorBytes)
+            return 0;
         long long most = 0;
         for (const std::string& selector : Split(selectors, ','))
             most = std::max(most, Weigh(UnescapedNames(selector), false));
