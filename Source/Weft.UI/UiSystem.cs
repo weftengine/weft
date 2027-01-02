@@ -57,21 +57,20 @@ public enum UiNavigation
 [WeftClass]
 public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 {
-    private static UiSystem? s_active;
+    internal static UiSystem? s_active;
 
-    private readonly VirtualFileSystem _files;
-    private readonly ContentLoader _content;
+    internal readonly VirtualFileSystem _files;
+    internal readonly ContentLoader _content;
     private readonly Dictionary<ulong, Listener> _listeners = [];
-    private readonly List<string> _fonts = [];
     private ArContext* _context;
-    private UiRenderer? _renderer;
-    private double _time;
+    internal UiRenderer? _renderer;
+    internal double _time;
     private bool _updating;
     private int _width;
     private int _height;
     private float _density = 1f;
-    private string _clipboard = "";
-    private ulong _fakeHandles = 1;
+    internal string _clipboard = "";
+    internal ulong _fakeHandles = 1;
     private int _framesSincePrune;
     private bool _debugger;
     private bool _hadModal;
@@ -89,7 +88,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     private readonly Dictionary<ulong, ulong> _tokenRedirects = [];
     private int _elementSweepThreshold = MinElementSweepCount;
     private bool _elementsDirty;
-    private HashSet<string>? _loadingDependencies;
+    internal HashSet<string>? _loadingDependencies;
     private long _nextUpdate;
 
     private sealed class LoadedDocument(string path, UiElement element, object? writer, HashSet<string> dependencies)
@@ -132,50 +131,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         _width = Math.Max(width, 1);
         _height = Math.Max(height, 1);
 
-        var host = new ArHost
-        {
-            Size = (uint)sizeof(ArHost),
-            CompileGeometry = &HostCompileGeometry,
-            RenderGeometry = &HostRenderGeometry,
-            ReleaseGeometry = &HostReleaseGeometry,
-            LoadTexture = &HostLoadTexture,
-            GenerateTexture = &HostGenerateTexture,
-            ReleaseTexture = &HostReleaseTexture,
-            EnableScissor = &HostEnableScissor,
-            SetScissor = &HostSetScissor,
-            SetTransform = &HostSetTransform,
-            GetElapsedTime = &HostElapsedTime,
-            Log = &HostLog,
-            SetMouseCursor = &HostSetMouseCursor,
-            SetClipboardText = &HostSetClipboard,
-            GetClipboardText = &HostGetClipboard,
-            ReadFile = &HostReadFile,
-            OnEvent = &HostOnEvent,
-            LoadInlineScript = &HostLoadInlineScript,
-            LoadExternalScript = &HostLoadExternalScript,
-            CompileInlineHandler = &HostCompileInlineHandler,
-            DocumentClosed = &HostDocumentClosed,
-            CurrentWriter = &HostCurrentWriter,
-            SetWriter = &HostSetWriter,
-            CanRead = &HostCanRead,
-            DataGet = &HostDataGet,
-            DataSet = &HostDataSet,
-            DataSize = &HostDataSize,
-            DataChild = &HostDataChild,
-            DataEvent = &HostDataEvent,
-            EnableClipMask = &HostEnableClipMask,
-            RenderToClipMask = &HostRenderToClipMask,
-            PushLayer = &HostPushLayer,
-            CompositeLayers = &HostCompositeLayers,
-            PopLayer = &HostPopLayer,
-            SaveLayerAsTexture = &HostSaveLayerAsTexture,
-            SaveLayerAsMaskImage = &HostSaveLayerAsMaskImage,
-            CompileFilter = &HostCompileFilter,
-            ReleaseFilter = &HostReleaseFilter,
-            CompileShader = &HostCompileShader,
-            RenderShader = &HostRenderShader,
-            ReleaseShader = &HostReleaseShader,
-        };
+        ArHost host = UiNativeHost.BuildHost();
 
         s_active = this;
         if (!Rml.Initialize(&host))
@@ -288,7 +244,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     }
 
     /// <summary>The mouse cursor the UI wants (<c>pointer</c>, <c>text</c>, <c>default</c>...), as RmlUi last said.</summary>
-    public string Cursor { get; private set; } = "default";
+    public string Cursor { get; internal set; } = "default";
 
     /// <summary>How many documents have been loaded since the system started: a host makes the renderer only when this is more than zero.</summary>
     public int DocumentsLoaded { get; private set; }
@@ -1020,7 +976,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         }
     }
 
-    private void Dispatch(ulong token, ArEvent* native)
+    internal void Dispatch(ulong token, ArEvent* native)
     {
         if (!_listeners.TryGetValue(token, out Listener? listener))
         {
@@ -1078,203 +1034,6 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     }
 
     internal static string ElementText(ulong element, Getter getter) => ElementTextOrNull(element, getter) ?? "";
-
-    // ---- Host functions: RmlUi calls them, and they forward to the system ----
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static ulong HostCompileGeometry(void* user, ArVertex* vertices, int vertexCount, int* indices, int indexCount)
-    {
-        UiSystem? ui = s_active;
-        if (ui is null)
-        {
-            return 0;
-        }
-
-        try
-        {
-            return ui._renderer is { } renderer
-                ? renderer.CompileGeometry(new ReadOnlySpan<ArVertex>(vertices, vertexCount), new ReadOnlySpan<int>(indices, indexCount))
-                : ui._fakeHandles++; // no GPU: layout and events work, there is nothing to draw
-        }
-        catch (Exception e)
-        {
-            Log.Error("UI", $"compiling geometry failed: {e.Message}");
-            return 0;
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void HostRenderGeometry(void* user, ulong geometry, float x, float y, ulong texture) => s_active?._renderer?.RenderGeometry(geometry, x, y, texture);
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void HostReleaseGeometry(void* user, ulong geometry) => s_active?._renderer?.ReleaseGeometry(geometry);
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static ulong HostLoadTexture(void* user, byte* source, int* width, int* height)
-    {
-        UiSystem? ui = s_active;
-        if (ui is null)
-        {
-            return 0;
-        }
-
-        string path = Utf8.FromPointer(source) ?? "";
-        try
-        {
-            TextureData image = ui._content.LoadTexture(path, srgb: false, new TextureCaps(false, false), sampler: null, mipmaps: false);
-            *width = image.Width;
-            *height = image.Height;
-            return ui._renderer is { } renderer ? renderer.CreateTexture(image.Mips[0], image.Width, image.Height, premultiplied: false) : ui._fakeHandles++;
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            Log.Warn("UI", $"image {path} does not load: {e.Message}");
-            return 0;
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static ulong HostGenerateTexture(void* user, byte* rgba, int width, int height)
-    {
-        UiSystem? ui = s_active;
-        if (ui is null)
-        {
-            return 0;
-        }
-
-        try
-        {
-            return ui._renderer is { } renderer ? renderer.CreateTexture(new ReadOnlySpan<byte>(rgba, width * height * 4), width, height, premultiplied: true) : ui._fakeHandles++;
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            Log.Error("UI", $"creating a texture failed: {e.Message}");
-            return 0;
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void HostReleaseTexture(void* user, ulong texture) => s_active?._renderer?.ReleaseTexture(texture);
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void HostEnableScissor(void* user, int enable) => s_active?._renderer?.EnableScissor(enable != 0);
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void HostSetScissor(void* user, int x, int y, int width, int height) => s_active?._renderer?.SetScissor(x, y, width, height);
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void HostSetTransform(void* user, float* matrix) => s_active?._renderer?.SetTransform(matrix);
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static double HostElapsedTime(void* user) => s_active?._time ?? 0;
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void HostLog(void* user, int type, byte* message)
-    {
-        string text = Utf8.FromPointer(message) ?? "";
-        switch ((ArLogType)type)
-        {
-            case ArLogType.Error or ArLogType.Assert:
-                Log.Error("RmlUi", text);
-                break;
-            case ArLogType.Warning:
-                Log.Warn("RmlUi", text);
-                break;
-            case ArLogType.Always or ArLogType.Info:
-                Log.Info("RmlUi", text);
-                break;
-            default:
-                Log.Debug("RmlUi", text);
-                break;
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void HostSetMouseCursor(void* user, byte* name)
-    {
-        if (s_active is { } ui)
-        {
-            ui.Cursor = Utf8.FromPointer(name) is { Length: > 0 } cursor ? cursor : "default";
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void HostSetClipboard(void* user, byte* text)
-    {
-        if (s_active is not { } ui)
-        {
-            return;
-        }
-
-        ui._clipboard = Utf8.FromPointer(text) ?? "";
-        if (PlatformHostReady())
-        {
-            Sdl.SDL.SetClipboardText(text);
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void HostGetClipboard(void* user, void* sink)
-    {
-        if (s_active is not { } ui)
-        {
-            return;
-        }
-
-        string text = ui._clipboard;
-        if (PlatformHostReady())
-        {
-            byte* native = Sdl.SDL.GetClipboardText();
-            if (native != null)
-            {
-                text = Utf8.FromPointer(native) ?? "";
-                Sdl.SDL.Free(native);
-            }
-        }
-
-        byte[] bytes = Encoding.UTF8.GetBytes(text);
-        fixed (byte* p = bytes)
-        {
-            Rml.SinkWrite(sink, p, (nuint)bytes.Length);
-        }
-    }
-
-    private static bool PlatformHostReady() => Weft.Platform.PlatformHost.IsInitialized;
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int HostReadFile(void* user, byte* path, void* sink)
-    {
-        UiSystem? ui = s_active;
-        string name = Utf8.FromPointer(path) ?? "";
-        if (ui is null || !ui.CanCallerRead(name))
-        {
-            return 0;
-        }
-
-        try
-        {
-            if (VfsPath.TryParse(name.Replace('|', ':'), out string normalized, out _))
-            {
-                ui._loadingDependencies?.Add(normalized);
-            }
-
-            byte[] bytes = ui._files.ReadAllBytes(name);
-            fixed (byte* p = bytes)
-            {
-                Rml.SinkWrite(sink, p, (nuint)bytes.Length);
-            }
-
-            return 1;
-        }
-        catch (Exception e) when (e is not OutOfMemoryException) // whatever a source of files throws: nothing may unwind through RmlUi's frames
-        {
-            Log.Warn("UI", $"{name} cannot be read: {e.Message}");
-            return 0;
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void HostOnEvent(void* user, ulong token, ArEvent* native) => s_active?.Dispatch(token, native);
 
     // ---- End ----
 

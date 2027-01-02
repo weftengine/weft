@@ -257,7 +257,7 @@ public sealed unsafe partial class UiSystem
     private (UiDataModel Model, DataPathSegment[] Path)? NodeOf(ulong reference) =>
         _dataNodes.TryGetValue(reference, out (UiDataModel Model, DataPathSegment[] Path) node) ? node : null;
 
-    private int GetData(ulong reference, ArVariant* result)
+    internal int GetData(ulong reference, ArVariant* result)
     {
         if (NodeOf(reference) is not { } node)
         {
@@ -310,7 +310,7 @@ public sealed unsafe partial class UiSystem
         return _textBuffer;
     }
 
-    private int SetData(ulong reference, ArVariant* incoming)
+    internal int SetData(ulong reference, ArVariant* incoming)
     {
         if (NodeOf(reference) is not { } node)
         {
@@ -349,9 +349,9 @@ public sealed unsafe partial class UiSystem
         return node.Model.Fields.SetAt(node.Path, value) ? 1 : 0;
     }
 
-    private int SizeOfData(ulong reference) => NodeOf(reference) is { } node ? node.Model.Fields.LengthAt(node.Path) : 0;
+    internal int SizeOfData(ulong reference) => NodeOf(reference) is { } node ? node.Model.Fields.LengthAt(node.Path) : 0;
 
-    private ulong ChildOfData(ulong reference, byte* name, int index, int* kind)
+    internal ulong ChildOfData(ulong reference, byte* name, int index, int* kind)
     {
         *kind = 0;
         if (NodeOf(reference) is not { } node)
@@ -371,7 +371,7 @@ public sealed unsafe partial class UiSystem
         return Intern(node.Model, reference, segment);
     }
 
-    private void DispatchDataEvent(ulong token, ArEvent* native, ArVariant* arguments, int count)
+    internal void DispatchDataEvent(ulong token, ArEvent* native, ArVariant* arguments, int count)
     {
         if (!_dataEvents.TryGetValue(token, out (UiDataModel Model, ScriptFunction Function) handler))
         {
@@ -409,63 +409,4 @@ public sealed unsafe partial class UiSystem
         }
     }
 
-    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static int HostDataGet(void* user, ulong reference, ArVariant* value)
-    {
-        try
-        {
-            return s_active?.GetData(reference, value) ?? 0;
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            Log.Error("UI", $"reading a data model failed: {e.Message}");
-            return 0;
-        }
-    }
-
-    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static int HostDataSet(void* user, ulong reference, ArVariant* value)
-    {
-        try
-        {
-            return s_active?.SetData(reference, value) ?? 0;
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            Log.Error("UI", $"writing a data model failed: {e.Message}");
-            return 0;
-        }
-    }
-
-    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static int HostDataSize(void* user, ulong reference)
-    {
-        try
-        {
-            return s_active?.SizeOfData(reference) ?? 0;
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            Log.Error("UI", $"reading a data model failed: {e.Message}");
-            return 0;
-        }
-    }
-
-    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static ulong HostDataChild(void* user, ulong reference, byte* name, int index, int* kind)
-    {
-        *kind = 0;
-        try
-        {
-            return s_active?.ChildOfData(reference, name, index, kind) ?? 0;
-        }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            Log.Error("UI", $"reading a data model failed: {e.Message}");
-            return 0;
-        }
-    }
-
-    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static void HostDataEvent(void* user, ulong token, ArEvent* native, ArVariant* arguments, int count) => s_active?.DispatchDataEvent(token, native, arguments, count);
 }

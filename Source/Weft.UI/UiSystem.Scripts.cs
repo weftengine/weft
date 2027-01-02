@@ -97,7 +97,7 @@ public sealed unsafe partial class UiSystem
     private uint _lastWriterId;
 
     /// <summary>The number of the script that is calling.</summary>
-    private uint CurrentWriter()
+    internal uint CurrentWriter()
     {
         object? caller = ScriptCaller.Current;
         if (caller is null || ReferenceEquals(caller, ScriptEnvironments?.BaseOwner))
@@ -126,13 +126,13 @@ public sealed unsafe partial class UiSystem
         return _lastWriterId;
     }
 
-    private static readonly object s_nobody = new();
+    internal static readonly object s_nobody = new();
 
     /// <summary>Who a number stands for; null for nobody.</summary>
-    private object? WriterOf(uint writer) => writer == 0 ? ScriptEnvironments?.BaseOwner : writer < _writers.Count ? _writers[(int)writer] : null;
+    internal object? WriterOf(uint writer) => writer == 0 ? ScriptEnvironments?.BaseOwner : writer < _writers.Count ? _writers[(int)writer] : null;
 
     /// <summary>Whether the script that is calling, or the one RmlUi is making something for, may read a file. Says so in the log when not.</summary>
-    private bool CanCallerRead(string path)
+    internal bool CanCallerRead(string path)
     {
         if (ScriptEnvironments is not { } environments || ScriptCaller.Current is not { } caller || ReferenceEquals(caller, environments.BaseOwner))
         {
@@ -157,7 +157,7 @@ public sealed unsafe partial class UiSystem
         }
     }
 
-    private void RunInlineScript(ulong documentId, ulong documentHandle, string source, string content, int line)
+    internal void RunInlineScript(ulong documentId, ulong documentHandle, string source, string content, int line)
     {
         ScriptEnvironment? own = null;
         try
@@ -180,7 +180,7 @@ public sealed unsafe partial class UiSystem
         }
     }
 
-    private void RunExternalScript(ulong documentId, ulong documentHandle, string path)
+    internal void RunExternalScript(ulong documentId, ulong documentHandle, string path)
     {
         // RmlUi writes the colon of a scheme as '|' in the paths it resolves.
         path = path.Replace('|', ':');
@@ -215,7 +215,7 @@ public sealed unsafe partial class UiSystem
         }
     }
 
-    private bool CompileInlineHandler(ulong documentId, ulong documentHandle, ulong token, string code, uint writer)
+    internal bool CompileInlineHandler(ulong documentId, ulong documentHandle, ulong token, string code, uint writer)
     {
         ScriptEnvironment? own = null;
         try
@@ -241,7 +241,7 @@ public sealed unsafe partial class UiSystem
         }
     }
 
-    private void CloseDocumentScripts(ulong documentId)
+    internal void CloseDocumentScripts(ulong documentId)
     {
         _elementsDirty = true;
         if (_documentScripts.Remove(documentId, out ScriptEnvironment? environment))
@@ -262,64 +262,4 @@ public sealed unsafe partial class UiSystem
 
     // RmlUi gives each call a new handle for the document, which is the host's to release.
 
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void HostLoadInlineScript(void* user, ulong documentId, ulong document, byte* source, byte* content, int line)
-    {
-        try
-        {
-            s_active?.RunInlineScript(documentId, document, Utf8.FromPointer(source) ?? "", Utf8.FromPointer(content) ?? "", line);
-        }
-        finally
-        {
-            Rml.ElementRelease(document);
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void HostLoadExternalScript(void* user, ulong documentId, ulong document, byte* path)
-    {
-        try
-        {
-            s_active?.RunExternalScript(documentId, document, Utf8.FromPointer(path) ?? "");
-        }
-        finally
-        {
-            Rml.ElementRelease(document);
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int HostCompileInlineHandler(void* user, ulong documentId, ulong document, ulong token, byte* code, uint writer)
-    {
-        try
-        {
-            return s_active is { } ui && ui.CompileInlineHandler(documentId, document, token, Utf8.FromPointer(code) ?? "", writer) ? 1 : 0;
-        }
-        finally
-        {
-            Rml.ElementRelease(document);
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static uint HostCurrentWriter(void* user) => s_active?.CurrentWriter() ?? 0;
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static uint HostSetWriter(void* user, uint writer)
-    {
-        if (s_active is not { } ui)
-        {
-            return 0;
-        }
-
-        uint previous = ui.CurrentWriter();
-        _ = ScriptCaller.Enter(writer == 0 ? null : ui.WriterOf(writer) ?? s_nobody);
-        return previous;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int HostCanRead(void* user, byte* path) => s_active is not { } ui || ui.CanCallerRead(Utf8.FromPointer(path) ?? "") ? 1 : 0;
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void HostDocumentClosed(void* user, ulong documentId) => s_active?.CloseDocumentScripts(documentId);
 }
