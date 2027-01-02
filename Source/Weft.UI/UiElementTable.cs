@@ -73,36 +73,24 @@ internal sealed class UiElementTable
         }
     }
 
-    public void InvalidateAll()
+    public void Untrack(UiElement element)
     {
-        if (!_elementsDirty)
+        ulong identity = element.Identity;
+        if (identity != 0
+            && _elements.TryGetValue(identity, out WeakReference<UiElement>? weak)
+            && weak.TryGetTarget(out UiElement? target)
+            && ReferenceEquals(target, element))
         {
-            return;
+            _elements.Remove(identity);
         }
+    }
 
-        _elementsDirty = false;
-        _deadElements.Clear();
-        foreach ((ulong identity, WeakReference<UiElement> weak) in _elements)
+    public void SweepIfDirty(bool disposed)
+    {
+        if (_elementsDirty && !disposed)
         {
-            if (!weak.TryGetTarget(out UiElement? element))
-            {
-                _deadElements.Add(identity);
-                continue;
-            }
-
-            if (!element.IsDestroyed && !Rml.ElementIsAlive(element.Native))
-            {
-                element.Destroy();
-                _deadElements.Add(identity);
-            }
+            Sweep(checkNativeAlive: true);
         }
-
-        foreach (ulong dead in _deadElements)
-        {
-            _elements.Remove(dead);
-        }
-
-        _deadElements.Clear();
     }
 
     public void Clear()
@@ -113,12 +101,13 @@ internal sealed class UiElementTable
         _elementsDirty = false;
     }
 
-    private void Sweep()
+    private void Sweep(bool checkNativeAlive = false)
     {
+        _elementsDirty = false;
         _deadElements.Clear();
         foreach ((ulong identity, WeakReference<UiElement> weak) in _elements)
         {
-            if (!weak.TryGetTarget(out UiElement? element) || element.IsDestroyed)
+            if (!weak.TryGetTarget(out UiElement? element) || element.IsDestroyed || (checkNativeAlive && Rml.ElementIdentity(element.Native) != identity))
             {
                 _deadElements.Add(identity);
             }

@@ -1,41 +1,37 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Text;
 using Weft.Content.FileSystem;
 using Weft.Core.Logging;
-using Weft.Ecs;
-using Weft.Interop;
 using Weft.Native.RmlUi;
 using Weft.Reflection;
 
 namespace Weft.UI;
 
-// Luau in documents: <script>, <script src>, onclick="..." and the other on* attributes. A document gets a ScriptEnvironment when its first script or handler appears: a table of globals that falls
-// back to the globals of the script that loaded the document, so the owner's limits and file rules apply and what a <script> defines is there for the document's handlers.
-public sealed unsafe partial class UiSystem
+// Luau in documents: <script>, <script src>, onclick="..." and the other on* attributes, plus writer ownership tracking.
+internal sealed unsafe class UiScriptHost(UiSystem ui, VirtualFileSystem files)
 {
-    private readonly Dictionary<ulong, ScriptEnvironment> _documentScripts = [];
-    private bool _warnedNoScripts;
-    private bool _scriptsOff;
+    private const uint BaseOwnerSentinel = 0x8000_0000u;
 
-    /// <summary>The scripting layer that runs the code in documents. Without it a <c>&lt;script&gt;</c> or an <c>onclick</c> is ignored, with a warning.</summary>
+    internal static readonly object s_nobody = new();
+
+    private readonly UiSystem _ui = ui;
+    private readonly VirtualFileSystem _files = files;
+    private readonly Dictionary<ulong, ScriptEnvironment> _documentScripts = [];
+    private readonly List<object?> _writers = [null]; // 0 is the game/host; >=1 are mod owners
+    private object? _lastWriter;
+    private uint _lastWriterId;
+    private bool _warnedNoScripts;
+
     public IScriptEnvironments? ScriptEnvironments { get; set; }
 
-    /// <summary>The number of documents that have scripts running (they have an environment of their own).</summary>
     public int ScriptedDocuments => _documentScripts.Count;
 
-    /// <summary>
-    /// The environment for code that <paramref name="writer"/> wrote in a document: the document's own, made when it is first needed, for the script that loaded it, and one of its own for any other (something another
-    /// script put in the document's elements), which does not get the document's globals, and with them the rights of the first. That one goes in <paramref name="own"/>, for the caller to dispose of: the functions made
-    /// in it keep it alive. The caller keeps <paramref name="documentHandle"/> (an environment takes a handle of its own for <c>document</c>) and releases it. Null when there is no scripting, or nobody to run it as.
-    /// </summary>
+    public bool ScriptsSuspended { get; set; }
+
     private ScriptEnvironment? EnvironmentOf(ulong documentId, ulong documentHandle, uint writer, out ScriptEnvironment? own)
     {
         own = null;
-        if (_scriptsOff)
+        if (ScriptsSuspended)
         {
             return null; // a panel shown by an editor: no game is running
         }
@@ -69,11 +65,12 @@ public sealed unsafe partial class UiSystem
             environment = environments.Create();
         }
 
-        if (WrapElement(Rml.ElementDocument(documentHandle)) is { } docElement)
+        if (_ui.WrapElement(Rml.ElementDocument(documentHandle)) is { } docElement)
         {
             environment.SetGlobal("document", Value.Object(docElement));
         }
-        if (PanelEntityOf(documentHandle) is { IsNull: false } panelEntity)
+
+        if (_ui.PanelEntityOf(documentHandle) is { IsNull: false } panelEntity)
         {
             environment.SetGlobal("entity", Value.Entity(panelEntity));
         }
@@ -90,14 +87,7 @@ public sealed unsafe partial class UiSystem
         return environment;
     }
 
-    // ---- Who writes: RmlUi remembers for each element which script made it, by a number ----
-
-    private readonly List<object?> _writers = [null]; // 0 is the game: its scripts, and the host when no script calls
-    private object? _lastWriter;
-    private uint _lastWriterId;
-
-    /// <summary>The number of the script that is calling.</summary>
-    internal uint CurrentWriter()
+    public uint CurrentWriter()
     {
         object? caller = ScriptCaller.Current;
         if (caller is null || ReferenceEquals(caller, ScriptEnvironments?.BaseOwner))
@@ -126,13 +116,29 @@ public sealed unsafe partial class UiSystem
         return _lastWriterId;
     }
 
-    internal static readonly object s_nobody = new();
+    public uint SetWriter(uint writer)
+    {
+        object? current = ScriptCaller.Current;
+        uint previous = current is null
+            ? 0
+            : ReferenceEquals(current, ScriptEnvironments?.BaseOwner)
+                ? BaseOwnerSentinel
+                : CurrentWriter();
 
-    /// <summary>Who a number stands for; null for nobody.</summary>
-    internal object? WriterOf(uint writer) => writer == 0 ? ScriptEnvironments?.BaseOwner : writer < _writers.Count ? _writers[(int)writer] : null;
+        object? next = writer switch
+        {
+            0 => null,
+            BaseOwnerSentinel => ScriptEnvironments?.BaseOwner,
+            _ => WriterOf(writer) ?? s_nobody,
+        };
+        _ = ScriptCaller.Enter(next);
+        return previous;
+    }
 
-    /// <summary>Whether the script that is calling, or the one RmlUi is making something for, may read a file. Says so in the log when not.</summary>
-    internal bool CanCallerRead(string path)
+    public object? WriterOf(uint writer) =>
+        writer == 0 ? ScriptEnvironments?.BaseOwner : writer < _writers.Count ? _writers[(int)writer] : null;
+
+    public bool CanCallerRead(string path)
     {
         if (ScriptEnvironments is not { } environments || ScriptCaller.Current is not { } caller || ReferenceEquals(caller, environments.BaseOwner))
         {
@@ -149,7 +155,7 @@ public sealed unsafe partial class UiSystem
         return false;
     }
 
-    internal void EnsureCallerCanRead(string path)
+    public void EnsureCallerCanRead(string path)
     {
         if (!CanCallerRead(path))
         {
@@ -157,7 +163,7 @@ public sealed unsafe partial class UiSystem
         }
     }
 
-    internal void RunInlineScript(ulong documentId, ulong documentHandle, string source, string content, int line)
+    public void RunInlineScript(ulong documentId, ulong documentHandle, string source, string content, int line)
     {
         ScriptEnvironment? own = null;
         try
@@ -180,7 +186,7 @@ public sealed unsafe partial class UiSystem
         }
     }
 
-    internal void RunExternalScript(ulong documentId, ulong documentHandle, string path)
+    public void RunExternalScript(ulong documentId, ulong documentHandle, string path)
     {
         // RmlUi writes the colon of a scheme as '|' in the paths it resolves.
         path = path.Replace('|', ':');
@@ -215,7 +221,7 @@ public sealed unsafe partial class UiSystem
         }
     }
 
-    internal bool CompileInlineHandler(ulong documentId, ulong documentHandle, ulong token, string code, uint writer)
+    public bool CompileInlineHandler(ulong documentId, ulong documentHandle, ulong token, string code, uint writer)
     {
         ScriptEnvironment? own = null;
         try
@@ -227,7 +233,7 @@ public sealed unsafe partial class UiSystem
 
             // `event` is the parameter, `element` the element the handler is on, `document` a global of the document.
             ScriptFunction function = environment.Compile("=handler", "event", "local element = event.current; " + code);
-            _listeners[token] = new Listener(function, "inline");
+            _ui.RegisterInlineListener(token, function);
             return true;
         }
         catch (Exception failure) when (failure is not OutOfMemoryException)
@@ -241,16 +247,23 @@ public sealed unsafe partial class UiSystem
         }
     }
 
-    internal void CloseDocumentScripts(ulong documentId)
+    public void CloseDocument(ulong documentId)
     {
-        _elementsDirty = true;
         if (_documentScripts.Remove(documentId, out ScriptEnvironment? environment))
         {
             environment.Dispose();
         }
     }
 
-    private void DisposeScripts()
+    public void ResetWriters()
+    {
+        _writers.Clear();
+        _writers.Add(null);
+        _lastWriter = null;
+        _lastWriterId = 0;
+    }
+
+    public void Dispose()
     {
         foreach (ScriptEnvironment environment in _documentScripts.Values)
         {
@@ -258,8 +271,6 @@ public sealed unsafe partial class UiSystem
         }
 
         _documentScripts.Clear();
+        ResetWriters();
     }
-
-    // RmlUi gives each call a new handle for the document, which is the host's to release.
-
 }

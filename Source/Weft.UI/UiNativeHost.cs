@@ -441,9 +441,7 @@ internal static unsafe class UiNativeHost
                 return 0;
             }
 
-            uint previous = ui.CurrentWriter();
-            _ = ScriptCaller.Enter(writer == 0 ? null : ui.WriterOf(writer) ?? UiSystem.s_nobody);
-            return previous;
+            return ui.SetWriter(writer);
         }
         catch
         {

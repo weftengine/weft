@@ -65,6 +65,9 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     internal readonly UiEffectRegistry _effects = new();
     private readonly UiFontRegistry _fonts;
     private readonly UiPanelRegistry _panelRegistry;
+    private readonly UiScriptHost _scripts;
+    private readonly UiDataModelStore _dataModels;
+    private readonly UiElementTable _elements = new();
     private ArContext* _context;
     internal UiRenderer? _renderer;
     internal double _time;
@@ -84,14 +87,9 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
     private readonly List<(long Id, ScriptFunction Handler)> _updates = [];
     private readonly List<(long Id, ScriptFunction Handler)> _updateScratch = [];
-    private const int MinElementSweepCount = 256;
 
     private readonly List<LoadedDocument> _documents = [];
-    private readonly Dictionary<ulong, WeakReference<UiElement>> _elements = [];
-    private readonly List<ulong> _deadElements = [];
     private readonly Dictionary<ulong, ulong> _tokenRedirects = [];
-    private int _elementSweepThreshold = MinElementSweepCount;
-    private bool _elementsDirty;
     internal HashSet<string>? _loadingDependencies;
     private long _nextUpdate;
 
@@ -136,6 +134,8 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         _content = content ?? new ContentLoader(files);
         _fonts = new UiFontRegistry(this, _files, _content);
         _panelRegistry = new UiPanelRegistry(this, _files, _content);
+        _scripts = new UiScriptHost(this, _files);
+        _dataModels = new UiDataModelStore(this);
         _width = Math.Max(width, 1);
         _height = Math.Max(height, 1);
 
@@ -153,7 +153,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
             _context = Rml.ContextCreate(name, _width, _height);
         }
 
-        LoadDefaultFonts();
+        _fonts.LoadDefaults();
 
         // RmlUi has no stylesheet of its own: ours goes under the rules of every document (the document's own win).
         fixed (byte* css = Utf8.ToZeroTerminated(BaseStyle))
@@ -323,10 +323,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
         Panels?.Update(); // outside: it loads documents, which may not happen while the UI is at work
 
-        if (_elementsDirty)
-        {
-            SweepElements();
-        }
+        _elements.SweepIfDirty(_disposed);
 
         if (++_framesSincePrune >= 120)
         {
@@ -438,7 +435,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         return element;
     }
 
-    private static HashSet<string> NewDependencies(string path)
+    internal static HashSet<string> NewDependencies(string path)
     {
         var set = new HashSet<string>(StringComparer.Ordinal);
         if (VfsPath.TryParse(path, out string normalized, out _))
@@ -448,6 +445,8 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
         return set;
     }
+
+    internal void IncrementDocumentsLoaded() => DocumentsLoaded++;
 
     /// <summary>Reloads open documents and in-world panels whose source or linked <c>.html</c>, <c>.css</c> or <c>.js</c> file is among <paramref name="paths"/>.</summary>
     public void ReloadPages(IReadOnlyList<string> paths)
@@ -607,98 +606,13 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         return element;
     }
 
-    internal UiElement? WrapElement(ulong handle)
-    {
-        if (handle == 0 || _disposed)
-        {
-            return null;
-        }
+    internal UiElement? WrapElement(ulong handle) => _elements.Wrap(this, handle, _disposed);
 
-        ulong identity = Rml.ElementIdentity(handle);
-        if (identity == 0)
-        {
-            Rml.ElementRelease(handle);
-            return null;
-        }
+    internal UiElement RegisterElement(UiElement element) => _elements.Register(element);
 
-        if (_elements.TryGetValue(identity, out WeakReference<UiElement>? weak)
-            && weak.TryGetTarget(out UiElement? existing)
-            && !existing.IsDestroyed
-            && Rml.ElementIdentity(existing.Native) == identity)
-        {
-            Rml.ElementRelease(handle);
-            return existing;
-        }
+    internal void ReindexElement(UiElement element, ulong oldIdentity) => _elements.Reindex(element, oldIdentity);
 
-        return RegisterElement(new UiElement(this, handle, identity: identity));
-    }
-
-    internal UiElement RegisterElement(UiElement element)
-    {
-        if (element.Identity != 0)
-        {
-            if (_elements.Count >= _elementSweepThreshold)
-            {
-                SweepElements();
-            }
-
-            _elements[element.Identity] = new WeakReference<UiElement>(element);
-        }
-
-        return element;
-    }
-
-    internal void ReindexElement(UiElement element, ulong oldIdentity)
-    {
-        if (oldIdentity != element.Identity
-            && oldIdentity != 0
-            && _elements.TryGetValue(oldIdentity, out WeakReference<UiElement>? slot)
-            && slot.TryGetTarget(out UiElement? target)
-            && ReferenceEquals(target, element))
-        {
-            _elements.Remove(oldIdentity);
-        }
-
-        _ = RegisterElement(element);
-    }
-
-    internal void UntrackElement(UiElement element)
-    {
-        ulong identity = element.Identity;
-        if (identity != 0
-            && _elements.TryGetValue(identity, out WeakReference<UiElement>? weak)
-            && weak.TryGetTarget(out UiElement? target)
-            && ReferenceEquals(target, element))
-        {
-            _elements.Remove(identity);
-        }
-    }
-
-    private void SweepElements()
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        _elementsDirty = false;
-        _deadElements.Clear();
-        foreach ((ulong identity, WeakReference<UiElement> weak) in _elements)
-        {
-            if (!weak.TryGetTarget(out UiElement? element) || element.IsDestroyed || Rml.ElementIdentity(element.Native) != identity)
-            {
-                _deadElements.Add(identity);
-            }
-        }
-
-        foreach (ulong identity in _deadElements)
-        {
-            _elements.Remove(identity);
-        }
-
-        _deadElements.Clear();
-        _elementSweepThreshold = Math.Max(MinElementSweepCount, _elements.Count * 2);
-    }
+    internal void UntrackElement(UiElement element) => _elements.Untrack(element);
 
     internal void ShowModal(ulong document)
     {
@@ -719,89 +633,19 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
     /// <summary>Loads a font from the file at <paramref name="path"/> for the family <paramref name="family"/> (documents say <c>font-family: Family</c>). False when it is not a font.</summary>
     [Method]
-    public bool LoadFont(string path, string family, bool bold = false, bool italic = false, bool fallback = false)
-    {
-        if (!CanCallerRead(path))
-        {
-            return false;
-        }
-
-        byte[] data;
-        try
-        {
-            data = _files.ReadAllBytes(path);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or FileNotFoundException)
-        {
-            Log.Warn("UI", $"font {path} cannot be read: {e.Message}");
-            return false;
-        }
-
-        return LoadFont(data, family, bold, italic, fallback);
-    }
+    public bool LoadFont(string path, string family, bool bold = false, bool italic = false, bool fallback = false) => _fonts.LoadFont(path, family, bold, italic, fallback);
 
     /// <summary>Loads a font from memory (RmlUi keeps its own copy).</summary>
-    public bool LoadFont(ReadOnlySpan<byte> data, string family, bool bold = false, bool italic = false, bool fallback = false)
-    {
-        fixed (byte* d = data)
-        fixed (byte* f = Utf8.ToZeroTerminated(family))
-        {
-            return Rml.LoadFont(d, (nuint)data.Length, f, italic, bold, fallback);
-        }
-    }
+    public bool LoadFont(ReadOnlySpan<byte> data, string family, bool bold = false, bool italic = false, bool fallback = false) => _fonts.LoadFont(data, family, bold, italic, fallback);
 
-    private static readonly string[] s_defaultFonts = ["Inter-Regular", "Inter-Bold", "Inter-Italic"];
-
-    /// <summary>
-    /// The bytes of the engine's default font, Inter Regular (a TrueType file, embedded in this assembly; its licence is beside it in <c>Source/Weft.UI/Fonts</c>): the face documents get, for a tool that draws its own
-    /// text with the same font (the editor).
-    /// </summary>
-    public static byte[] DefaultFontData() => ReadResource($"Weft.UI.Fonts.{s_defaultFonts[0]}.ttf") ?? throw new InvalidDataException("The default font is missing from the assembly.");
+    /// <summary>The bytes of the engine's default font, Inter Regular.</summary>
+    public static byte[] DefaultFontData() => UiFontRegistry.DefaultFontData();
 
     /// <summary>The bytes of Inter Bold, embedded alongside <see cref="DefaultFontData"/> for headings and emphasis in tools.</summary>
-    public static byte[] DefaultBoldFontData() => ReadResource($"Weft.UI.Fonts.{s_defaultFonts[1]}.ttf") ?? throw new InvalidDataException("The default bold font is missing from the assembly.");
-
-    private static string? s_baseStyle;
+    public static byte[] DefaultBoldFontData() => UiFontRegistry.DefaultBoldFontData();
 
     /// <summary>The engine's base stylesheet (<c>ui_base.css</c>), which every document is given under its own rules.</summary>
-    public static string BaseStyle => s_baseStyle ??= ReadResource("Weft.UI.ui_base.css") is { } bytes ? Encoding.UTF8.GetString(bytes) : "";
-
-    private static byte[]? ReadResource(string name)
-    {
-        using Stream? stream = typeof(UiSystem).Assembly.GetManifestResourceStream(name);
-        if (stream is null)
-        {
-            return null;
-        }
-
-        using var memory = new MemoryStream();
-        stream.CopyTo(memory);
-        return memory.ToArray();
-    }
-
-    private void LoadDefaultFonts()
-    {
-        foreach (string name in s_defaultFonts)
-        {
-            byte[]? data = ReadResource($"Weft.UI.Fonts.{name}.ttf");
-            if (data is null)
-            {
-                Log.Warn("UI", $"the default font {name} is missing from the assembly");
-                continue;
-            }
-
-            bool bold = name.EndsWith("Bold", StringComparison.Ordinal);
-            bool italic = name.EndsWith("Italic", StringComparison.Ordinal);
-            if (!LoadFont(data, "Inter", bold, italic))
-            {
-                Log.Warn("UI", $"the default font {name} did not load");
-            }
-            else
-            {
-                _fonts.RecordDefault(bold, italic, name);
-            }
-        }
-    }
+    public static string BaseStyle => UiFontRegistry.BaseStyle;
 
     // ---- Input ----
 
@@ -870,27 +714,18 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         }
 
         _lastInputWasMouse = false;
-        switch (what)
+        return what switch
         {
-            case UiNavigation.Up:
-                return PressNavigationKey(ArKey.Up);
-            case UiNavigation.Down:
-                return PressNavigationKey(ArKey.Down);
-            case UiNavigation.Left:
-                return PressNavigationKey(ArKey.Left);
-            case UiNavigation.Right:
-                return PressNavigationKey(ArKey.Right);
-            case UiNavigation.Accept:
-                return PressNavigationKey(ArKey.Return);
-            case UiNavigation.Cancel:
-                return Rml.ContextCancel(Context);
-            case UiNavigation.PreviousPage:
-                return Rml.ContextPage(Context, -1);
-            case UiNavigation.NextPage:
-                return Rml.ContextPage(Context, 1);
-            default:
-                return false;
-        }
+            UiNavigation.Up => PressNavigationKey(ArKey.Up),
+            UiNavigation.Down => PressNavigationKey(ArKey.Down),
+            UiNavigation.Left => PressNavigationKey(ArKey.Left),
+            UiNavigation.Right => PressNavigationKey(ArKey.Right),
+            UiNavigation.Accept => PressNavigationKey(ArKey.Return),
+            UiNavigation.Cancel => Rml.ContextCancel(Context),
+            UiNavigation.PreviousPage => Rml.ContextPage(Context, -1),
+            UiNavigation.NextPage => Rml.ContextPage(Context, 1),
+            _ => false,
+        };
     }
 
     private bool PressNavigationKey(ArKey key)
@@ -1046,28 +881,12 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
     internal delegate int Getter(ulong element, byte* buffer, int capacity);
 
-    /// <summary>A text result of the C API: asks how long it is, then reads it. Null when there is none (a dead element, a missing attribute).</summary>
-    internal static string? ElementTextOrNull(ulong element, Getter getter)
-    {
-        int length = getter(element, null, 0);
-        if (length < 0)
-        {
-            return null;
-        }
+    /// <summary>A text result of the C API: reads into stack memory first, falling back to a pooled buffer.</summary>
+    internal static string? ElementTextOrNull(ulong element, Getter getter) =>
+        UiUtf8.ReadUtf8Text((element, getter), &ReadElementText);
 
-        if (length == 0)
-        {
-            return "";
-        }
-
-        byte[] buffer = new byte[length + 1];
-        fixed (byte* p = buffer)
-        {
-            getter(element, p, buffer.Length);
-        }
-
-        return Encoding.UTF8.GetString(buffer, 0, length);
-    }
+    private static int ReadElementText((ulong Element, Getter Getter) state, byte* buffer, int capacity) =>
+        state.Getter(state.Element, buffer, capacity);
 
     internal static string ElementText(ulong element, Getter getter) => ElementTextOrNull(element, getter) ?? "";
 
@@ -1124,23 +943,61 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         }
 
         Panels?.Dispose();
-        CloseModels();
+        _dataModels.CloseAll();
         _disposed = true;
         _hadModal = false;
         _documents.Clear();
         _elements.Clear();
-        _deadElements.Clear();
-        _elementSweepThreshold = MinElementSweepCount;
-        _elementsDirty = false;
         _listeners.Clear();
         _tokenRedirects.Clear();
         _updates.Clear();
         Rml.Shutdown();
-        DisposeScripts();
+        _scripts.Dispose();
         _context = null;
         if (ReferenceEquals(s_active, this))
         {
             s_active = null;
         }
     }
+
+    // ---- Scripts, Data Models & Panels forwarding ----
+
+    public IScriptEnvironments? ScriptEnvironments { get => _scripts.ScriptEnvironments; set => _scripts.ScriptEnvironments = value; }
+    public int ScriptedDocuments => _scripts.ScriptedDocuments;
+    internal uint CurrentWriter() => _scripts.CurrentWriter();
+    internal uint SetWriter(uint writer) => _scripts.SetWriter(writer);
+    internal object? WriterOf(uint writer) => _scripts.WriterOf(writer);
+    internal bool CanCallerRead(string path) => _scripts.CanCallerRead(path);
+    internal void EnsureCallerCanRead(string path) => _scripts.EnsureCallerCanRead(path);
+    internal void RunInlineScript(ulong documentId, ulong documentHandle, string source, string content, int line) => _scripts.RunInlineScript(documentId, documentHandle, source, content, line);
+    internal void RunExternalScript(ulong documentId, ulong documentHandle, string path) => _scripts.RunExternalScript(documentId, documentHandle, path);
+    internal bool CompileInlineHandler(ulong documentId, ulong documentHandle, ulong token, string code, uint writer) => _scripts.CompileInlineHandler(documentId, documentHandle, token, code, writer);
+    internal void RegisterInlineListener(ulong token, ScriptFunction function) => _listeners[token] = new Listener(function, "inline");
+    internal void CloseDocumentScripts(ulong documentId) { _elements.MarkDirty(); _scripts.CloseDocument(documentId); }
+
+    [Method]
+    public UiDataModel? OpenDataModel(string name, ScriptTable fields, Entity entity = default) => _dataModels.Open(name, fields, entity, _panelRegistry.LoadingContext != null ? _panelRegistry.LoadingContext : Context, Panels);
+    internal void DirtyModel(UiDataModel model, string? name) { fixed (byte* m = Utf8.ToZeroTerminated(model.ModelName)) fixed (byte* n = name is null ? null : Utf8.ToZeroTerminated(name)) Rml.DataModelDirty((ArContext*)model.Context, m, n); }
+    internal bool IsModelDirty(UiDataModel model, string name) { fixed (byte* m = Utf8.ToZeroTerminated(model.ModelName)) fixed (byte* n = Utf8.ToZeroTerminated(name)) return Rml.DataModelIsDirty((ArContext*)model.Context, m, n); }
+    internal static bool SetModelField(UiDataModel model, string name, Value value) => model.Fields.SetAt([DataPathSegment.Field(name)], value);
+    internal void RemoveModel(UiDataModel model) => _dataModels.Remove(model, _disposed);
+    internal (int Nodes, int Functions) DataModelEntries => _dataModels.Entries;
+    internal int GetData(ulong reference, ArVariant* result) => _dataModels.GetData(reference, result);
+    internal int SetData(ulong reference, ArVariant* incoming) => _dataModels.SetData(reference, incoming);
+    internal int SizeOfData(ulong reference) => _dataModels.SizeOfData(reference);
+    internal ulong ChildOfData(ulong reference, byte* name, int index, int* kind) => _dataModels.ChildOfData(reference, name, index, kind);
+    internal void DispatchDataEvent(ulong token, ArEvent* native, ArVariant* arguments, int count) => _dataModels.DispatchDataEvent(token, native, arguments, count);
+
+    public UiPanels? Panels { get; internal set; }
+    [Method] public uint LoadPanel(string path) => _panelRegistry.LoadPanel(path);
+    public string? PanelPathOf(uint id) => _panelRegistry.PanelPathOf(id);
+    [Method] public UiElement? PanelDocument(Entity entity) { if (Panels?.PathOf(entity) is { } path) EnsureCallerCanRead(path); return Panels?.DocumentOf(entity); }
+    [Property] public Entity AimedPanel => Panels?.Aimed ?? default;
+    [Property] public bool AimFromCenter { get; set; }
+    [Property] public bool WantsPanelPointer => Panels?.WantsPointer ?? false;
+    [Method] public bool PressPanel(bool down, int button = 0) => Panels is { } panels && !panels.Button(button, down, 0, blocked: false);
+    internal ArContext* CreatePanelContext(int width, int height) { ObjectDisposedException.ThrowIf(_disposed, this); return _panelRegistry.CreateContext(width, height); }
+    internal void DestroyPanelContext(ArContext* context) { if (_disposed) return; _dataModels.CloseForContext(context); Rml.ContextDestroy(context); _elements.SweepIfDirty(_disposed); }
+    internal ulong LoadPanelDocument(ArContext* context, string path, Entity entity, bool runScripts, out HashSet<string> dependencies) => _panelRegistry.LoadDocument(context, path, entity, runScripts, _scripts, out dependencies);
+    internal Entity PanelEntityOf(ulong documentHandle) => _panelRegistry.PanelEntityOf(documentHandle);
 }

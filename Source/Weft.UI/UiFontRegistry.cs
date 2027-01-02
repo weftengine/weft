@@ -1,20 +1,75 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using Weft.Content;
 using Weft.Content.FileSystem;
 using Weft.Content.Fonts;
 using Weft.Content.Import;
 using Weft.Core.Assets;
 using Weft.Core.Logging;
+using Weft.Interop;
+using Weft.Native.RmlUi;
 using Weft.Reflection;
 
 namespace Weft.UI;
 
-internal sealed class UiFontRegistry(UiSystem ui, VirtualFileSystem files, ContentLoader content)
+internal sealed unsafe class UiFontRegistry(UiSystem ui, VirtualFileSystem files, ContentLoader content)
 {
+    private static readonly string[] s_defaultFonts = ["Inter-Regular", "Inter-Bold", "Inter-Italic"];
+    private static string? s_baseStyle;
+
     private readonly Dictionary<(string Family, bool Bold, bool Italic), (string Path, bool Fallback)> _faces = [];
     private readonly HashSet<(string Path, bool Bold, bool Italic)> _fallbackFiles = [];
+
+    public static byte[] DefaultFontData() => ReadResource($"Weft.UI.Fonts.{s_defaultFonts[0]}.ttf") ?? throw new InvalidDataException("The default font is missing from the assembly.");
+    public static byte[] DefaultBoldFontData() => ReadResource($"Weft.UI.Fonts.{s_defaultFonts[1]}.ttf") ?? throw new InvalidDataException("The default bold font is missing from the assembly.");
+    public static string BaseStyle => s_baseStyle ??= ReadResource("Weft.UI.ui_base.css") is { } bytes ? Encoding.UTF8.GetString(bytes) : "";
+
+    private static byte[]? ReadResource(string name)
+    {
+        using Stream? stream = typeof(UiSystem).Assembly.GetManifestResourceStream(name);
+        if (stream is null) return null;
+        using var memory = new MemoryStream();
+        stream.CopyTo(memory);
+        return memory.ToArray();
+    }
+
+    public bool LoadFont(string path, string family, bool bold, bool italic, bool fallback)
+    {
+        if (!ui.CanCallerRead(path)) return false;
+        byte[] data;
+        try { data = files.ReadAllBytes(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or FileNotFoundException)
+        {
+            Log.Warn("UI", $"font {path} cannot be read: {e.Message}");
+            return false;
+        }
+        return LoadFont(data, family, bold, italic, fallback);
+    }
+
+    public bool LoadFont(ReadOnlySpan<byte> data, string family, bool bold, bool italic, bool fallback)
+    {
+        _ = ui;
+        fixed (byte* d = data)
+        fixed (byte* f = Utf8.ToZeroTerminated(family))
+            return Rml.LoadFont(d, (nuint)data.Length, f, italic, bold, fallback);
+    }
+
+    public void LoadDefaults()
+    {
+        foreach (string name in s_defaultFonts)
+        {
+            byte[]? data = ReadResource($"Weft.UI.Fonts.{name}.ttf");
+            if (data is null) { Log.Warn("UI", $"the default font {name} is missing from the assembly"); continue; }
+            bool bold = name.EndsWith("Bold", StringComparison.Ordinal);
+            bool italic = name.EndsWith("Italic", StringComparison.Ordinal);
+            if (!LoadFont(data, "Inter", bold, italic, false))
+                Log.Warn("UI", $"the default font {name} did not load");
+            else
+                RecordDefault(bold, italic, name);
+        }
+    }
 
     public string LoadFontFamily(string reference)
     {
