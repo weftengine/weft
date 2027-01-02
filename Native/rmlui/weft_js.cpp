@@ -2646,8 +2646,26 @@ namespace
         const Rml::ComputedValues& cv = element->GetComputedValues();
         const Rml::Vector2f cb = element->GetContainingBlock();
         const Rml::Box& box = element->GetBox();
-        if (name == "display")
+
+        if (name == "overflow")
         {
+            std::string ox = FormatOverflow(cv.overflow_x()), oy = FormatOverflow(cv.overflow_y());
+            return ox == oy ? ox : ox + " " + oy;
+        }
+        if (name == "direction")
+        {
+            switch (cv.direction())
+            {
+            case Rml::Style::Direction::Ltr: return "ltr";
+            case Rml::Style::Direction::Rtl: return "rtl";
+            default: return "auto";
+            }
+        }
+
+        const Rml::PropertyId id = Rml::StyleSheetSpecification::GetPropertyId(name);
+        switch (id)
+        {
+        case Rml::PropertyId::Display:
             switch (cv.display())
             {
             case Rml::Style::Display::None: return "none";
@@ -2666,9 +2684,7 @@ namespace
             case Rml::Style::Display::TableCell: return "table-cell";
             default: return "";
             }
-        }
-        if (name == "position")
-        {
+        case Rml::PropertyId::Position:
             switch (cv.position())
             {
             case Rml::Style::Position::Relative: return "relative";
@@ -2676,19 +2692,15 @@ namespace
             case Rml::Style::Position::Fixed: return "fixed";
             default: return "static";
             }
-        }
-        if (name == "visibility") return cv.visibility() == Rml::Style::Visibility::Hidden ? "hidden" : "visible";
-        if (name == "float")
-        {
+        case Rml::PropertyId::Visibility: return cv.visibility() == Rml::Style::Visibility::Hidden ? "hidden" : "visible";
+        case Rml::PropertyId::Float:
             switch (cv.float_())
             {
             case Rml::Style::Float::Left: return "left";
             case Rml::Style::Float::Right: return "right";
             default: return "none";
             }
-        }
-        if (name == "clear")
-        {
+        case Rml::PropertyId::Clear:
             switch (cv.clear())
             {
             case Rml::Style::Clear::Left: return "left";
@@ -2696,70 +2708,59 @@ namespace
             case Rml::Style::Clear::Both: return "both";
             default: return "none";
             }
-        }
-        if (name == "box-sizing") return cv.box_sizing() == Rml::Style::BoxSizing::BorderBox ? "border-box" : "content-box";
-        if (name == "overflow-x") return FormatOverflow(cv.overflow_x());
-        if (name == "overflow-y") return FormatOverflow(cv.overflow_y());
-        if (name == "overflow")
-        {
-            std::string ox = FormatOverflow(cv.overflow_x()), oy = FormatOverflow(cv.overflow_y());
-            return ox == oy ? ox : ox + " " + oy;
-        }
-        if (name == "width")
-        {
+        case Rml::PropertyId::BoxSizing: return cv.box_sizing() == Rml::Style::BoxSizing::BorderBox ? "border-box" : "content-box";
+        case Rml::PropertyId::OverflowX: return FormatOverflow(cv.overflow_x());
+        case Rml::PropertyId::OverflowY: return FormatOverflow(cv.overflow_y());
+        case Rml::PropertyId::Width:
             if (cv.width().type == Rml::Style::LengthPercentageAuto::Auto)
                 return cv.display() == Rml::Style::Display::Inline ? "auto" : FormatPx(box.GetSize(cv.box_sizing() == Rml::Style::BoxSizing::BorderBox ? Rml::BoxArea::Border : Rml::BoxArea::Content).x);
             return FormatLengthAuto(cv.width(), cb.x, true);
-        }
-        if (name == "height")
-        {
+        case Rml::PropertyId::Height:
             if (cv.height().type == Rml::Style::LengthPercentageAuto::Auto)
                 return cv.display() == Rml::Style::Display::Inline ? "auto" : FormatPx(box.GetSize(cv.box_sizing() == Rml::Style::BoxSizing::BorderBox ? Rml::BoxArea::Border : Rml::BoxArea::Content).y);
             return FormatLengthAuto(cv.height(), cb.y, true);
-        }
-        if (name == "min-width") return FormatLength(cv.min_width(), cb.x, true);
-        if (name == "min-height") return FormatLength(cv.min_height(), cb.y, true);
-        if (name == "max-width")
+        case Rml::PropertyId::MinWidth: return FormatLength(cv.min_width(), cb.x, true);
+        case Rml::PropertyId::MinHeight: return FormatLength(cv.min_height(), cb.y, true);
+        case Rml::PropertyId::MaxWidth:
             return cv.max_width().type == Rml::Style::LengthPercentage::Length && cv.max_width().value >= FLT_MAX * 0.5f ? "none" : FormatLength(cv.max_width(), cb.x, true);
-        if (name == "max-height")
+        case Rml::PropertyId::MaxHeight:
             return cv.max_height().type == Rml::Style::LengthPercentage::Length && cv.max_height().value >= FLT_MAX * 0.5f ? "none" : FormatLength(cv.max_height(), cb.y, true);
-        if (name == "margin-top") return FormatLengthAuto(cv.margin_top(), cb.x);
-        if (name == "margin-right") return FormatLengthAuto(cv.margin_right(), cb.x);
-        if (name == "margin-bottom") return FormatLengthAuto(cv.margin_bottom(), cb.x);
-        if (name == "margin-left") return FormatLengthAuto(cv.margin_left(), cb.x);
-        if (name == "padding-top") return FormatLength(cv.padding_top(), cb.x, true);
-        if (name == "padding-right") return FormatLength(cv.padding_right(), cb.x, true);
-        if (name == "padding-bottom") return FormatLength(cv.padding_bottom(), cb.x, true);
-        if (name == "padding-left") return FormatLength(cv.padding_left(), cb.x, true);
-        if (name == "top") return FormatLengthAuto(cv.top(), cb.y);
-        if (name == "right") return FormatLengthAuto(cv.right(), cb.x);
-        if (name == "bottom") return FormatLengthAuto(cv.bottom(), cb.y);
-        if (name == "left") return FormatLengthAuto(cv.left(), cb.x);
-        if (name == "border-top-width") return FormatPx(cv.border_top_width());
-        if (name == "border-right-width") return FormatPx(cv.border_right_width());
-        if (name == "border-bottom-width") return FormatPx(cv.border_bottom_width());
-        if (name == "border-left-width") return FormatPx(cv.border_left_width());
-        if (name == "border-top-color") return FormatColor(cv.border_top_color());
-        if (name == "border-right-color") return FormatColor(cv.border_right_color());
-        if (name == "border-bottom-color") return FormatColor(cv.border_bottom_color());
-        if (name == "border-left-color") return FormatColor(cv.border_left_color());
-        if (name == "border-top-left-radius") return FormatPx(cv.border_top_left_radius());
-        if (name == "border-top-right-radius") return FormatPx(cv.border_top_right_radius());
-        if (name == "border-bottom-right-radius") return FormatPx(cv.border_bottom_right_radius());
-        if (name == "border-bottom-left-radius") return FormatPx(cv.border_bottom_left_radius());
-        if (name == "color") return FormatColor(cv.color());
-        if (name == "background-color") return FormatColor(cv.background_color());
-        if (name == "image-color") return FormatColor(cv.image_color());
-        if (name == "opacity") return FormatNumber(cv.opacity());
-        if (name == "z-index") return cv.z_index().type == Rml::Style::NumberAuto::Auto ? "auto" : FormatNumber(cv.z_index().value);
-        if (name == "font-size") return FormatPx(cv.font_size());
-        if (name == "font-style") return cv.font_style() == Rml::Style::FontStyle::Italic ? "italic" : "normal";
-        if (name == "font-weight") return std::to_string((int)cv.font_weight());
-        if (name == "font-family") return cv.font_family();
-        if (name == "line-height") return FormatPx(cv.line_height().value);
-        if (name == "pointer-events") return cv.pointer_events() == Rml::Style::PointerEvents::None ? "none" : "auto";
-        if (name == "text-align")
-        {
+        case Rml::PropertyId::MarginTop: return FormatLengthAuto(cv.margin_top(), cb.x);
+        case Rml::PropertyId::MarginRight: return FormatLengthAuto(cv.margin_right(), cb.x);
+        case Rml::PropertyId::MarginBottom: return FormatLengthAuto(cv.margin_bottom(), cb.x);
+        case Rml::PropertyId::MarginLeft: return FormatLengthAuto(cv.margin_left(), cb.x);
+        case Rml::PropertyId::PaddingTop: return FormatLength(cv.padding_top(), cb.x, true);
+        case Rml::PropertyId::PaddingRight: return FormatLength(cv.padding_right(), cb.x, true);
+        case Rml::PropertyId::PaddingBottom: return FormatLength(cv.padding_bottom(), cb.x, true);
+        case Rml::PropertyId::PaddingLeft: return FormatLength(cv.padding_left(), cb.x, true);
+        case Rml::PropertyId::Top: return FormatLengthAuto(cv.top(), cb.y);
+        case Rml::PropertyId::Right: return FormatLengthAuto(cv.right(), cb.x);
+        case Rml::PropertyId::Bottom: return FormatLengthAuto(cv.bottom(), cb.y);
+        case Rml::PropertyId::Left: return FormatLengthAuto(cv.left(), cb.x);
+        case Rml::PropertyId::BorderTopWidth: return FormatPx(cv.border_top_width());
+        case Rml::PropertyId::BorderRightWidth: return FormatPx(cv.border_right_width());
+        case Rml::PropertyId::BorderBottomWidth: return FormatPx(cv.border_bottom_width());
+        case Rml::PropertyId::BorderLeftWidth: return FormatPx(cv.border_left_width());
+        case Rml::PropertyId::BorderTopColor: return FormatColor(cv.border_top_color());
+        case Rml::PropertyId::BorderRightColor: return FormatColor(cv.border_right_color());
+        case Rml::PropertyId::BorderBottomColor: return FormatColor(cv.border_bottom_color());
+        case Rml::PropertyId::BorderLeftColor: return FormatColor(cv.border_left_color());
+        case Rml::PropertyId::BorderTopLeftRadius: return FormatPx(cv.border_top_left_radius());
+        case Rml::PropertyId::BorderTopRightRadius: return FormatPx(cv.border_top_right_radius());
+        case Rml::PropertyId::BorderBottomRightRadius: return FormatPx(cv.border_bottom_right_radius());
+        case Rml::PropertyId::BorderBottomLeftRadius: return FormatPx(cv.border_bottom_left_radius());
+        case Rml::PropertyId::Color: return FormatColor(cv.color());
+        case Rml::PropertyId::BackgroundColor: return FormatColor(cv.background_color());
+        case Rml::PropertyId::ImageColor: return FormatColor(cv.image_color());
+        case Rml::PropertyId::Opacity: return FormatNumber(cv.opacity());
+        case Rml::PropertyId::ZIndex: return cv.z_index().type == Rml::Style::NumberAuto::Auto ? "auto" : FormatNumber(cv.z_index().value);
+        case Rml::PropertyId::FontSize: return FormatPx(cv.font_size());
+        case Rml::PropertyId::FontStyle: return cv.font_style() == Rml::Style::FontStyle::Italic ? "italic" : "normal";
+        case Rml::PropertyId::FontWeight: return std::to_string((int)cv.font_weight());
+        case Rml::PropertyId::FontFamily: return cv.font_family();
+        case Rml::PropertyId::LineHeight: return FormatPx(cv.line_height().value);
+        case Rml::PropertyId::PointerEvents: return cv.pointer_events() == Rml::Style::PointerEvents::None ? "none" : "auto";
+        case Rml::PropertyId::TextAlign:
             switch (cv.text_align())
             {
             case Rml::Style::TextAlign::Right: return "right";
@@ -2767,9 +2768,7 @@ namespace
             case Rml::Style::TextAlign::Justify: return "justify";
             default: return "left";
             }
-        }
-        if (name == "text-decoration")
-        {
+        case Rml::PropertyId::TextDecoration:
             switch (cv.text_decoration())
             {
             case Rml::Style::TextDecoration::Underline: return "underline";
@@ -2777,9 +2776,7 @@ namespace
             case Rml::Style::TextDecoration::LineThrough: return "line-through";
             default: return "none";
             }
-        }
-        if (name == "text-transform")
-        {
+        case Rml::PropertyId::TextTransform:
             switch (cv.text_transform())
             {
             case Rml::Style::TextTransform::Capitalize: return "capitalize";
@@ -2787,9 +2784,7 @@ namespace
             case Rml::Style::TextTransform::Lowercase: return "lowercase";
             default: return "none";
             }
-        }
-        if (name == "white-space")
-        {
+        case Rml::PropertyId::WhiteSpace:
             switch (cv.white_space())
             {
             case Rml::Style::WhiteSpace::Pre: return "pre";
@@ -2798,18 +2793,14 @@ namespace
             case Rml::Style::WhiteSpace::Preline: return "pre-line";
             default: return "normal";
             }
-        }
-        if (name == "word-break")
-        {
+        case Rml::PropertyId::WordBreak:
             switch (cv.word_break())
             {
             case Rml::Style::WordBreak::BreakAll: return "break-all";
             case Rml::Style::WordBreak::BreakWord: return "break-word";
             default: return "normal";
             }
-        }
-        if (name == "flex-direction")
-        {
+        case Rml::PropertyId::FlexDirection:
             switch (cv.flex_direction())
             {
             case Rml::Style::FlexDirection::RowReverse: return "row-reverse";
@@ -2817,18 +2808,14 @@ namespace
             case Rml::Style::FlexDirection::ColumnReverse: return "column-reverse";
             default: return "row";
             }
-        }
-        if (name == "flex-wrap")
-        {
+        case Rml::PropertyId::FlexWrap:
             switch (cv.flex_wrap())
             {
             case Rml::Style::FlexWrap::Wrap: return "wrap";
             case Rml::Style::FlexWrap::WrapReverse: return "wrap-reverse";
             default: return "nowrap";
             }
-        }
-        if (name == "justify-content")
-        {
+        case Rml::PropertyId::JustifyContent:
             switch (cv.justify_content())
             {
             case Rml::Style::JustifyContent::FlexEnd: return "flex-end";
@@ -2838,9 +2825,7 @@ namespace
             case Rml::Style::JustifyContent::SpaceEvenly: return "space-evenly";
             default: return "flex-start";
             }
-        }
-        if (name == "align-items")
-        {
+        case Rml::PropertyId::AlignItems:
             switch (cv.align_items())
             {
             case Rml::Style::AlignItems::FlexStart: return "flex-start";
@@ -2849,9 +2834,7 @@ namespace
             case Rml::Style::AlignItems::Baseline: return "baseline";
             default: return "stretch";
             }
-        }
-        if (name == "align-content")
-        {
+        case Rml::PropertyId::AlignContent:
             switch (cv.align_content())
             {
             case Rml::Style::AlignContent::FlexStart: return "flex-start";
@@ -2862,9 +2845,7 @@ namespace
             case Rml::Style::AlignContent::SpaceEvenly: return "space-evenly";
             default: return "stretch";
             }
-        }
-        if (name == "align-self")
-        {
+        case Rml::PropertyId::AlignSelf:
             switch (cv.align_self())
             {
             case Rml::Style::AlignSelf::FlexStart: return "flex-start";
@@ -2874,23 +2855,24 @@ namespace
             case Rml::Style::AlignSelf::Stretch: return "stretch";
             default: return "auto";
             }
-        }
-        if (name == "flex-grow") return FormatNumber(cv.flex_grow());
-        if (name == "flex-shrink") return FormatNumber(cv.flex_shrink());
-        if (name == "flex-basis") return FormatLengthAuto(cv.flex_basis(), cb.x, true);
-        if (name == "row-gap") return FormatLength(cv.row_gap(), cb.y, true);
-        if (name == "column-gap") return FormatLength(cv.column_gap(), cb.x, true);
-        if (name == "cursor") return cv.cursor();
-        if (name == "direction")
-        {
+        case Rml::PropertyId::FlexGrow: return FormatNumber(cv.flex_grow());
+        case Rml::PropertyId::FlexShrink: return FormatNumber(cv.flex_shrink());
+        case Rml::PropertyId::FlexBasis: return FormatLengthAuto(cv.flex_basis(), cb.x, true);
+        case Rml::PropertyId::RowGap: return FormatLength(cv.row_gap(), cb.y, true);
+        case Rml::PropertyId::ColumnGap: return FormatLength(cv.column_gap(), cb.x, true);
+        case Rml::PropertyId::Cursor: return cv.cursor();
+        case Rml::PropertyId::RmlUi_Direction:
             switch (cv.direction())
             {
             case Rml::Style::Direction::Ltr: return "ltr";
             case Rml::Style::Direction::Rtl: return "rtl";
             default: return "auto";
             }
+        default:
+            break;
         }
-        if (name.compare(0, 2, "--") == 0 || Rml::StyleSheetSpecification::GetPropertyId(name) != Rml::PropertyId::Invalid)
+
+        if (id != Rml::PropertyId::Invalid || name.compare(0, 2, "--") == 0)
         {
             if (const Rml::Property* property = element->GetProperty(name))
                 return property->ToString();
@@ -2919,13 +2901,14 @@ namespace
             SetAttributeOf(element, "style", text);
     }
 
-    JSValue GetStyleProperty(JSContext* context, JSValueConst object, JSAtom atom, JSValueConst)
+    JSValue GetStyleObjectProperty(JSContext* context, JSValueConst object, JSAtom atom, bool computed)
     {
-        JSValue prototype = JS_GetClassProto(context, g_styleClass);
+        const JSClassID classId = computed ? g_computedStyleClass : g_styleClass;
+        JSValue prototype = JS_GetClassProto(context, classId);
         int has = JS_HasProperty(context, prototype, atom);
         JSValue result = JS_UNDEFINED;
         if (has > 0)
-            result = JS_GetProperty(context, prototype, atom); // the methods
+            result = JS_GetProperty(context, prototype, atom);
         else if (has == 0)
         {
             JSValue key = JS_AtomToValue(context, atom);
@@ -2938,9 +2921,11 @@ namespace
                     result = JS_EXCEPTION;
                 else
                 {
-                    Self self(context, NodeOfHeld(object, g_styleClass));
+                    Self self(context, NodeOfHeld(object, classId));
                     if (!self)
                         result = JS_EXCEPTION;
+                    else if (computed)
+                        result = String(context, property == "cssText" ? "" : ComputedStyleValue(self.element, CssName(property)));
                     else
                         result = String(context, property == "cssText" ? CssText(self.element) : StyleValue(self.element, CssName(property)));
                 }
@@ -2951,6 +2936,11 @@ namespace
 
         JS_FreeValue(context, prototype);
         return has < 0 ? JS_EXCEPTION : result;
+    }
+
+    JSValue GetStyleProperty(JSContext* context, JSValueConst object, JSAtom atom, JSValueConst)
+    {
+        return GetStyleObjectProperty(context, object, atom, false);
     }
 
     int SetStyleProperty(JSContext* context, JSValueConst object, JSAtom atom, JSValueConst value, JSValueConst, int)
@@ -3036,36 +3026,7 @@ namespace
 
     JSValue GetComputedStyleProperty(JSContext* context, JSValueConst object, JSAtom atom, JSValueConst)
     {
-        JSValue prototype = JS_GetClassProto(context, g_computedStyleClass);
-        int has = JS_HasProperty(context, prototype, atom);
-        JSValue result = JS_UNDEFINED;
-        if (has > 0)
-            result = JS_GetProperty(context, prototype, atom);
-        else if (has == 0)
-        {
-            JSValue key = JS_AtomToValue(context, atom);
-            if (JS_IsException(key))
-                result = JS_EXCEPTION;
-            else if (JS_IsString(key))
-            {
-                std::string property;
-                if (!StringOf(context, key, property))
-                    result = JS_EXCEPTION;
-                else
-                {
-                    Self self(context, NodeOfHeld(object, g_computedStyleClass));
-                    if (!self)
-                        result = JS_EXCEPTION;
-                    else
-                        result = String(context, property == "cssText" ? "" : ComputedStyleValue(self.element, CssName(property)));
-                }
-            }
-
-            JS_FreeValue(context, key);
-        }
-
-        JS_FreeValue(context, prototype);
-        return has < 0 ? JS_EXCEPTION : result;
+        return GetStyleObjectProperty(context, object, atom, true);
     }
 
     int SetComputedStyleProperty(JSContext* context, JSValueConst, JSAtom, JSValueConst, JSValueConst, int flags)
@@ -3312,49 +3273,79 @@ namespace
 
     // ---- Events ----
 
-    struct EventName
+    struct EventSpec
     {
         const char* dom;
         const char* rml;
+        int synthetic;
+        bool bubbles;
+        bool cancelable;
     };
 
-    // The types of event a page can hear: the DOM's name and RmlUi's (null when synthesized from other RmlUi events). A page may not name new ones to RmlUi, which has room for only so many.
-    constexpr EventName kEventNames[] = {
-        { "click", "click" }, { "dblclick", "dblclick" }, { "mousedown", "mousedown" }, { "mouseup", "mouseup" }, { "mousemove", "mousemove" },
-        { "mouseover", "mouseover" }, { "mouseout", "mouseout" }, { "mouseenter", nullptr }, { "mouseleave", nullptr },
-        { "contextmenu", nullptr }, { "wheel", "mousescroll" }, { "keydown", "keydown" }, { "keyup", "keyup" },
-        { "textinput", "textinput" }, { "input", nullptr }, { "change", nullptr }, { "submit", "submit" },
-        { "focus", "focus" }, { "blur", "blur" }, { "focusin", nullptr }, { "focusout", nullptr },
-        { "scroll", "scroll" }, { "resize", "resize" }, { "dragstart", "dragstart" }, { "drag", "drag" }, { "dragend", "dragend" },
-        { "dragover", "dragover" }, { "dragdrop", "dragdrop" }, { "dragout", "dragout" }, { "animationend", "animationend" },
-        { "transitionend", "transitionend" }, { "load", "load" }, { "unload", "unload" },
+    // The types of event a page can hear: the DOM's name, RmlUi's (null when synthesized from other RmlUi events),
+    // synthetic index (-1 if direct), whether it bubbles, and whether it is cancelable.
+    // A page may not name new ones to RmlUi, which has room for only so many.
+    constexpr EventSpec kEventNames[] = {
+        { "click",         "click",         -1,              true,  true  },
+        { "dblclick",      "dblclick",      -1,              true,  true  },
+        { "mousedown",     "mousedown",     -1,              true,  true  },
+        { "mouseup",       "mouseup",       -1,              true,  true  },
+        { "mousemove",     "mousemove",     -1,              true,  true  },
+        { "mouseover",     "mouseover",     -1,              true,  true  },
+        { "mouseout",      "mouseout",      -1,              true,  true  },
+        { "mouseenter",    nullptr,         kSynEnter,       false, false },
+        { "mouseleave",    nullptr,         kSynLeave,       false, false },
+        { "contextmenu",   nullptr,         kSynContextMenu, true,  true  },
+        { "wheel",         "mousescroll",   -1,              true,  true  },
+        { "keydown",       "keydown",       -1,              true,  true  },
+        { "keyup",         "keyup",         -1,              true,  true  },
+        { "textinput",     "textinput",     -1,              true,  true  },
+        { "input",         nullptr,         kSynInput,       true,  false },
+        { "change",        nullptr,         kSynChange,      true,  false },
+        { "submit",        "submit",        -1,              true,  true  },
+        { "focus",         "focus",         -1,              false, false },
+        { "blur",          "blur",          -1,              false, false },
+        { "focusin",       nullptr,         kSynFocusIn,     true,  false },
+        { "focusout",      nullptr,         kSynFocusOut,    true,  false },
+        { "scroll",        "scroll",        -1,              false, false },
+        { "resize",        "resize",        -1,              false, false },
+        { "dragstart",     "dragstart",     -1,              true,  true  },
+        { "drag",          "drag",          -1,              true,  true  },
+        { "dragend",       "dragend",       -1,              true,  false },
+        { "dragover",      "dragover",      -1,              true,  true  },
+        { "dragdrop",      "dragdrop",      -1,              true,  true  },
+        { "dragout",       "dragout",       -1,              true,  false },
+        { "animationend",  "animationend",  -1,              true,  false },
+        { "transitionend", "transitionend", -1,              true,  false },
+        { "load",          "load",          -1,              false, false },
+        { "unload",        "unload",        -1,              false, false },
     };
     constexpr int kEventCount = (int)(sizeof(kEventNames) / sizeof(kEventNames[0]));
 
+    const EventSpec* FindEvent(std::string_view type)
+    {
+        for (const EventSpec& spec : kEventNames)
+            if (type == spec.dom)
+                return &spec;
+        return nullptr;
+    }
+
     int SyntheticIndex(const std::string& type)
     {
-        if (type == "mouseenter") return kSynEnter;
-        if (type == "mouseleave") return kSynLeave;
-        if (type == "contextmenu") return kSynContextMenu;
-        if (type == "focusin") return kSynFocusIn;
-        if (type == "focusout") return kSynFocusOut;
-        if (type == "input") return kSynInput;
-        if (type == "change") return kSynChange;
-        return -1;
+        const EventSpec* spec = FindEvent(type);
+        return spec != nullptr ? spec->synthetic : -1;
     }
 
     bool IsBubblingEvent(const std::string& type)
     {
-        return type != "mouseenter" && type != "mouseleave" && type != "focus" && type != "blur"
-            && type != "scroll" && type != "resize" && type != "load" && type != "unload";
+        const EventSpec* spec = FindEvent(type);
+        return spec != nullptr ? spec->bubbles : true;
     }
 
     bool IsCancelableEvent(const std::string& type)
     {
-        return type == "click" || type == "dblclick" || type == "mousedown" || type == "mouseup"
-            || type == "mousemove" || type == "mouseover" || type == "mouseout" || type == "contextmenu"
-            || type == "wheel" || type == "keydown" || type == "keyup" || type == "textinput"
-            || type == "submit" || type == "dragstart" || type == "drag" || type == "dragover" || type == "dragdrop";
+        const EventSpec* spec = FindEvent(type);
+        return spec != nullptr ? spec->cancelable : false;
     }
 
     int RmlPhaseToDom(Rml::EventPhase phase)
@@ -3370,10 +3361,8 @@ namespace
 
     const char* RmlNameOf(const std::string& type)
     {
-        for (const EventName& name : kEventNames)
-            if (type == name.dom)
-                return name.rml;
-        return nullptr;
+        const EventSpec* spec = FindEvent(type);
+        return spec != nullptr ? spec->rml : nullptr;
     }
 
     Listening* ListeningOf(NodeData* node, const std::string& type, bool capture)
@@ -5806,30 +5795,36 @@ namespace
         DefineProperty(context, node, "textContent", GetNode, SetNode, kTextContent);
         DefineProperty(context, node, "isConnected", GetNode, nullptr, kIsConnected);
         DefineProperty(context, node, "ownerDocument", GetNode, nullptr, kOwnerDocument);
-        Define(context, node, "appendChild", AppendChild, 1);
-        Define(context, node, "insertBefore", InsertBefore, 2);
-        Define(context, node, "removeChild", RemoveChild, 1);
-        Define(context, node, "replaceChild", ReplaceChild, 2);
-        Define(context, node, "remove", Remove, 0);
-        DefineMagic(context, node, "before", EditAtSelf, 0, kBefore);
-        DefineMagic(context, node, "after", EditAtSelf, 0, kAfter);
-        DefineMagic(context, node, "replaceWith", EditAtSelf, 0, kReplaceWith);
-        Define(context, node, "cloneNode", CloneNode, 1);
-        Define(context, node, "contains", Contains, 1);
-        Define(context, node, "addEventListener", AddEventListener, 2);
-        Define(context, node, "removeEventListener", RemoveEventListener, 2);
-        Define(context, node, "dispatchEvent", DispatchEvent, 1);
+        static const JSCFunctionListEntry kNodeMethods[] = {
+            JS_CFUNC_DEF("appendChild", 1, AppendChild),
+            JS_CFUNC_DEF("insertBefore", 2, InsertBefore),
+            JS_CFUNC_DEF("removeChild", 1, RemoveChild),
+            JS_CFUNC_DEF("replaceChild", 2, ReplaceChild),
+            JS_CFUNC_DEF("remove", 0, Remove),
+            JS_CFUNC_MAGIC_DEF("before", 0, EditAtSelf, kBefore),
+            JS_CFUNC_MAGIC_DEF("after", 0, EditAtSelf, kAfter),
+            JS_CFUNC_MAGIC_DEF("replaceWith", 0, EditAtSelf, kReplaceWith),
+            JS_CFUNC_DEF("cloneNode", 1, CloneNode),
+            JS_CFUNC_DEF("contains", 1, Contains),
+            JS_CFUNC_DEF("addEventListener", 2, AddEventListener),
+            JS_CFUNC_DEF("removeEventListener", 2, RemoveEventListener),
+            JS_CFUNC_DEF("dispatchEvent", 1, DispatchEvent),
+        };
+        JS_SetPropertyFunctionList(context, node, kNodeMethods, sizeof(kNodeMethods) / sizeof(kNodeMethods[0]));
 
         JSValue fragment = JS_NewObjectProto(context, node);
         DefineProperty(context, fragment, "children", GetChildren, nullptr, 1);
         DefineProperty(context, fragment, "firstElementChild", GetRelative, nullptr, kFirstElement);
         DefineProperty(context, fragment, "lastElementChild", GetRelative, nullptr, kLastElement);
         DefineProperty(context, fragment, "childElementCount", GetChildElementCount, nullptr, 0);
-        Define(context, fragment, "append", AppendNodes, 0);
-        Define(context, fragment, "prepend", PrependNodes, 0);
-        Define(context, fragment, "replaceChildren", ReplaceChildren, 0);
-        DefineMagic(context, fragment, "querySelector", ElementQuery, 1, 0);
-        DefineMagic(context, fragment, "querySelectorAll", ElementQuery, 1, 1);
+        static const JSCFunctionListEntry kFragmentMethods[] = {
+            JS_CFUNC_DEF("append", 0, AppendNodes),
+            JS_CFUNC_DEF("prepend", 0, PrependNodes),
+            JS_CFUNC_DEF("replaceChildren", 0, ReplaceChildren),
+            JS_CFUNC_MAGIC_DEF("querySelector", 1, ElementQuery, 0),
+            JS_CFUNC_MAGIC_DEF("querySelectorAll", 1, ElementQuery, 1),
+        };
+        JS_SetPropertyFunctionList(context, fragment, kFragmentMethods, sizeof(kFragmentMethods) / sizeof(kFragmentMethods[0]));
         page.fragmentProto = fragment;
 
         JSValue element = JS_NewObjectProto(context, node);
@@ -5852,21 +5847,24 @@ namespace
         DefineProperty(context, element, "dataset", GetStyleObject, nullptr, 2);
         for (int i = 0; i < kEventCount; i++)
             DefineProperty(context, element, (std::string("on") + kEventNames[i].dom).c_str(), GetHandler, SetHandler, i);
-        Define(context, element, "getAttribute", GetAttribute, 1);
-        Define(context, element, "setAttribute", SetAttribute, 2);
-        Define(context, element, "hasAttribute", HasAttribute, 1);
-        Define(context, element, "removeAttribute", RemoveAttribute, 1);
-        Define(context, element, "focus", Focus, 0);
-        Define(context, element, "blur", Blur, 0);
-        Define(context, element, "click", Click, 0);
-        Define(context, element, "getBoundingClientRect", GetRect, 0);
-        Define(context, element, "append", AppendNodes, 0);
-        Define(context, element, "prepend", PrependNodes, 0);
-        Define(context, element, "replaceChildren", ReplaceChildren, 0);
-        JS_DefinePropertyValueStr(context, element, "matches", JS_NewCFunction(context, MatchesSelector, "matches", 1), JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
-        Define(context, element, "closest", ClosestSelector, 1);
-        DefineMagic(context, element, "querySelector", ElementQuery, 1, 0);
-        DefineMagic(context, element, "querySelectorAll", ElementQuery, 1, 1);
+        static const JSCFunctionListEntry kElementMethods[] = {
+            JS_CFUNC_DEF("getAttribute", 1, GetAttribute),
+            JS_CFUNC_DEF("setAttribute", 2, SetAttribute),
+            JS_CFUNC_DEF("hasAttribute", 1, HasAttribute),
+            JS_CFUNC_DEF("removeAttribute", 1, RemoveAttribute),
+            JS_CFUNC_DEF("focus", 0, Focus),
+            JS_CFUNC_DEF("blur", 0, Blur),
+            JS_CFUNC_DEF("click", 0, Click),
+            JS_CFUNC_DEF("getBoundingClientRect", 0, GetRect),
+            JS_CFUNC_DEF("append", 0, AppendNodes),
+            JS_CFUNC_DEF("prepend", 0, PrependNodes),
+            JS_CFUNC_DEF("replaceChildren", 0, ReplaceChildren),
+            JS_CFUNC_DEF("matches", 1, MatchesSelector),
+            JS_CFUNC_DEF("closest", 1, ClosestSelector),
+            JS_CFUNC_MAGIC_DEF("querySelector", 1, ElementQuery, 0),
+            JS_CFUNC_MAGIC_DEF("querySelectorAll", 1, ElementQuery, 1),
+        };
+        JS_SetPropertyFunctionList(context, element, kElementMethods, sizeof(kElementMethods) / sizeof(kElementMethods[0]));
         JSValue global = JS_GetGlobalObject(context);
         auto defineInterface = [&](const char* name, JSValueConst proto) {
             JSValue ctor = JS_NewCFunction2(context, AbortSignalConstructor, name, 0, JS_CFUNC_constructor, 0);
@@ -5875,15 +5873,16 @@ namespace
         };
 
         defineInterface("Node", node);
-        const std::pair<const char*, int32_t> nodeTypes[] = {
-            { "ELEMENT_NODE", 1 }, { "TEXT_NODE", 3 }, { "COMMENT_NODE", 8 }, { "DOCUMENT_NODE", 9 }, { "DOCUMENT_FRAGMENT_NODE", 11 }
+        static const JSCFunctionListEntry kNodeTypes[] = {
+            JS_PROP_INT32_DEF("ELEMENT_NODE", 1, JS_PROP_ENUMERABLE),
+            JS_PROP_INT32_DEF("TEXT_NODE", 3, JS_PROP_ENUMERABLE),
+            JS_PROP_INT32_DEF("COMMENT_NODE", 8, JS_PROP_ENUMERABLE),
+            JS_PROP_INT32_DEF("DOCUMENT_NODE", 9, JS_PROP_ENUMERABLE),
+            JS_PROP_INT32_DEF("DOCUMENT_FRAGMENT_NODE", 11, JS_PROP_ENUMERABLE),
         };
         JSValue nodeCtor = JS_GetPropertyStr(context, global, "Node");
-        for (const auto& [name, val] : nodeTypes)
-        {
-            JS_DefinePropertyValueStr(context, node, name, JS_NewInt32(context, val), JS_PROP_ENUMERABLE);
-            JS_DefinePropertyValueStr(context, nodeCtor, name, JS_NewInt32(context, val), JS_PROP_ENUMERABLE);
-        }
+        JS_SetPropertyFunctionList(context, node, kNodeTypes, sizeof(kNodeTypes) / sizeof(kNodeTypes[0]));
+        JS_SetPropertyFunctionList(context, nodeCtor, kNodeTypes, sizeof(kNodeTypes) / sizeof(kNodeTypes[0]));
         JS_FreeValue(context, nodeCtor);
 
         defineInterface("DocumentFragment", fragment);
@@ -5939,21 +5938,27 @@ namespace
         JS_SetClassProto(context, g_nodeClass, node);
 
         JSValue event = JS_NewObject(context);
-        DefineMagic(context, event, "preventDefault", CallEvent, 0, kPreventDefault);
-        DefineMagic(context, event, "stopPropagation", CallEvent, 0, kStopPropagation);
-        DefineMagic(context, event, "stopImmediatePropagation", CallEvent, 0, kStopImmediate);
-        DefineMagic(context, event, "initEvent", CallEvent, 1, kInitEvent);
+        static const JSCFunctionListEntry kEventMethods[] = {
+            JS_CFUNC_MAGIC_DEF("preventDefault", 0, CallEvent, kPreventDefault),
+            JS_CFUNC_MAGIC_DEF("stopPropagation", 0, CallEvent, kStopPropagation),
+            JS_CFUNC_MAGIC_DEF("stopImmediatePropagation", 0, CallEvent, kStopImmediate),
+            JS_CFUNC_MAGIC_DEF("initEvent", 1, CallEvent, kInitEvent),
+        };
+        JS_SetPropertyFunctionList(context, event, kEventMethods, sizeof(kEventMethods) / sizeof(kEventMethods[0]));
         DefineProperty(context, event, "defaultPrevented", GetEventFlag, nullptr, 0);
         DefineProperty(context, event, "bubbles", GetEventFlag, nullptr, 1);
         DefineProperty(context, event, "cancelable", GetEventFlag, nullptr, 2);
         DefineProperty(context, event, "composed", GetEventFlag, nullptr, 3);
         DefineProperty(context, event, "isTrusted", GetEventFlag, nullptr, 4);
-        const std::pair<const char*, int32_t> phases[] = { { "NONE", 0 }, { "CAPTURING_PHASE", 1 }, { "AT_TARGET", 2 }, { "BUBBLING_PHASE", 3 } };
-        for (const auto& [name, val] : phases)
-            JS_DefinePropertyValueStr(context, event, name, JS_NewInt32(context, val), JS_PROP_ENUMERABLE);
+        static const JSCFunctionListEntry kEventPhases[] = {
+            JS_PROP_INT32_DEF("NONE", 0, JS_PROP_ENUMERABLE),
+            JS_PROP_INT32_DEF("CAPTURING_PHASE", 1, JS_PROP_ENUMERABLE),
+            JS_PROP_INT32_DEF("AT_TARGET", 2, JS_PROP_ENUMERABLE),
+            JS_PROP_INT32_DEF("BUBBLING_PHASE", 3, JS_PROP_ENUMERABLE),
+        };
+        JS_SetPropertyFunctionList(context, event, kEventPhases, sizeof(kEventPhases) / sizeof(kEventPhases[0]));
         JSValue eventCtor = JS_NewCFunction2(context, EventConstructor, "Event", 1, JS_CFUNC_constructor, 0);
-        for (const auto& [name, val] : phases)
-            JS_DefinePropertyValueStr(context, eventCtor, name, JS_NewInt32(context, val), JS_PROP_ENUMERABLE);
+        JS_SetPropertyFunctionList(context, eventCtor, kEventPhases, sizeof(kEventPhases) / sizeof(kEventPhases[0]));
         JS_SetConstructor(context, eventCtor, event);
         JSValue customEvent = JS_NewObjectProto(context, event);
         JSValue customEventCtor = JS_NewCFunction2(context, CustomEventConstructor, "CustomEvent", 1, JS_CFUNC_constructor, 0);
@@ -5962,22 +5967,31 @@ namespace
         JS_SetClassProto(context, g_eventClass, event);
 
         JSValue style = JS_NewObject(context);
-        DefineMagic(context, style, "setProperty", CallStyle, 2, kSetProperty);
-        DefineMagic(context, style, "removeProperty", CallStyle, 1, kRemoveProperty);
-        DefineMagic(context, style, "getPropertyValue", CallStyle, 1, kGetPropertyValue);
+        static const JSCFunctionListEntry kStyleMethods[] = {
+            JS_CFUNC_MAGIC_DEF("setProperty", 2, CallStyle, kSetProperty),
+            JS_CFUNC_MAGIC_DEF("removeProperty", 1, CallStyle, kRemoveProperty),
+            JS_CFUNC_MAGIC_DEF("getPropertyValue", 1, CallStyle, kGetPropertyValue),
+        };
+        JS_SetPropertyFunctionList(context, style, kStyleMethods, sizeof(kStyleMethods) / sizeof(kStyleMethods[0]));
         JS_SetClassProto(context, g_styleClass, style);
 
         JSValue computedStyle = JS_NewObject(context);
-        DefineMagic(context, computedStyle, "setProperty", CallComputedStyle, 2, kSetProperty);
-        DefineMagic(context, computedStyle, "removeProperty", CallComputedStyle, 1, kRemoveProperty);
-        DefineMagic(context, computedStyle, "getPropertyValue", CallComputedStyle, 1, kGetPropertyValue);
+        static const JSCFunctionListEntry kComputedStyleMethods[] = {
+            JS_CFUNC_MAGIC_DEF("setProperty", 2, CallComputedStyle, kSetProperty),
+            JS_CFUNC_MAGIC_DEF("removeProperty", 1, CallComputedStyle, kRemoveProperty),
+            JS_CFUNC_MAGIC_DEF("getPropertyValue", 1, CallComputedStyle, kGetPropertyValue),
+        };
+        JS_SetPropertyFunctionList(context, computedStyle, kComputedStyleMethods, sizeof(kComputedStyleMethods) / sizeof(kComputedStyleMethods[0]));
         JS_SetClassProto(context, g_computedStyleClass, computedStyle);
 
         JSValue classList = JS_NewObject(context);
-        DefineMagic(context, classList, "add", CallClassList, 1, kAdd);
-        DefineMagic(context, classList, "remove", CallClassList, 1, kRemoveClass);
-        DefineMagic(context, classList, "toggle", CallClassList, 1, kToggle);
-        DefineMagic(context, classList, "contains", CallClassList, 1, kHas);
+        static const JSCFunctionListEntry kClassListMethods[] = {
+            JS_CFUNC_MAGIC_DEF("add", 1, CallClassList, kAdd),
+            JS_CFUNC_MAGIC_DEF("remove", 1, CallClassList, kRemoveClass),
+            JS_CFUNC_MAGIC_DEF("toggle", 1, CallClassList, kToggle),
+            JS_CFUNC_MAGIC_DEF("contains", 1, CallClassList, kHas),
+        };
+        JS_SetPropertyFunctionList(context, classList, kClassListMethods, sizeof(kClassListMethods) / sizeof(kClassListMethods[0]));
         JS_SetClassProto(context, g_classListClass, classList);
 
         JSValue dataset = JS_NewObject(context);
@@ -5987,9 +6001,12 @@ namespace
         DefineProperty(context, abortSignal, "aborted", AbortSignalGet, nullptr, 0);
         DefineProperty(context, abortSignal, "reason", AbortSignalGet, nullptr, 1);
         DefineProperty(context, abortSignal, "onabort", AbortSignalGet, AbortSignalSetOnAbort, 2);
-        Define(context, abortSignal, "throwIfAborted", AbortSignalThrowIfAborted, 0);
-        DefineMagic(context, abortSignal, "addEventListener", AbortSignalListen, 2, 1);
-        DefineMagic(context, abortSignal, "removeEventListener", AbortSignalListen, 2, 0);
+        static const JSCFunctionListEntry kAbortSignalMethods[] = {
+            JS_CFUNC_DEF("throwIfAborted", 0, AbortSignalThrowIfAborted),
+            JS_CFUNC_MAGIC_DEF("addEventListener", 2, AbortSignalListen, 1),
+            JS_CFUNC_MAGIC_DEF("removeEventListener", 2, AbortSignalListen, 0),
+        };
+        JS_SetPropertyFunctionList(context, abortSignal, kAbortSignalMethods, sizeof(kAbortSignalMethods) / sizeof(kAbortSignalMethods[0]));
         JSValue abortSignalCtor = JS_NewCFunction2(context, AbortSignalConstructor, "AbortSignal", 0, JS_CFUNC_constructor, 0);
         Define(context, abortSignalCtor, "abort", AbortSignalStaticAbort, 0);
         JS_SetConstructor(context, abortSignalCtor, abortSignal);
@@ -6004,12 +6021,22 @@ namespace
 
         JSValue documentProto = JS_NewObjectProto(context, node);
         JSValue document = JS_NewObjectProto(context, documentProto);
-        const std::pair<const char*, int> methods[] = { { "getElementById", kById }, { "querySelector", kQuery }, { "querySelectorAll", kQueryAll },
-            { "createElement", kCreateElement }, { "createElementNS", kCreateElementNs }, { "createTextNode", kCreateText },
-            { "createComment", kCreateComment }, { "createDocumentFragment", kCreateFragment }, { "createEvent", kCreateEvent }, { "contains", kContains }, { "addEventListener", kListen },
-            { "removeEventListener", kUnlisten }, { "dispatchEvent", kDispatch } };
-        for (const auto& [name, which] : methods)
-            DefineMagic(context, document, name, CallDocument, 1, which);
+        static const JSCFunctionListEntry kDocumentMethods[] = {
+            JS_CFUNC_MAGIC_DEF("getElementById", 1, CallDocument, kById),
+            JS_CFUNC_MAGIC_DEF("querySelector", 1, CallDocument, kQuery),
+            JS_CFUNC_MAGIC_DEF("querySelectorAll", 1, CallDocument, kQueryAll),
+            JS_CFUNC_MAGIC_DEF("createElement", 1, CallDocument, kCreateElement),
+            JS_CFUNC_MAGIC_DEF("createElementNS", 1, CallDocument, kCreateElementNs),
+            JS_CFUNC_MAGIC_DEF("createTextNode", 1, CallDocument, kCreateText),
+            JS_CFUNC_MAGIC_DEF("createComment", 1, CallDocument, kCreateComment),
+            JS_CFUNC_MAGIC_DEF("createDocumentFragment", 1, CallDocument, kCreateFragment),
+            JS_CFUNC_MAGIC_DEF("createEvent", 1, CallDocument, kCreateEvent),
+            JS_CFUNC_MAGIC_DEF("contains", 1, CallDocument, kContains),
+            JS_CFUNC_MAGIC_DEF("addEventListener", 1, CallDocument, kListen),
+            JS_CFUNC_MAGIC_DEF("removeEventListener", 1, CallDocument, kUnlisten),
+            JS_CFUNC_MAGIC_DEF("dispatchEvent", 1, CallDocument, kDispatch),
+        };
+        JS_SetPropertyFunctionList(context, document, kDocumentMethods, sizeof(kDocumentMethods) / sizeof(kDocumentMethods[0]));
         DefineProperty(context, document, "body", GetDocument, nullptr, kBody);
         DefineProperty(context, document, "documentElement", GetDocument, nullptr, kBody);
         DefineProperty(context, document, "head", GetDocument, nullptr, kHead);
@@ -6041,29 +6068,39 @@ namespace
         JS_DefinePropertyValueStr(context, global, "CustomEvent", customEventCtor, JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
         JS_DefinePropertyValueStr(context, global, "AbortController", abortControllerCtor, JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
         JS_DefinePropertyValueStr(context, global, "AbortSignal", abortSignalCtor, JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
-        Define(context, global, "getComputedStyle", GetComputedStyle, 1);
-        DefineMagic(context, global, "addEventListener", CallDocument, 2, kListen);
-        DefineMagic(context, global, "removeEventListener", CallDocument, 2, kUnlisten);
-        DefineMagic(context, global, "dispatchEvent", CallDocument, 1, kDispatch);
-        DefineMagic(context, global, "setTimeout", SetTimer, 2, kTimeout);
-        DefineMagic(context, global, "setInterval", SetTimer, 2, kInterval);
-        DefineMagic(context, global, "requestAnimationFrame", SetTimer, 1, kFrame);
-        Define(context, global, "clearTimeout", ClearTimer, 1);
-        Define(context, global, "clearInterval", ClearTimer, 1);
-        Define(context, global, "cancelAnimationFrame", ClearTimer, 1);
+        static const JSCFunctionListEntry kGlobalMethods[] = {
+            JS_CFUNC_DEF("getComputedStyle", 1, GetComputedStyle),
+            JS_CFUNC_MAGIC_DEF("addEventListener", 2, CallDocument, kListen),
+            JS_CFUNC_MAGIC_DEF("removeEventListener", 2, CallDocument, kUnlisten),
+            JS_CFUNC_MAGIC_DEF("dispatchEvent", 1, CallDocument, kDispatch),
+            JS_CFUNC_MAGIC_DEF("setTimeout", 2, SetTimer, kTimeout),
+            JS_CFUNC_MAGIC_DEF("setInterval", 2, SetTimer, kInterval),
+            JS_CFUNC_MAGIC_DEF("requestAnimationFrame", 1, SetTimer, kFrame),
+            JS_CFUNC_DEF("clearTimeout", 1, ClearTimer),
+            JS_CFUNC_DEF("clearInterval", 1, ClearTimer),
+            JS_CFUNC_DEF("cancelAnimationFrame", 1, ClearTimer),
+        };
+        JS_SetPropertyFunctionList(context, global, kGlobalMethods, sizeof(kGlobalMethods) / sizeof(kGlobalMethods[0]));
         for (int i = 0; i < kEventCount; i++)
             DefineProperty(context, global, (std::string("on") + kEventNames[i].dom).c_str(), GetDocumentHandler, SetDocumentHandler, kEventCount + i);
 
         JSValue console = JS_NewObject(context);
-        const std::pair<const char*, Rml::Log::Type> levels[] = { { "log", Rml::Log::LT_INFO }, { "info", Rml::Log::LT_INFO }, { "debug", Rml::Log::LT_DEBUG },
-            { "warn", Rml::Log::LT_WARNING }, { "error", Rml::Log::LT_ERROR } };
-        for (const auto& [name, level] : levels)
-            DefineMagic(context, console, name, Console, 1, (int)level);
+        static const JSCFunctionListEntry kConsoleMethods[] = {
+            JS_CFUNC_MAGIC_DEF("log", 1, Console, (int)Rml::Log::LT_INFO),
+            JS_CFUNC_MAGIC_DEF("info", 1, Console, (int)Rml::Log::LT_INFO),
+            JS_CFUNC_MAGIC_DEF("debug", 1, Console, (int)Rml::Log::LT_DEBUG),
+            JS_CFUNC_MAGIC_DEF("warn", 1, Console, (int)Rml::Log::LT_WARNING),
+            JS_CFUNC_MAGIC_DEF("error", 1, Console, (int)Rml::Log::LT_ERROR),
+        };
+        JS_SetPropertyFunctionList(context, console, kConsoleMethods, sizeof(kConsoleMethods) / sizeof(kConsoleMethods[0]));
         JS_DefinePropertyValueStr(context, global, "console", console, JS_PROP_C_W_E);
 
         JSValue game = JS_NewObject(context);
-        Define(context, game, "post", PostToHost, 2);
-        Define(context, game, "on", OnPost, 2);
+        static const JSCFunctionListEntry kGameMethods[] = {
+            JS_CFUNC_DEF("post", 2, PostToHost),
+            JS_CFUNC_DEF("on", 2, OnPost),
+        };
+        JS_SetPropertyFunctionList(context, game, kGameMethods, sizeof(kGameMethods) / sizeof(kGameMethods[0]));
         JS_DefinePropertyValueStr(context, global, "game", game, JS_PROP_C_W_E);
         JS_FreeValue(context, global);
     }
