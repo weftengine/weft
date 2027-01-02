@@ -80,6 +80,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     private bool _disposed;
 
     private readonly List<(long Id, ScriptFunction Handler)> _updates = [];
+    private readonly List<(long Id, ScriptFunction Handler)> _updateScratch = [];
     private const int MinElementSweepCount = 256;
 
     private readonly List<LoadedDocument> _documents = [];
@@ -211,8 +212,20 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
             ulong focused = Rml.ContextFocusedElement(Context);
             try
             {
-                string tag = ElementText(focused, static (e, b, c) => Rml.ElementTag(e, b, c));
-                return tag is "input" or "textarea" or "select";
+                if (focused == 0)
+                {
+                    return false;
+                }
+
+                byte* tag = stackalloc byte[32];
+                int length = Rml.ElementTag(focused, tag, 32);
+                if (length <= 0 || length >= 32)
+                {
+                    return false;
+                }
+
+                var span = new ReadOnlySpan<byte>(tag, length);
+                return span.SequenceEqual("input"u8) || span.SequenceEqual("textarea"u8) || span.SequenceEqual("select"u8);
             }
             finally
             {
